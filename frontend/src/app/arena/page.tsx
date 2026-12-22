@@ -1,0 +1,303 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  ArrowRight,
+  Flame,
+  PlusCircle,
+  Sparkles,
+  Swords,
+  Trophy,
+  Zap,
+} from 'lucide-react';
+import { apiFetch, ApiError } from '@/lib/api';
+import { useAuth } from '@/contexts/AuthContext';
+
+interface ArenaRoom {
+  id: number;
+  exam_id: number;
+  room_code: string;
+  title: string;
+  mode: 'QUIZIZZ_CLASSIC' | 'BLOOKET_RACE';
+  status: 'WAITING' | 'LIVE' | 'FINISHED';
+  host_name: string;
+  exam_title: string;
+  question_count: number;
+  attempt_count: number;
+}
+
+interface ExamOption {
+  id: number;
+  title: string;
+  subject_name: string;
+  question_count: number;
+}
+
+export default function ArenaIndexPage() {
+  const { user } = useAuth();
+  const router = useRouter();
+
+  const [arenas, setArenas] = useState<ArenaRoom[]>([]);
+  const [exams, setExams] = useState<ExamOption[]>([]);
+  const [joinCode, setJoinCode] = useState('');
+
+  const [title, setTitle] = useState('');
+  const [examId, setExamId] = useState('1');
+  const [mode, setMode] = useState<'QUIZIZZ_CLASSIC' | 'BLOOKET_RACE'>('QUIZIZZ_CLASSIC');
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadData = useCallback(async () => {
+    try {
+      const [aRes, eRes] = await Promise.all([
+        apiFetch<{ arenas: ArenaRoom[] }>('/api/arena/rooms', { skipAuth: true }),
+        apiFetch<{ exams: ExamOption[] }>('/api/curriculum/exams', { skipAuth: true }),
+      ]);
+      setArenas(aRes.arenas || []);
+      setExams(eRes.exams || []);
+      if (eRes.exams?.length > 0 && !examId) {
+        setExamId(String(eRes.exams[0].id));
+      }
+    } catch {
+      // ignore
+    }
+  }, [examId]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  function handleJoinByCode(e: React.FormEvent) {
+    e.preventDefault();
+    const cleaned = joinCode.trim().toUpperCase();
+    if (!cleaned) return;
+    router.push(`/arena/${cleaned}`);
+  }
+
+  async function handleCreateArena(e: React.FormEvent) {
+    e.preventDefault();
+    if (!user) {
+      router.push('/auth');
+      return;
+    }
+    setCreating(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ arena: { room_code: string } }>('/api/arena/rooms', {
+        method: 'POST',
+        body: {
+          exam_id: Number(examId),
+          title: title.trim() || 'Đấu trường Tốc độ KIOSTUDY',
+          mode,
+          is_public: true,
+        },
+      });
+      router.push(`/arena/${res.arena.room_code}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Không thể tạo Đấu trường Quiz.');
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  return (
+    <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
+      {/* Hero + Join Code */}
+      <section className="rounded-3xl bg-gradient-to-r from-[#4F46E5] via-indigo-600 to-amber-500 p-6 text-white shadow-lg sm:p-8">
+        <div className="grid items-center gap-6 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold">
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" /> GAMIFICATION QUIZIZZ / BLOOKET RACE
+            </span>
+            <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
+              Đấu trường Public Quiz Realtime
+            </h1>
+            <p className="mt-1 text-xs text-indigo-100 sm:text-sm">
+              Trả lời nhanh, giữ chuỗi Streak nhận điểm thưởng tốc độ, leo Top 3 vinh danh và mở
+              khóa Avatar Gen Z!
+            </p>
+          </div>
+
+          <form
+            onSubmit={handleJoinByCode}
+            className="rounded-2xl bg-white/15 p-4 backdrop-blur-md lg:col-span-5"
+          >
+            <label className="mb-1.5 block text-xs font-extrabold uppercase tracking-wider text-amber-200">
+              Tham gia nhanh bằng mã phòng (VD: KIO-529)
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value)}
+                placeholder="KIO-529"
+                className="flex-1 rounded-xl border border-white/30 bg-white px-3.5 py-2.5 font-mono text-sm font-extrabold uppercase text-slate-900 focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
+              >
+                <span>Vào trận</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      {error && (
+        <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700">
+          {error}
+        </div>
+      )}
+
+      <div className="grid gap-8 lg:grid-cols-12">
+        {/* Create New Arena */}
+        <form
+          onSubmit={(e) => void handleCreateArena(e)}
+          className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5"
+        >
+          <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900">
+            <PlusCircle className="h-5 w-5 text-indigo-600" />
+            Tạo đấu trường mới
+          </h2>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-bold text-slate-700">
+              Tên đấu trường
+            </label>
+            <input
+              type="text"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="VD: Đấu trường Toán 10 – Ai nhanh hơn?"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-bold text-slate-700">
+              Chọn bộ đề GDPT 2018
+            </label>
+            <select
+              value={examId}
+              onChange={(e) => setExamId(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold"
+            >
+              {exams.map((ex) => (
+                <option key={ex.id} value={String(ex.id)}>
+                  {ex.subject_name} – {ex.title} ({ex.question_count} câu)
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-bold text-slate-700">
+              Chế độ thi đấu
+            </label>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setMode('QUIZIZZ_CLASSIC')}
+                className={`rounded-2xl border p-3 text-left transition ${
+                  mode === 'QUIZIZZ_CLASSIC'
+                    ? 'border-indigo-600 bg-indigo-50 text-indigo-900'
+                    : 'border-slate-200 bg-slate-50 text-slate-700'
+                }`}
+              >
+                <Zap className="h-4 w-4 text-indigo-600" />
+                <div className="mt-1 text-xs font-extrabold">Quizizz Classic</div>
+                <div className="text-[10px] text-slate-500">Điểm tốc độ + Streak</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMode('BLOOKET_RACE')}
+                className={`rounded-2xl border p-3 text-left transition ${
+                  mode === 'BLOOKET_RACE'
+                    ? 'border-amber-500 bg-amber-50 text-amber-900'
+                    : 'border-slate-200 bg-slate-50 text-slate-700'
+                }`}
+              >
+                <Flame className="h-4 w-4 text-amber-500" />
+                <div className="mt-1 text-xs font-extrabold">Blooket Race</div>
+                <div className="text-[10px] text-slate-500">Đua nước rút Top 3</div>
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={creating}
+            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60"
+          >
+            <Swords className="h-4 w-4" />
+            <span>{creating ? 'Đang khởi tạo...' : 'Mở Đấu trường công khai'}</span>
+          </button>
+        </form>
+
+        {/* Public Arenas List */}
+        <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900">
+              <Trophy className="h-5 w-5 text-amber-500" />
+              Đấu trường công khai ({arenas.length})
+            </h2>
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              className="text-xs font-bold text-indigo-600 hover:underline"
+            >
+              Làm mới
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            {arenas.map((a) => (
+              <div
+                key={a.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4"
+              >
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-lg bg-amber-100 px-2.5 py-0.5 font-mono text-xs font-extrabold text-amber-900">
+                      {a.room_code}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                        a.status === 'WAITING'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : a.status === 'LIVE'
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {a.status}
+                    </span>
+                    <span className="text-[11px] font-bold text-indigo-700">{a.mode}</span>
+                  </div>
+                  <h3 className="mt-1 text-sm font-extrabold text-slate-900">{a.title}</h3>
+                  <p className="text-xs text-slate-500">
+                    Đề: {a.exam_title} ({a.question_count} câu) · Chủ phòng: {a.host_name}
+                  </p>
+                </div>
+
+                <Link
+                  href={`/arena/${a.room_code}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-indigo-700"
+                >
+                  <span>Vào sảnh</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}

@@ -1,0 +1,202 @@
+'use client';
+
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { apiFetch, clearToken, getToken, setToken } from '@/lib/api';
+
+export type RoleCode = 'STUDENT' | 'PARENT' | 'MENTOR' | 'SCHOOL_ADMIN' | 'SUPER_ADMIN';
+
+export interface AvatarConfig {
+  hair?: number;
+  face?: number;
+  outfit?: number;
+  accessory?: number;
+  frame?: number;
+}
+
+export interface AvatarItem {
+  id: number;
+  slot: 'HAIR' | 'FACE' | 'OUTFIT' | 'ACCESSORY' | 'FRAME';
+  name: string;
+  svg_code: string;
+  unlock_xp: number;
+  is_premium: boolean | number;
+  unlocked?: boolean;
+}
+
+export interface AuthUser {
+  id: number;
+  full_name: string;
+  email: string;
+  school_name: string | null;
+  is_active: boolean;
+  role: RoleCode;
+  role_name: string;
+  invite_code: string | null;
+  student_profile?: {
+    user_id: number;
+    grade_level: number;
+    target_exam: string;
+    xp_points: number;
+    streak_days: number;
+    last_study_date: string | null;
+    avatar_json: AvatarConfig | null;
+  } | null;
+  mentor_profile?: {
+    user_id: number;
+    mentor_type: string;
+    bio: string;
+    hourly_rate: string | number;
+    verification_step: number;
+    verification_status: string;
+    rating_avg: string | number;
+    wallet_balance: string | number;
+    bonus_points: number;
+  } | null;
+  subscription?: {
+    plan_code: string;
+    plan_name: string;
+    status: string;
+    daily_ai_limit: number;
+  } | null;
+}
+
+export interface RegisterPayload {
+  full_name: string;
+  email: string;
+  password: string;
+  role_code: 'STUDENT' | 'PARENT' | 'MENTOR';
+  grade_level?: number;
+  school_name?: string;
+}
+
+interface AuthContextValue {
+  user: AuthUser | null;
+  token: string | null;
+  loading: boolean;
+  avatarItems: AvatarItem[];
+  login: (email: string, password: string) => Promise<AuthUser>;
+  register: (payload: RegisterPayload) => Promise<AuthUser>;
+  logout: () => void;
+  refreshUser: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+export function getRoleHomePath(role: RoleCode): string {
+  switch (role) {
+    case 'STUDENT':
+      return '/student';
+    case 'PARENT':
+      return '/parent';
+    case 'MENTOR':
+      return '/mentor-portal';
+    case 'SCHOOL_ADMIN':
+      return '/school';
+    case 'SUPER_ADMIN':
+      return '/admin';
+    default:
+      return '/';
+  }
+}
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [token, setTokenState] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [avatarItems, setAvatarItems] = useState<AvatarItem[]>([]);
+
+  const loadAvatarCatalog = useCallback(async () => {
+    try {
+      const data = await apiFetch<{ avatar_items?: AvatarItem[] }>('/api/catalog/overview', {
+        skipAuth: true,
+      });
+      if (Array.isArray(data.avatar_items)) {
+        setAvatarItems(data.avatar_items);
+      }
+    } catch {
+      // ignore non-critical avatar catalog error
+    }
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    const saved = getToken();
+    if (!saved) {
+      setTokenState(null);
+      setUser(null);
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const data = await apiFetch<{ user: AuthUser }>('/api/auth/me', { token: saved });
+      setTokenState(saved);
+      setUser(data.user);
+    } catch {
+      clearToken();
+      setTokenState(null);
+      setUser(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAvatarCatalog();
+    void refreshUser();
+  }, [loadAvatarCatalog, refreshUser]);
+
+  const login = useCallback(async (email: string, password: string): Promise<AuthUser> => {
+    const data = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/login', {
+      method: 'POST',
+      body: { email, password },
+      skipAuth: true,
+    });
+    setToken(data.token);
+    setTokenState(data.token);
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  const register = useCallback(async (payload: RegisterPayload): Promise<AuthUser> => {
+    const data = await apiFetch<{ token: string; user: AuthUser }>('/api/auth/register', {
+      method: 'POST',
+      body: payload,
+      skipAuth: true,
+    });
+    setToken(data.token);
+    setTokenState(data.token);
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  const logout = useCallback(() => {
+    clearToken();
+    setTokenState(null);
+    setUser(null);
+  }, []);
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        loading,
+        avatarItems,
+        login,
+        register,
+        logout,
+        refreshUser,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error('useAuth phải được sử dụng bên trong AuthProvider');
+  }
+  return ctx;
+}

@@ -1,0 +1,404 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import {
+  ArrowRight,
+  BookOpen,
+  BrainCircuit,
+  Check,
+  Copy,
+  Flame,
+  Palette,
+  Sparkles,
+  Swords,
+  Trophy,
+  Users,
+} from 'lucide-react';
+import { apiFetch, ApiError } from '@/lib/api';
+import { useAuth, type AvatarConfig } from '@/contexts/AuthContext';
+import AvatarSvg from '@/components/AvatarSvg';
+import RoleGuard from '@/components/RoleGuard';
+import { PageSkeleton } from '@/components/ui/Skeleton';
+
+interface DashboardSummary {
+  xp_points: number;
+  streak_days: number;
+  student_profile?: {
+    grade_level: number;
+    target_exam: string;
+    avatar_json: AvatarConfig | null;
+  } | null;
+  subscription: {
+    plan_code: string;
+    plan_name: string;
+    status: string;
+    daily_ai_limit: number;
+    trial_days_remaining: number;
+    is_trial_active: boolean;
+  };
+  recent_diagnoses: Array<{
+    id: number;
+    subject_name?: string;
+    summary_text: string;
+    concept_gap_pct: number;
+    operation_gap_pct: number;
+    comprehension_gap_pct: number;
+    root_cause?: string;
+    created_at: string;
+  }>;
+  study_stats: {
+    exams_completed: number;
+    avg_exam_score: number;
+    focused_minutes: number;
+    quiz_arenas_played: number;
+    active_contracts: number;
+  };
+}
+
+export default function StudentDashboardPage() {
+  return (
+    <RoleGuard allowedRoles={['STUDENT', 'SUPER_ADMIN']}>
+      <StudentDashboardContent />
+    </RoleGuard>
+  );
+}
+
+function StudentDashboardContent() {
+  const { user, loading: authLoading, avatarItems } = useAuth();
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+
+    async function loadSummary() {
+      try {
+        const data = await apiFetch<DashboardSummary>('/api/users/dashboard-summary');
+        setSummary(data);
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : 'Không thể tải dữ liệu bảng điều khiển.');
+      } finally {
+        setLoading(false);
+      }
+    }
+    void loadSummary();
+  }, [user, authLoading]);
+
+  async function handleCopyInvite() {
+    if (!user?.invite_code) return;
+    try {
+      await navigator.clipboard.writeText(user.invite_code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback ignore
+    }
+  }
+
+  if (authLoading || loading) {
+    return <PageSkeleton />;
+  }
+
+  if (!user) {
+    return (
+      <main className="mx-auto max-w-xl px-4 py-16 text-center">
+        <div className="rounded-3xl border border-slate-200 bg-white p-8 shadow-sm">
+          <h1 className="text-xl font-extrabold text-slate-900">
+            Đăng nhập để xem Dashboard Học sinh
+          </h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Theo dõi XP, chuỗi Streak, chẩn đoán 3 dạng lỗi AI và tùy biến Avatar Gen Z của riêng
+            bạn.
+          </p>
+          <Link
+            href="/auth"
+            className="mt-5 inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-6 py-3 text-sm font-extrabold text-white hover:bg-indigo-700"
+          >
+            <span>Đi tới trang Đăng nhập</span>
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  const latestDiag = summary?.recent_diagnoses?.[0] || null;
+  const sub = summary?.subscription;
+
+  return (
+    <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
+      {error && (
+        <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700">
+          {error}
+        </div>
+      )}
+
+      {/* Top Profile Banner */}
+      <section className="grid gap-6 lg:grid-cols-12">
+        <div className="flex flex-col justify-between rounded-3xl bg-gradient-to-br from-[#4F46E5] via-indigo-600 to-[#0EA5E9] p-6 text-white shadow-lg sm:p-8 lg:col-span-8">
+          <div className="flex flex-wrap items-center gap-5">
+            <div className="relative">
+              <AvatarSvg
+                avatarJson={summary?.student_profile?.avatar_json || user.student_profile?.avatar_json}
+                items={avatarItems}
+                size="lg"
+                className="ring-4 ring-white/40"
+              />
+              <Link
+                href="/student/avatar"
+                className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-md transition hover:bg-amber-300"
+                title="Tùy biến Avatar Gen Z"
+              >
+                <Palette className="h-4 w-4" />
+              </Link>
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-white/15 px-3 py-0.5 text-xs font-bold backdrop-blur">
+                  Khối lớp {summary?.student_profile?.grade_level || user.student_profile?.grade_level || 10}
+                </span>
+                {sub && (
+                  <span className="rounded-full bg-amber-400/25 px-3 py-0.5 text-xs font-extrabold text-amber-200">
+                    {sub.plan_name}
+                    {sub.is_trial_active && sub.trial_days_remaining > 0
+                      ? ` · Còn ${sub.trial_days_remaining} ngày thử`
+                      : ''}
+                  </span>
+                )}
+              </div>
+
+              <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
+                Chào {user.full_name}!
+              </h1>
+              <p className="mt-1 text-xs text-indigo-100 sm:text-sm">
+                {user.school_name || 'THPT Phan Huy Chú – Đống Đa'} · Học tập có khó, có bạn đây!
+              </p>
+            </div>
+          </div>
+
+          {/* Gamification Counters */}
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-2xl bg-white/15 p-3.5 backdrop-blur-sm">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                <Flame className="h-4 w-4" /> Streak
+              </div>
+              <div className="mt-1 text-2xl font-extrabold">{summary?.streak_days ?? 0} ngày</div>
+            </div>
+            <div className="rounded-2xl bg-white/15 p-3.5 backdrop-blur-sm">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-sky-200">
+                <Trophy className="h-4 w-4" /> Điểm XP
+              </div>
+              <div className="mt-1 text-2xl font-extrabold">{summary?.xp_points ?? 0}</div>
+            </div>
+            <div className="rounded-2xl bg-white/15 p-3.5 backdrop-blur-sm">
+              <div className="text-xs font-bold text-indigo-100">Đề đã làm</div>
+              <div className="mt-1 text-2xl font-extrabold">
+                {summary?.study_stats.exams_completed ?? 0}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white/15 p-3.5 backdrop-blur-sm">
+              <div className="text-xs font-bold text-indigo-100">Phút tập trung</div>
+              <div className="mt-1 text-2xl font-extrabold">
+                {summary?.study_stats.focused_minutes ?? 0}p
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Side: Parent Invite Code + Avatar Link */}
+        <div className="flex flex-col justify-between gap-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-4">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700">
+              <Sparkles className="h-3.5 w-3.5" /> LIÊN KẾT PHỤ HUYNH
+            </span>
+            <h2 className="mt-2 text-base font-extrabold text-slate-900">
+              Mã mời Phụ huynh đồng hành
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600">
+              Gửi mã này cho bố/mẹ để liên kết xem báo cáo chuyên cần, 3 trục lỗi AI và ký Hợp đồng
+              3 bên.
+            </p>
+
+            <div className="mt-4 flex items-center justify-between rounded-2xl border border-indigo-200 bg-indigo-50/70 px-4 py-3">
+              <span className="font-mono text-lg font-extrabold tracking-widest text-indigo-900">
+                {user.invite_code || 'Đang cập nhật'}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleCopyInvite()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-indigo-700"
+              >
+                {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>{copied ? 'Đã chép' : 'Sao chép'}</span>
+              </button>
+            </div>
+          </div>
+
+          <Link
+            href="/student/avatar"
+            className="flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100"
+          >
+            <span className="flex items-center gap-2">
+              <Palette className="h-4 w-4 text-amber-600" />
+              Mở tủ đồ Avatar Gen Z (12 món)
+            </span>
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+      </section>
+
+      {/* 4 Lối tắt nhanh */}
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Link
+          href="/curriculum"
+          className="group rounded-3xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-indigo-400 hover:shadow-md"
+        >
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600">
+            <BookOpen className="h-5 w-5" />
+          </div>
+          <h3 className="mt-3 text-sm font-extrabold text-slate-900 group-hover:text-indigo-700">
+            Kho đề GDPT 2018 (6–12)
+          </h3>
+          <p className="mt-1 text-xs text-slate-500">
+            Bài giảng Markdown &amp; đề luyện thi 3 dạng câu hỏi.
+          </p>
+        </Link>
+
+        <Link
+          href="/ai-studio"
+          className="group rounded-3xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-sky-400 hover:shadow-md"
+        >
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-100 text-sky-600">
+            <BrainCircuit className="h-5 w-5" />
+          </div>
+          <h3 className="mt-3 text-sm font-extrabold text-slate-900 group-hover:text-sky-700">
+            AI Studio Chẩn đoán 3 lỗi
+          </h3>
+          <p className="mt-1 text-xs text-slate-500">
+            X-Quang bài làm, Flashcard 3D &amp; gợi mở Socratic.
+          </p>
+        </Link>
+
+        <Link
+          href="/social"
+          className="group rounded-3xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-emerald-400 hover:shadow-md"
+        >
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-600">
+            <Users className="h-5 w-5" />
+          </div>
+          <h3 className="mt-3 text-sm font-extrabold text-slate-900 group-hover:text-emerald-700">
+            Học nhóm Pomodoro &amp; 1:1
+          </h3>
+          <p className="mt-1 text-xs text-slate-500">
+            Ghép đôi bạn học cùng lớp &amp; đồng hồ tập trung 25/5.
+          </p>
+        </Link>
+
+        <Link
+          href="/arena"
+          className="group rounded-3xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-amber-400 hover:shadow-md"
+        >
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
+            <Swords className="h-5 w-5" />
+          </div>
+          <h3 className="mt-3 text-sm font-extrabold text-slate-900 group-hover:text-amber-700">
+            Đấu trường Public Quiz
+          </h3>
+          <p className="mt-1 text-xs text-slate-500">
+            Thi tốc độ nhận XP &amp; giữ chuỗi Streak hàng ngày.
+          </p>
+        </Link>
+      </section>
+
+      {/* Biểu đồ 3 trục đứt gãy nhận thức gần nhất */}
+      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-extrabold text-slate-900">
+              Bản đồ 3 trục đứt gãy nhận thức gần nhất
+            </h2>
+            <p className="text-xs text-slate-500">
+              Phân tích tự động bởi AI KIOSTUDY để xác định chính xác lỗ hổng cần vá.
+            </p>
+          </div>
+          <Link
+            href="/ai-studio?tab=diagnose"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-indigo-700"
+          >
+            <BrainCircuit className="h-4 w-4" />
+            <span>Chẩn đoán bài mới</span>
+          </Link>
+        </div>
+
+        {latestDiag ? (
+          <div className="mt-6 grid gap-6 lg:grid-cols-12">
+            <div className="space-y-4 lg:col-span-7">
+              <div>
+                <div className="mb-1.5 flex justify-between text-xs font-bold">
+                  <span className="text-indigo-700">1. Lỗ hổng Khái niệm / Định lý</span>
+                  <span className="text-indigo-900">{latestDiag.concept_gap_pct}%</span>
+                </div>
+                <div className="h-3.5 w-full overflow-hidden rounded-full bg-indigo-100">
+                  <div
+                    className="h-full rounded-full bg-indigo-600 transition-all"
+                    style={{ width: `${latestDiag.concept_gap_pct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex justify-between text-xs font-bold">
+                  <span className="text-sky-700">2. Lỗi Thao tác / Biến đổi tính toán</span>
+                  <span className="text-sky-900">{latestDiag.operation_gap_pct}%</span>
+                </div>
+                <div className="h-3.5 w-full overflow-hidden rounded-full bg-sky-100">
+                  <div
+                    className="h-full rounded-full bg-sky-500 transition-all"
+                    style={{ width: `${latestDiag.operation_gap_pct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex justify-between text-xs font-bold">
+                  <span className="text-amber-700">3. Lỗi Đọc hiểu đề / Bỏ sót điều kiện</span>
+                  <span className="text-amber-900">{latestDiag.comprehension_gap_pct}%</span>
+                </div>
+                <div className="h-3.5 w-full overflow-hidden rounded-full bg-amber-100">
+                  <div
+                    className="h-full rounded-full bg-amber-500 transition-all"
+                    style={{ width: `${latestDiag.comprehension_gap_pct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4 lg:col-span-5">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-indigo-600">
+                {latestDiag.subject_name || 'Chẩn đoán AI gần nhất'}
+              </div>
+              <p className="mt-2 text-sm font-semibold text-slate-800">{latestDiag.summary_text}</p>
+              {latestDiag.root_cause && (
+                <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                  <strong>Nguyên nhân gốc:</strong> {latestDiag.root_cause}
+                </p>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="mt-6 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-500">
+            Chưa có bản chẩn đoán AI nào. Hãy làm 1 đề thi hoặc gửi bài làm sang AI Studio!
+          </div>
+        )}
+      </section>
+    </main>
+  );
+}

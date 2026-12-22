@@ -1,0 +1,474 @@
+SET NAMES utf8mb4;
+SET FOREIGN_KEY_CHECKS = 0;
+
+-- ============================================================================
+-- KIOSTUDY PLATFORM - MySQL 8.0 Normalized Schema (27 Tables, 6 Clusters)
+-- Standard: GDPT 2018 (Grades 6-12) | Engine: InnoDB | Charset: utf8mb4_unicode_ci
+-- ============================================================================
+
+DROP TABLE IF EXISTS system_feature_flags;
+DROP TABLE IF EXISTS audit_logs;
+DROP TABLE IF EXISTS parent_reports;
+DROP TABLE IF EXISTS transactions;
+DROP TABLE IF EXISTS subscriptions;
+DROP TABLE IF EXISTS subscription_plans;
+DROP TABLE IF EXISTS masked_messages;
+DROP TABLE IF EXISTS reverse_proof_submissions;
+DROP TABLE IF EXISTS tutoring_sessions;
+DROP TABLE IF EXISTS contracts_3party;
+DROP TABLE IF EXISTS mentor_profiles;
+DROP TABLE IF EXISTS quiz_attempts;
+DROP TABLE IF EXISTS quiz_arenas;
+DROP TABLE IF EXISTS study_room_members;
+DROP TABLE IF EXISTS study_rooms;
+DROP TABLE IF EXISTS flashcard_decks;
+DROP TABLE IF EXISTS ai_diagnoses;
+DROP TABLE IF EXISTS exam_submissions;
+DROP TABLE IF EXISTS questions;
+DROP TABLE IF EXISTS exams;
+DROP TABLE IF EXISTS learning_resources;
+DROP TABLE IF EXISTS subjects_grades;
+DROP TABLE IF EXISTS avatar_items;
+DROP TABLE IF EXISTS student_profiles;
+DROP TABLE IF EXISTS parent_student_links;
+DROP TABLE IF EXISTS users;
+DROP TABLE IF EXISTS roles;
+
+-- ----------------------------------------------------------------------------
+-- CỤM 1: Người dùng, RBAC, Liên kết PH-HS & Avatar Gen Z
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE roles (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    code ENUM('STUDENT','PARENT','MENTOR','SCHOOL_ADMIN','SUPER_ADMIN') NOT NULL UNIQUE,
+    name VARCHAR(100) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE users (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    role_id INT NOT NULL,
+    full_name VARCHAR(150) NOT NULL,
+    email VARCHAR(191) NOT NULL UNIQUE,
+    phone_encrypted VARCHAR(255) NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    school_name VARCHAR(200) NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_users_role FOREIGN KEY (role_id) REFERENCES roles(id)
+        ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE parent_student_links (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    parent_id INT NULL,
+    student_id INT NOT NULL,
+    invite_code VARCHAR(32) NOT NULL UNIQUE,
+    relationship VARCHAR(60) NOT NULL DEFAULT 'Phụ huynh',
+    status ENUM('PENDING','LINKED') NOT NULL DEFAULT 'PENDING',
+    linked_at DATETIME NULL,
+    CONSTRAINT fk_psl_parent FOREIGN KEY (parent_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_psl_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE student_profiles (
+    user_id INT PRIMARY KEY,
+    grade_level TINYINT NOT NULL,
+    target_exam ENUM('MIDTERM','FINAL','GRADE10','THPTQG','HSG') NOT NULL DEFAULT 'FINAL',
+    xp_points INT NOT NULL DEFAULT 0,
+    streak_days INT NOT NULL DEFAULT 0,
+    last_study_date DATE NULL,
+    avatar_json JSON NULL,
+    CONSTRAINT chk_student_grade CHECK (grade_level BETWEEN 6 AND 12),
+    CONSTRAINT fk_student_profiles_user FOREIGN KEY (user_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE avatar_items (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    slot ENUM('HAIR','FACE','OUTFIT','ACCESSORY','FRAME') NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    svg_code TEXT NOT NULL,
+    unlock_xp INT NOT NULL DEFAULT 0,
+    is_premium BOOLEAN NOT NULL DEFAULT FALSE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- CỤM 2: Kho học liệu & Luyện thi GDPT 2018 lớp 6–12
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE subjects_grades (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    grade_level TINYINT NOT NULL,
+    subject_code VARCHAR(30) NOT NULL,
+    subject_name VARCHAR(100) NOT NULL,
+    curriculum_standard VARCHAR(30) NOT NULL DEFAULT 'GDPT_2018',
+    CONSTRAINT chk_sg_grade CHECK (grade_level BETWEEN 6 AND 12),
+    UNIQUE KEY uq_subjects_grades_code (grade_level, subject_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE learning_resources (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    subject_grade_id INT NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    topic_tag VARCHAR(100) NULL,
+    resource_type ENUM('LECTURE','SUMMARY','VIDEO') NOT NULL DEFAULT 'LECTURE',
+    content_markdown MEDIUMTEXT NOT NULL,
+    min_plan_tier ENUM('FREE','PLUS','PRO') NOT NULL DEFAULT 'FREE',
+    is_verified BOOLEAN NOT NULL DEFAULT TRUE,
+    approved_by INT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_lr_subject_grade FOREIGN KEY (subject_grade_id) REFERENCES subjects_grades(id)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_lr_approved_by FOREIGN KEY (approved_by) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE exams (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    subject_grade_id INT NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    exam_category ENUM('MIDTERM','FINAL','GRADE10','THPTQG','HSG') NOT NULL,
+    duration_minutes INT NOT NULL DEFAULT 45,
+    min_plan_tier ENUM('FREE','PLUS','PRO') NOT NULL DEFAULT 'FREE',
+    is_verified BOOLEAN NOT NULL DEFAULT TRUE,
+    created_by INT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_exams_subject_grade FOREIGN KEY (subject_grade_id) REFERENCES subjects_grades(id)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_exams_created_by FOREIGN KEY (created_by) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE questions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    exam_id INT NOT NULL,
+    question_type ENUM('MCQ','TRUE_FALSE','SHORT_ANSWER') NOT NULL,
+    content TEXT NOT NULL,
+    options_json JSON NULL,
+    correct_answer VARCHAR(255) NOT NULL,
+    explanation TEXT NULL,
+    skill_tag VARCHAR(100) NULL,
+    CONSTRAINT fk_questions_exam FOREIGN KEY (exam_id) REFERENCES exams(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE exam_submissions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    exam_id INT NOT NULL,
+    student_id INT NOT NULL,
+    answers_json JSON NOT NULL,
+    score DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+    total_correct INT NOT NULL DEFAULT 0,
+    total_questions INT NOT NULL DEFAULT 0,
+    submitted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_exam_sub_exam FOREIGN KEY (exam_id) REFERENCES exams(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_exam_sub_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- CỤM 3: AI Chẩn đoán 3 dạng lỗi, Flashcard & Bằng chứng ngược
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE ai_diagnoses (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    subject_grade_id INT NULL,
+    source_type ENUM('IMAGE','TEXT','EXAM_ATTEMPT') NOT NULL,
+    input_hash VARCHAR(64) NOT NULL,
+    summary_text TEXT NOT NULL,
+    concept_gap_pct TINYINT NOT NULL DEFAULT 0,
+    operation_gap_pct TINYINT NOT NULL DEFAULT 0,
+    comprehension_gap_pct TINYINT NOT NULL DEFAULT 0,
+    root_cause TEXT NULL,
+    recommended_topics_json JSON NULL,
+    ai_provider_mode ENUM('GEMINI','FALLBACK') NOT NULL DEFAULT 'GEMINI',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_ai_diag_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_ai_diag_subject FOREIGN KEY (subject_grade_id) REFERENCES subjects_grades(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE flashcard_decks (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    diagnosis_id INT NULL,
+    title VARCHAR(255) NOT NULL,
+    cards_json JSON NOT NULL,
+    minigame_json JSON NULL,
+    mastery_pct TINYINT NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_flash_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_flash_diagnosis FOREIGN KEY (diagnosis_id) REFERENCES ai_diagnoses(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- CỤM 4: Học nhóm Pomodoro, Matching 1:1 & Đấu trường Public Quiz
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE study_rooms (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    host_id INT NOT NULL,
+    subject_grade_id INT NULL,
+    room_code VARCHAR(16) NOT NULL UNIQUE,
+    title VARCHAR(200) NOT NULL,
+    room_type ENUM('MATCH_1_1','GROUP_FRIENDS','CLUSTER_1_N') NOT NULL,
+    pomodoro_work_min TINYINT NOT NULL DEFAULT 25,
+    pomodoro_break_min TINYINT NOT NULL DEFAULT 5,
+    max_members TINYINT NOT NULL DEFAULT 6,
+    status ENUM('ACTIVE','CLOSED') NOT NULL DEFAULT 'ACTIVE',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_sr_host FOREIGN KEY (host_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_sr_subject FOREIGN KEY (subject_grade_id) REFERENCES subjects_grades(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE study_room_members (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    room_id INT NOT NULL,
+    user_id INT NOT NULL,
+    checklist_json JSON NULL,
+    peer_verified_count INT NOT NULL DEFAULT 0,
+    focused_minutes INT NOT NULL DEFAULT 0,
+    joined_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_srm_room_user (room_id, user_id),
+    CONSTRAINT fk_srm_room FOREIGN KEY (room_id) REFERENCES study_rooms(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_srm_user FOREIGN KEY (user_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE quiz_arenas (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    exam_id INT NOT NULL,
+    host_id INT NOT NULL,
+    room_code VARCHAR(16) NOT NULL UNIQUE,
+    title VARCHAR(200) NOT NULL,
+    mode ENUM('QUIZIZZ_CLASSIC','BLOOKET_RACE') NOT NULL,
+    is_public BOOLEAN NOT NULL DEFAULT TRUE,
+    status ENUM('WAITING','LIVE','FINISHED') NOT NULL DEFAULT 'WAITING',
+    started_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_qa_exam FOREIGN KEY (exam_id) REFERENCES exams(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_qa_host FOREIGN KEY (host_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE quiz_attempts (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    arena_id INT NOT NULL,
+    student_id INT NOT NULL,
+    score INT NOT NULL DEFAULT 0,
+    correct_count INT NOT NULL DEFAULT 0,
+    max_streak INT NOT NULL DEFAULT 0,
+    rank_position INT NOT NULL DEFAULT 0,
+    xp_earned INT NOT NULL DEFAULT 0,
+    completed_at DATETIME NULL,
+    CONSTRAINT fk_qat_arena FOREIGN KEY (arena_id) REFERENCES quiz_arenas(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_qat_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- CỤM 5: Cố vấn giáo viên 3 bước, Học thử, Hợp đồng 3 bên & An toàn
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE mentor_profiles (
+    user_id INT PRIMARY KEY,
+    mentor_type ENUM('HSG','UNIVERSITY_STUDENT','TEACHER') NOT NULL,
+    bio TEXT NULL,
+    subjects_json JSON NULL,
+    hourly_rate DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    verification_step TINYINT NOT NULL DEFAULT 0,
+    verification_status ENUM('DRAFT','STEP1_ID_REVIEW','STEP2_CREDENTIAL','STEP3_FINAL_APPROVAL','VERIFIED_ACTIVE','REJECTED','SUSPENDED') NOT NULL DEFAULT 'DRAFT',
+    id_card_doc_ref VARCHAR(255) NULL,
+    credential_doc_ref VARCHAR(255) NULL,
+    verified_by INT NULL,
+    rating_avg DECIMAL(3,2) NOT NULL DEFAULT 5.00,
+    wallet_balance DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    bonus_points INT NOT NULL DEFAULT 0,
+    CONSTRAINT fk_mp_user FOREIGN KEY (user_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_mp_verified_by FOREIGN KEY (verified_by) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE contracts_3party (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    contract_code VARCHAR(32) NOT NULL UNIQUE,
+    student_id INT NOT NULL,
+    parent_id INT NOT NULL,
+    mentor_id INT NOT NULL,
+    subject_grade_id INT NULL,
+    mode ENUM('ONE_ON_ONE','CLUSTER_1_N') NOT NULL DEFAULT 'ONE_ON_ONE',
+    session_count TINYINT NOT NULL DEFAULT 4,
+    price_per_session DECIMAL(12,2) NOT NULL,
+    platform_fee_pct DECIMAL(5,2) NOT NULL DEFAULT 12.00,
+    escrow_balance DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    trial_session_id INT NULL,
+    parent_signed_at DATETIME NULL,
+    student_signed_at DATETIME NULL,
+    mentor_signed_at DATETIME NULL,
+    status ENUM('DRAFT','PENDING_SIGN','ESCROW_PAID','IN_PROGRESS','COMPLETED','DISPUTED','CANCELLED') NOT NULL DEFAULT 'DRAFT',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_contract_sessions CHECK (session_count BETWEEN 1 AND 12),
+    CONSTRAINT fk_c3p_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_c3p_parent FOREIGN KEY (parent_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_c3p_mentor FOREIGN KEY (mentor_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_c3p_subject FOREIGN KEY (subject_grade_id) REFERENCES subjects_grades(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE tutoring_sessions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    contract_id INT NULL,
+    student_id INT NOT NULL,
+    mentor_id INT NOT NULL,
+    diagnosis_id INT NULL,
+    session_type ENUM('TRIAL','CONTRACT') NOT NULL DEFAULT 'TRIAL',
+    scheduled_at DATETIME NOT NULL,
+    location_mode ENUM('ONLINE_ROOM','SCHOOL_LIBRARY') NOT NULL DEFAULT 'ONLINE_ROOM',
+    focus_gap_note TEXT NULL,
+    mentor_feedback TEXT NULL,
+    status ENUM('SCHEDULED','IN_SESSION','WAITING_REVERSE_PROOF','VERIFIED_DONE','CANCELLED') NOT NULL DEFAULT 'SCHEDULED',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_ts_contract FOREIGN KEY (contract_id) REFERENCES contracts_3party(id)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_ts_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_ts_mentor FOREIGN KEY (mentor_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_ts_diagnosis FOREIGN KEY (diagnosis_id) REFERENCES ai_diagnoses(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE contracts_3party
+    ADD CONSTRAINT fk_c3p_trial_session FOREIGN KEY (trial_session_id) REFERENCES tutoring_sessions(id)
+    ON UPDATE CASCADE ON DELETE SET NULL;
+
+CREATE TABLE reverse_proof_submissions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    session_id INT NOT NULL UNIQUE,
+    student_id INT NOT NULL,
+    explanation_text TEXT NOT NULL,
+    audio_transcript TEXT NULL,
+    ai_mastery_score TINYINT NOT NULL DEFAULT 0,
+    ai_feedback_json JSON NULL,
+    mentor_approved BOOLEAN NOT NULL DEFAULT FALSE,
+    submitted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_rps_session FOREIGN KEY (session_id) REFERENCES tutoring_sessions(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_rps_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE masked_messages (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    channel_key VARCHAR(64) NOT NULL,
+    sender_id INT NOT NULL,
+    receiver_id INT NOT NULL,
+    content_sanitized TEXT NOT NULL,
+    blocked_pii BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_mm_channel (channel_key),
+    CONSTRAINT fk_mm_sender FOREIGN KEY (sender_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_mm_receiver FOREIGN KEY (receiver_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- CỤM 6: Gói cước Freemium, Giao dịch, Báo cáo Phụ huynh & Quản trị hệ thống
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE subscription_plans (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    code ENUM('FREE','PLUS','PRO','PARENT_REPORT_ADDON','B2B_CLASS') NOT NULL UNIQUE,
+    name VARCHAR(120) NOT NULL,
+    monthly_price DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    daily_ai_limit INT NOT NULL DEFAULT 5,
+    trial_days TINYINT NOT NULL DEFAULT 0,
+    features_json JSON NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE subscriptions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    plan_id INT NOT NULL,
+    status ENUM('TRIAL','ACTIVE','EXPIRED','CANCELLED') NOT NULL DEFAULT 'TRIAL',
+    started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME NULL,
+    CONSTRAINT fk_sub_user FOREIGN KEY (user_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_sub_plan FOREIGN KEY (plan_id) REFERENCES subscription_plans(id)
+        ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE transactions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    tx_code VARCHAR(32) NOT NULL UNIQUE,
+    user_id INT NOT NULL,
+    related_contract_id INT NULL,
+    tx_type ENUM('SUBSCRIPTION','ESCROW_DEPOSIT','PLATFORM_FEE','MENTOR_PAYOUT','MENTOR_BONUS','REFUND') NOT NULL,
+    amount DECIMAL(12,2) NOT NULL,
+    description TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_tx_user FOREIGN KEY (user_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_tx_contract FOREIGN KEY (related_contract_id) REFERENCES contracts_3party(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE parent_reports (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    parent_id INT NOT NULL,
+    student_id INT NOT NULL,
+    period_label VARCHAR(50) NOT NULL,
+    study_minutes INT NOT NULL DEFAULT 0,
+    avg_concept_gap TINYINT NOT NULL DEFAULT 0,
+    avg_operation_gap TINYINT NOT NULL DEFAULT 0,
+    avg_comprehension_gap TINYINT NOT NULL DEFAULT 0,
+    reverse_proof_avg TINYINT NOT NULL DEFAULT 0,
+    summary_note TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_pr_parent FOREIGN KEY (parent_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_pr_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE audit_logs (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NULL,
+    action VARCHAR(80) NOT NULL,
+    target_table VARCHAR(60) NOT NULL,
+    target_id VARCHAR(64) NOT NULL,
+    old_value JSON NULL,
+    new_value JSON NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_audit_action (action, created_at),
+    CONSTRAINT fk_al_user FOREIGN KEY (user_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE system_feature_flags (
+    flag_key VARCHAR(64) PRIMARY KEY,
+    is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    description VARCHAR(255) NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET FOREIGN_KEY_CHECKS = 1;
