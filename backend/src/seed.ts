@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import dotenv from 'dotenv';
-import { createSeedConnection } from './config/db';
+import { createSeedConnection, getDbName } from './config/db';
 
 dotenv.config();
 
@@ -31,16 +31,28 @@ async function runSeed() {
   const schemaSql = fs.readFileSync(schemaPath, 'utf8');
   const seedSql = fs.readFileSync(seedPath, 'utf8');
 
-  console.log(`[seed] Đang kết nối MySQL (charset: utf8mb4)...`);
-  const conn = await createSeedConnection();
+  const dbName = getDbName();
+  console.log(`[seed] Đang kết nối MySQL/TiDB (database: ${dbName}, charset: utf8mb4)...`);
+  const conn = await createSeedConnection(false);
 
   try {
     await conn.query('SET NAMES utf8mb4;');
+    await conn.query(
+      `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
+    );
+    await conn.query(`USE \`${dbName}\`;`);
+
     console.log(`[seed] Đang chạy schema: ${schemaPath}`);
     await conn.query(schemaSql);
 
     console.log(`[seed] Đang nạp dữ liệu mẫu: ${seedPath}`);
     await conn.query(seedSql);
+
+    const [tableRows] = await conn.query(
+      `SELECT COUNT(*) AS table_count FROM information_schema.tables WHERE table_schema = ?`,
+      [dbName]
+    );
+    const tableCount = Number((tableRows as Array<{ table_count: number }>)[0]?.table_count || 0);
 
     const [rows] = await conn.query(
       `SELECT u.email, r.code AS role_code, u.full_name
@@ -49,7 +61,7 @@ async function runSeed() {
        ORDER BY u.id ASC`
     );
 
-    console.log('[seed] Hoàn tất nạp schema & dữ liệu mẫu tiếng Việt KIOSTUDY!');
+    console.log(`[seed] Hoàn tất nạp ${tableCount} bảng & dữ liệu mẫu tiếng Việt KIOSTUDY!`);
     console.table(rows);
   } finally {
     await conn.end();

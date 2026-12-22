@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -11,7 +12,6 @@ import {
   ChevronDown,
   Clock,
   Flame,
-  GraduationCap,
   Mail,
   ShieldCheck,
   Sparkles,
@@ -424,10 +424,14 @@ export default function LandingPage() {
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-3">
-              <div className="flex items-center gap-2 text-white">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-600">
-                  <GraduationCap className="h-5 w-5" />
-                </div>
+              <div className="flex items-center gap-2.5 text-white">
+                <Image
+                  src="/logo.png"
+                  alt="KIOSTUDY Logo"
+                  width={36}
+                  height={36}
+                  className="h-9 w-9 rounded-xl object-cover shadow-sm ring-1 ring-white/20"
+                />
                 <span className="text-lg font-extrabold">KIOSTUDY</span>
               </div>
               <p className="text-xs leading-relaxed text-slate-400">

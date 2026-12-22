@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -109,9 +110,14 @@ export default function AppNavbar() {
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
         {/* Brand */}
         <Link href="/" className="flex shrink-0 items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
-            <GraduationCap className="h-5 w-5" />
-          </div>
+          <Image
+            src="/logo.png"
+            alt="KIOSTUDY Logo"
+            width={40}
+            height={40}
+            className="h-10 w-10 rounded-xl object-cover shadow-sm ring-1 ring-sky-200"
+            priority
+          />
           <div className="leading-tight">
             <span className="text-base font-extrabold tracking-tight text-slate-900">
               KIOSTUDY

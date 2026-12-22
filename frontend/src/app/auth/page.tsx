@@ -1,8 +1,9 @@
 'use client';
 
 import React, { Suspense, useState } from 'react';
+import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Eye, EyeOff, GraduationCap, LogIn, Sparkles, UserPlus } from 'lucide-react';
+import { Eye, EyeOff, LogIn, Sparkles, UserPlus } from 'lucide-react';
 import { ApiError } from '@/lib/api';
 import { getRoleHomePath, useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -112,8 +113,14 @@ function AuthFormContent() {
         {/* Left Banner */}
         <div className="flex flex-col justify-between bg-gradient-to-br from-[#4F46E5] via-indigo-600 to-[#0EA5E9] p-8 text-white lg:col-span-5">
           <div className="space-y-4">
-            <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15 backdrop-blur">
-              <GraduationCap className="h-7 w-7 text-amber-300" />
+            <div className="inline-flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl bg-white/95 p-0.5 shadow-md ring-2 ring-white/30">
+              <Image
+                src="/logo.png"
+                alt="KIOSTUDY Logo"
+                width={64}
+                height={64}
+                className="h-full w-full rounded-xl object-cover"
+              />
             </div>
             <h1 className="text-2xl font-extrabold leading-tight">
               Học tập có khó, có bạn đây!

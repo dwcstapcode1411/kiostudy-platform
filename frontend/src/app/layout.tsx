@@ -18,7 +18,8 @@ export const metadata: Metadata = {
   description:
     'Nền tảng học tập thông minh cho học sinh lớp 6–12: kết nối bạn học 1-1 & nhóm Pomodoro, trợ lý AI chẩn đoán lỗ hổng kiến thức, đấu trường Quiz và Cố vấn xác thực 3 bước.',
   icons: {
-    icon: '/icon.svg',
+    icon: '/logo.png',
+    apple: '/logo.png',
   },
 };
 

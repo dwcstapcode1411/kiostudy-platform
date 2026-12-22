@@ -78,13 +78,17 @@ const poolOptions: PoolOptions = {
 
 export const pool: Pool = mysql.createPool(poolOptions);
 
-export async function createSeedConnection(): Promise<Connection> {
+export function getDbName(): string {
+  return dbConfig.database;
+}
+
+export async function createSeedConnection(includeDatabase = true): Promise<Connection> {
   const connOptions: ConnectionOptions = {
     host: dbConfig.host,
     port: dbConfig.port,
     user: dbConfig.user,
     password: dbConfig.password,
-    database: dbConfig.database,
+    ...(includeDatabase ? { database: dbConfig.database } : {}),
     charset: 'utf8mb4',
     multipleStatements: true,
     timezone: '+07:00',
