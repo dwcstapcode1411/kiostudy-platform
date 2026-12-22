@@ -115,7 +115,7 @@ export default function AppNavbar() {
             alt="KIOSTUDY Logo"
             width={40}
             height={40}
-            className="h-10 w-10 rounded-xl object-cover shadow-sm ring-1 ring-sky-200"
+            className="h-10 w-10 rounded-xl bg-white p-0.5 object-contain shadow-sm ring-1 ring-slate-200"
             priority
           />
           <div className="leading-tight">

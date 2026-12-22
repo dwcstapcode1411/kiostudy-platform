@@ -427,7 +427,7 @@ export default function LandingPage() {
                   alt="KIOSTUDY Logo"
                   width={36}
                   height={36}
-                  className="h-9 w-9 rounded-xl object-cover shadow-sm ring-1 ring-white/20"
+                  className="h-9 w-9 rounded-xl bg-white p-0.5 object-contain shadow-sm ring-1 ring-white/20"
                 />
                 <span className="text-lg font-extrabold">KIOSTUDY</span>
               </div>

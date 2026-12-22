@@ -113,7 +113,7 @@ function AuthFormContent() {
         {/* Left Banner — Nền sao pastel đồng bộ logo KIOSTUDY */}
         <div className="bg-kio-sparkles flex flex-col justify-between border-b border-sky-200/80 p-8 text-slate-900 lg:col-span-5 lg:border-b-0 lg:border-r">
           <div className="space-y-4">
-            <div className="inline-flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl bg-[#D5F0FF] shadow-md ring-2 ring-white/80">
+            <div className="inline-flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl bg-white p-1 shadow-md ring-2 ring-white/90">
               <Image
                 src="/logo.png"
                 alt="KIOSTUDY Logo"
