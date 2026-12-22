@@ -8,7 +8,15 @@
 
 body {
   font-family: var(--font-be-vietnam), system-ui, -apple-system, sans-serif;
-  background-color: #f8fafc;
+  background-color: #ecf8ff;
+}
+
+/* Nền bầu trời xanh pastel & sao 4 cánh đồng bộ với logo chú voi KIOSTUDY */
+.bg-kio-sparkles {
+  background-color: #d5f0ff;
+  background-image: url('/bg-sparkles.svg');
+  background-size: 420px 420px;
+  background-repeat: repeat;
 }
 
 /* 3D Flashcard Flip utilities */

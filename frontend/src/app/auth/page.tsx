@@ -110,30 +110,30 @@ function AuthFormContent() {
   return (
     <main className="mx-auto flex min-h-[calc(100vh-65px)] max-w-5xl items-center justify-center px-4 py-10 sm:px-6">
       <div className="grid w-full overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl lg:grid-cols-12">
-        {/* Left Banner */}
-        <div className="flex flex-col justify-between bg-gradient-to-br from-[#4F46E5] via-indigo-600 to-[#0EA5E9] p-8 text-white lg:col-span-5">
+        {/* Left Banner — Nền sao pastel đồng bộ logo KIOSTUDY */}
+        <div className="bg-kio-sparkles flex flex-col justify-between border-b border-sky-200/80 p-8 text-slate-900 lg:col-span-5 lg:border-b-0 lg:border-r">
           <div className="space-y-4">
-            <div className="inline-flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl bg-white/95 p-0.5 shadow-md ring-2 ring-white/30">
+            <div className="inline-flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl bg-[#D5F0FF] shadow-md ring-2 ring-white/80">
               <Image
                 src="/logo.png"
                 alt="KIOSTUDY Logo"
-                width={64}
-                height={64}
-                className="h-full w-full rounded-xl object-cover"
+                width={80}
+                height={80}
+                className="h-full w-full object-cover"
               />
             </div>
-            <h1 className="text-2xl font-extrabold leading-tight">
+            <h1 className="text-2xl font-extrabold leading-tight text-slate-900">
               Học tập có khó, có bạn đây!
             </h1>
-            <p className="text-sm leading-relaxed text-indigo-100">
+            <p className="text-sm leading-relaxed text-slate-700">
               Không gian học tập kết nối Học sinh, Phụ huynh và Cố vấn dành riêng cho chương trình
               GDPT 2018 lớp 6–12.
             </p>
           </div>
 
-          <div className="mt-8 rounded-2xl bg-white/10 p-4 text-xs text-indigo-100 backdrop-blur-sm">
-            <div className="flex items-center gap-1.5 font-bold text-amber-300">
-              <Sparkles className="h-4 w-4" />
+          <div className="mt-8 rounded-2xl border border-sky-200/80 bg-white/85 p-4 text-xs text-slate-700 shadow-sm backdrop-blur-sm">
+            <div className="flex items-center gap-1.5 font-extrabold text-indigo-700">
+              <Sparkles className="h-4 w-4 text-amber-500" />
               <span>Tặng 14 ngày trải nghiệm mở rộng</span>
             </div>
             <p className="mt-1">

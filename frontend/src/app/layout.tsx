@@ -33,7 +33,7 @@ export default function RootLayout({
       <head>
         <meta charSet="utf-8" />
       </head>
-      <body className="min-h-screen bg-[#F8FAFC] font-sans text-slate-900 antialiased">
+      <body className="min-h-screen bg-[#ECF8FF] font-sans text-slate-900 antialiased">
         <AuthProvider>
           <ToastProvider>
             <AppNavbar />

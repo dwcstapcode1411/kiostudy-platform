@@ -104,28 +104,25 @@ export default function LandingPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC]">
-      {/* Hero Section */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-[#4F46E5] via-indigo-600 to-[#0EA5E9] text-white">
-        <div className="absolute -right-24 -top-24 h-80 w-80 rounded-full bg-amber-400/20 blur-3xl" />
-        <div className="absolute -bottom-24 -left-24 h-80 w-80 rounded-full bg-sky-300/20 blur-3xl" />
-
+    <div className="min-h-screen bg-[#ECF8FF]">
+      {/* Hero Section — Nền sao pastel đồng bộ logo chú voi KIOSTUDY */}
+      <section className="bg-kio-sparkles relative overflow-hidden border-b border-sky-200/80 text-slate-900">
         <div className="relative mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:py-24">
           <div className="grid items-center gap-12 lg:grid-cols-12">
             <div className="space-y-6 lg:col-span-7">
-              <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3.5 py-1.5 text-xs font-bold backdrop-blur-sm">
-                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              <div className="inline-flex items-center gap-2 rounded-full border border-sky-200 bg-white/85 px-3.5 py-1.5 text-xs font-bold text-indigo-700 shadow-sm backdrop-blur-sm">
+                <Sparkles className="h-3.5 w-3.5 text-amber-500" />
                 <span>Nền tảng học tập thông minh chuẩn GDPT 2018 · Lớp 6–12</span>
               </div>
 
-              <h1 className="text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl lg:text-6xl">
+              <h1 className="text-4xl font-extrabold leading-tight tracking-tight text-slate-900 sm:text-5xl lg:text-6xl">
                 Học tập có khó,{' '}
-                <span className="bg-gradient-to-r from-amber-300 to-yellow-200 bg-clip-text text-transparent">
+                <span className="bg-gradient-to-r from-indigo-600 to-sky-600 bg-clip-text text-transparent">
                   có bạn đây
                 </span>
               </h1>
 
-              <p className="max-w-xl text-base leading-relaxed text-indigo-100 sm:text-lg">
+              <p className="max-w-xl text-base leading-relaxed text-slate-700 sm:text-lg">
                 Kết nối bạn học cùng mục tiêu, chẩn đoán chính xác lỗ hổng kiến thức bằng AI và
                 đồng hành cùng đội ngũ Cố vấn đã kiểm duyệt 3 bước.
               </p>
@@ -133,16 +130,16 @@ export default function LandingPage() {
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 <Link
                   href={user ? getRoleHomePath(user.role) : '/auth?tab=register'}
-                  className="inline-flex items-center gap-2 rounded-2xl bg-amber-400 px-6 py-3.5 text-sm font-extrabold text-slate-950 shadow-lg shadow-amber-500/25 transition hover:bg-amber-300"
+                  className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-6 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-indigo-500/25 transition hover:bg-indigo-700"
                 >
                   <span>{user ? 'Vào không gian học tập' : 'Bắt đầu học miễn phí'}</span>
                   <ArrowRight className="h-4 w-4" />
                 </Link>
                 <Link
                   href={user?.role === 'PARENT' ? '/parent' : '/auth?role=PARENT'}
-                  className="inline-flex items-center gap-2 rounded-2xl bg-white/15 px-6 py-3.5 text-sm font-bold text-white backdrop-blur transition hover:bg-white/25"
+                  className="inline-flex items-center gap-2 rounded-2xl border border-sky-200 bg-white/90 px-6 py-3.5 text-sm font-bold text-slate-800 shadow-sm backdrop-blur transition hover:bg-white"
                 >
-                  <ShieldCheck className="h-4 w-4 text-emerald-300" />
+                  <ShieldCheck className="h-4 w-4 text-emerald-600" />
                   <span>Dành cho Phụ huynh</span>
                 </Link>
               </div>
@@ -150,51 +147,51 @@ export default function LandingPage() {
 
             {/* Study Workspace Preview Card */}
             <div className="lg:col-span-5">
-              <div className="rounded-3xl border border-white/20 bg-white/10 p-6 shadow-2xl backdrop-blur-md">
-                <div className="flex items-center justify-between border-b border-white/15 pb-4">
+              <div className="rounded-3xl border border-sky-200/80 bg-white/90 p-6 shadow-xl shadow-sky-900/5 backdrop-blur-md">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-4">
                   <div className="flex items-center gap-2.5">
                     <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400 text-slate-950">
                       <Clock className="h-5 w-5" />
                     </div>
                     <div>
-                      <div className="text-xs font-extrabold">Phòng Pomodoro Toán 10</div>
-                      <div className="text-[11px] text-indigo-100">Đang tập trung · 25:00</div>
+                      <div className="text-xs font-extrabold text-slate-900">Phòng Pomodoro Toán 10</div>
+                      <div className="text-[11px] text-slate-500">Đang tập trung · 25:00</div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/25 px-2.5 py-1 text-[11px] font-extrabold text-amber-200">
-                      <Flame className="h-3.5 w-3.5" /> 7 ngày
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-extrabold text-amber-800">
+                      <Flame className="h-3.5 w-3.5 text-amber-600" /> 7 ngày
                     </span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-extrabold text-white">
-                      <Trophy className="h-3.5 w-3.5 text-sky-200" /> 1.250 XP
+                    <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2.5 py-1 text-[11px] font-extrabold text-indigo-800">
+                      <Trophy className="h-3.5 w-3.5 text-indigo-600" /> 1.250 XP
                     </span>
                   </div>
                 </div>
 
                 <div className="mt-4 space-y-3">
-                  <div className="text-xs font-bold text-sky-100">
+                  <div className="text-xs font-bold text-slate-700">
                     Bản đồ chẩn đoán 3 trục kiến thức
                   </div>
                   {[
-                    { label: 'Khái niệm & Định lý', pct: 45, color: 'bg-amber-300' },
-                    { label: 'Thao tác biến đổi', pct: 35, color: 'bg-sky-300' },
-                    { label: 'Đọc hiểu đề bài', pct: 20, color: 'bg-emerald-300' },
+                    { label: 'Khái niệm & Định lý', pct: 45, color: 'bg-indigo-600' },
+                    { label: 'Thao tác biến đổi', pct: 35, color: 'bg-sky-500' },
+                    { label: 'Đọc hiểu đề bài', pct: 20, color: 'bg-amber-500' },
                   ].map((b) => (
                     <div key={b.label}>
-                      <div className="mb-1 flex justify-between text-[11px] font-semibold text-indigo-100">
+                      <div className="mb-1 flex justify-between text-[11px] font-semibold text-slate-600">
                         <span>{b.label}</span>
-                        <span className="font-extrabold text-white">{b.pct}%</span>
+                        <span className="font-extrabold text-slate-900">{b.pct}%</span>
                       </div>
-                      <div className="h-2 overflow-hidden rounded-full bg-white/15">
+                      <div className="h-2 overflow-hidden rounded-full bg-slate-100">
                         <div className={`h-full rounded-full ${b.color}`} style={{ width: `${b.pct}%` }} />
                       </div>
                     </div>
                   ))}
                 </div>
 
-                <div className="mt-5 flex items-center justify-between rounded-2xl bg-white/15 px-4 py-3 text-xs">
-                  <span className="font-semibold text-indigo-100">Điểm Bằng chứng ngược</span>
-                  <span className="rounded-full bg-emerald-400 px-2.5 py-0.5 font-extrabold text-slate-950">
+                <div className="mt-5 flex items-center justify-between rounded-2xl bg-emerald-50 px-4 py-3 text-xs ring-1 ring-emerald-200/80">
+                  <span className="font-semibold text-emerald-900">Điểm Bằng chứng ngược</span>
+                  <span className="rounded-full bg-emerald-500 px-2.5 py-0.5 font-extrabold text-white">
                     88 / 100 · Đạt chuẩn
                   </span>
                 </div>
