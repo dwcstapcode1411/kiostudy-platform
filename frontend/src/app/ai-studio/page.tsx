@@ -619,11 +619,11 @@ function AiStudioContent() {
           </div>
 
           {quota && (
-            <div className="min-w-[230px] rounded-2xl bg-white/15 p-3.5 backdrop-blur-sm">
-              <div className="flex items-center justify-between text-xs font-bold">
-                <span>Lượt AI hôm nay ({quota.plan_code})</span>
-                <span className="text-amber-300">
-                  {quota.used_today} / {quota.daily_limit}
+            <div className="min-w-[260px] rounded-2xl bg-white/15 p-3.5 backdrop-blur-sm">
+              <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                <span>
+                  Đã dùng {quota.used_today} / {quota.daily_limit} lượt AI hôm nay (Gói{' '}
+                  {quota.plan_code})
                 </span>
               </div>
               <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/25">

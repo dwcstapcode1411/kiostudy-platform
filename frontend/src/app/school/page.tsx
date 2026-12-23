@@ -10,16 +10,21 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Edit3,
   FileCheck2,
   PlusCircle,
+  ScanLine,
   Search,
   ShieldCheck,
   Swords,
+  Trash2,
   XCircle,
 } from 'lucide-react';
 import { apiFetch, ApiError, formatVnd } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import RoleGuard from '@/components/RoleGuard';
+import AiExamScannerModal from '@/components/curriculum/AiExamScannerModal';
+import ExamEditorModal from '@/components/curriculum/ExamEditorModal';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/ToastProvider';
 import ConfirmModal from '@/components/ui/ConfirmModal';
@@ -100,6 +105,10 @@ function SchoolPortalContent() {
   const [examTitle, setExamTitle] = useState('');
   const [arenaTitle, setArenaTitle] = useState('');
   const [arenaExamId, setArenaExamId] = useState('1');
+
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [editorExamId, setEditorExamId] = useState<number | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
 
   const [confirmModal, setConfirmModal] = useState<{
     open: boolean;
@@ -485,32 +494,52 @@ function SchoolPortalContent() {
                 Ngân hàng Đề thi GDPT 2018 ({filteredExams.length})
               </h2>
               <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={examSearch}
-                    onChange={(e) => {
-                      setExamSearch(e.target.value);
-                      setExamPage(1);
-                    }}
-                    placeholder="Tìm tên đề, môn..."
-                    className="rounded-xl border border-slate-200 py-1.5 pl-8 pr-3 text-xs focus:border-indigo-500 focus:outline-none"
-                  />
-                </div>
-                <select
-                  value={examVerifyFilter}
+                <button
+                  type="button"
+                  onClick={() => setScannerOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
+                >
+                  <ScanLine className="h-3.5 w-3.5" /> Quét đề bằng AI (Ảnh/PDF)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditorExamId(null);
+                    setEditorOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-indigo-700"
+                >
+                  <PlusCircle className="h-3.5 w-3.5" /> Tạo đề mới
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={examSearch}
                   onChange={(e) => {
-                    setExamVerifyFilter(e.target.value as 'ALL' | 'VERIFIED' | 'UNVERIFIED');
+                    setExamSearch(e.target.value);
                     setExamPage(1);
                   }}
-                  className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-700"
-                >
-                  <option value="ALL">Tất cả trạng thái</option>
-                  <option value="VERIFIED">Đã duyệt chuẩn</option>
-                  <option value="UNVERIFIED">Chưa duyệt</option>
-                </select>
+                  placeholder="Tìm tên đề, môn..."
+                  className="w-full rounded-xl border border-slate-200 py-1.5 pl-8 pr-3 text-xs focus:border-indigo-500 focus:outline-none"
+                />
               </div>
+              <select
+                value={examVerifyFilter}
+                onChange={(e) => {
+                  setExamVerifyFilter(e.target.value as 'ALL' | 'VERIFIED' | 'UNVERIFIED');
+                  setExamPage(1);
+                }}
+                className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-700"
+              >
+                <option value="ALL">Tất cả trạng thái</option>
+                <option value="VERIFIED">Đã duyệt chuẩn</option>
+                <option value="UNVERIFIED">Chưa duyệt</option>
+              </select>
             </div>
 
             <div className="space-y-3">
@@ -519,24 +548,61 @@ function SchoolPortalContent() {
                   key={ex.id}
                   className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4"
                 >
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="text-sm font-extrabold text-slate-900">{ex.title}</div>
                     <div className="text-xs text-slate-500">
                       {ex.subject_name} · {ex.question_count} câu · {ex.duration_minutes} phút
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => requestVerifyExam(ex, !ex.is_verified)}
-                    className={`inline-flex items-center gap-1 rounded-xl px-3.5 py-2 text-xs font-extrabold ${
-                      ex.is_verified
-                        ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                        : 'bg-indigo-600 text-white hover:bg-indigo-700'
-                    }`}
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    <span>{ex.is_verified ? 'Đã duyệt chuẩn' : 'Duyệt xác thực đề'}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditorExamId(ex.id);
+                        setEditorOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" /> Sửa câu hỏi
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => requestVerifyExam(ex, !ex.is_verified)}
+                      className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-extrabold ${
+                        ex.is_verified
+                          ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                          : 'bg-indigo-600 text-white hover:bg-indigo-700'
+                      }`}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>{ex.is_verified ? 'Đã duyệt' : 'Duyệt đề'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmModal({
+                          open: true,
+                          title: `Xóa bộ đề "${ex.title}"`,
+                          description:
+                            'Toàn bộ câu hỏi thuộc bộ đề này sẽ bị xóa vĩnh viễn. Bạn có chắc chắn muốn tiếp tục?',
+                          confirmText: 'Xóa bộ đề',
+                          variant: 'danger',
+                          onConfirm: async () => {
+                            const res = await apiFetch<{ message: string }>(
+                              `/api/curriculum/exams/${ex.id}`,
+                              { method: 'DELETE' }
+                            );
+                            toast.success(res.message);
+                            await loadAll();
+                          },
+                        })
+                      }
+                      className="rounded-xl bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"
+                      title="Xóa bộ đề"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -692,6 +758,21 @@ function SchoolPortalContent() {
           </section>
         </div>
       )}
+
+      <AiExamScannerModal
+        open={scannerOpen}
+        isAdminOrSchool
+        onClose={() => setScannerOpen(false)}
+        onCreated={() => void loadAll()}
+      />
+
+      <ExamEditorModal
+        open={editorOpen}
+        examId={editorExamId}
+        isAdminOrSchool
+        onClose={() => setEditorOpen(false)}
+        onSaved={() => void loadAll()}
+      />
 
       <ConfirmModal
         open={Boolean(confirmModal?.open)}

@@ -264,11 +264,11 @@ INSERT INTO masked_messages (id, channel_key, sender_id, receiver_id, content_sa
 -- 15. Subscription Plans (5 gói chuẩn hồ sơ) & Subscriptions
 INSERT INTO subscription_plans (id, code, name, monthly_price, daily_ai_limit, trial_days, features_json, is_active) VALUES
 (1, 'FREE', 'Gói Miễn Phí (Trải nghiệm 14 ngày)', 0.00, 5, 14,
-'{"badge":"Khởi đầu","highlights":["5 lượt chẩn đoán AI/ngày","Học nhóm Pomodoro & Matching 1:1","Kho học liệu cơ bản GDPT 2018","Trải nghiệm mở rộng 14 ngày"]}', TRUE),
-(2, 'PLUS', 'Gói KIOSTUDY Plus', 99000.00, 30, 0,
-'{"badge":"Phổ biến","highlights":["30 lượt chẩn đoán AI 3 dạng lỗi/ngày","Flashcard & Minigame không giới hạn","Mở khóa đề luyện thi nâng cao Plus","Ưu tiên ghép đôi bạn học cùng mục tiêu"]}', TRUE),
-(3, 'PRO', 'Gói KIOSTUDY Pro (Đồng hành 1-1)', 399000.00, 999, 0,
-'{"badge":"Toàn diện","highlights":["AI Chẩn đoán & Bằng chứng ngược không giới hạn","Tặng 1 buổi học thử Cố vấn đã xác thực 3 bước","Ưu đãi phí nền tảng hợp đồng 3 bên","Báo cáo tiến độ chuyên sâu cho Phụ huynh"]}', TRUE),
+'{"badge":"Khởi đầu","highlights":["5 lượt sử dụng AI/ngày","Học nhóm Pomodoro & Matching 1:1","Kho học liệu cơ bản GDPT 2018","Trải nghiệm mở rộng 14 ngày"]}', TRUE),
+(2, 'PLUS', 'Gói KIOSTUDY Plus', 99000.00, 50, 0,
+'{"badge":"Phổ biến","highlights":["50 lượt sử dụng AI/ngày","Mở khóa tủ đồ Avatar & đề luyện thi Plus","Flashcard 3D & Minigame ôn tập","Ưu tiên ghép đôi bạn học cùng mục tiêu"]}', TRUE),
+(3, 'PRO', 'Gói KIOSTUDY Pro (Đồng hành 1-1)', 399000.00, 100, 0,
+'{"badge":"Toàn diện","highlights":["100 lượt sử dụng AI/ngày","Mở khóa toàn bộ tủ đồ & kho đề Pro","Tặng 1 buổi học thử Cố vấn đã xác thực 3 bước","Báo cáo tiến độ chuyên sâu cho Phụ huynh"]}', TRUE),
 (4, 'PARENT_REPORT_ADDON', 'Gói Add-on Báo Cáo Phụ Huynh', 49000.00, 0, 0,
 '{"badge":"Phụ huynh","highlights":["Theo dõi 3 chỉ số lỗ hổng kiến thức hàng tuần","Xem điểm Bằng chứng ngược sau mỗi buổi học","Nhận cảnh báo sớm nguy cơ hổng kiến thức"]}', TRUE),
 (5, 'B2B_CLASS', 'Gói Lớp Học / Trường Học (B2B – Chờ kích hoạt)', 0.00, 100, 30,

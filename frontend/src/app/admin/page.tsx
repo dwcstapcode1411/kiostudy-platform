@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
+  Award,
+  BookOpen,
   BrainCircuit,
   ChevronLeft,
   ChevronRight,
@@ -10,6 +12,7 @@ import {
   Database,
   Download,
   Lock,
+  Palette,
   PlusCircle,
   Search,
   Shield,
@@ -18,10 +21,16 @@ import {
   Unlock,
   Users,
   Wallet,
+  Wrench,
+  X,
 } from 'lucide-react';
 import { apiFetch, ApiError, formatVnd } from '@/lib/api';
 import { useAuth, type RoleCode } from '@/contexts/AuthContext';
 import RoleGuard from '@/components/RoleGuard';
+import AdminPlansTab from '@/components/admin/AdminPlansTab';
+import AdminCurriculumTab from '@/components/admin/AdminCurriculumTab';
+import AdminAvatarTab from '@/components/admin/AdminAvatarTab';
+import AdminContractsMentorsTab from '@/components/admin/AdminContractsMentorsTab';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/ToastProvider';
 import ConfirmModal from '@/components/ui/ConfirmModal';
@@ -50,6 +59,24 @@ interface AdminUserRow {
   is_active: boolean;
   role_code: RoleCode;
   role_name: string;
+  xp_points: number | null;
+  streak_days: number | null;
+  current_plan_code: string | null;
+  wallet_balance: number | null;
+  hourly_rate: number | null;
+  bonus_points: number | null;
+}
+
+interface AdminTxRow {
+  id: number;
+  tx_code: string;
+  user_name: string;
+  user_email: string;
+  contract_code: string | null;
+  tx_type: string;
+  amount: number;
+  description: string;
+  created_at: string;
 }
 
 interface FeatureFlagRow {
@@ -67,6 +94,8 @@ interface AuditLogRow {
   target_id: string;
   created_at: string;
 }
+
+type AdminTabKey = 'overview' | 'plans' | 'curriculum' | 'avatar' | 'users' | 'contracts' | 'system';
 
 const ROLE_LABELS: Record<RoleCode, string> = {
   STUDENT: 'Học sinh',
@@ -107,12 +136,6 @@ const FLAG_META: Record<string, { title: string; impact: string }> = {
   },
 };
 
-const FUTURE_FLAGS = [
-  { key: 'enable_b2b_class_plan', desc: 'Mở rộng gói lớp học / trường học B2B trả phí' },
-  { key: 'enable_micro_session_30m', desc: 'Cho phép đặt buổi học ngắn 30 phút gỡ 1 chuyên đề' },
-  { key: 'enable_public_quiz', desc: 'Mở Đấu trường Public Quiz liên trường toàn quốc' },
-];
-
 const USERS_PAGE_SIZE = 8;
 const AUDIT_PAGE_SIZE = 10;
 
@@ -127,27 +150,41 @@ export default function AdminPortalPage() {
 function AdminPortalContent() {
   const { user } = useAuth();
   const toast = useToast();
-  const [activeTab, setActiveTab] = useState<'users' | 'flags' | 'audit'>('users');
+  const [activeTab, setActiveTab] = useState<AdminTabKey>('overview');
   const [loading, setLoading] = useState(true);
 
   const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [transactions, setTransactions] = useState<AdminTxRow[]>([]);
+  const [txFilter, setTxFilter] = useState('ALL');
+
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState<'ALL' | RoleCode>('ALL');
   const [userPage, setUserPage] = useState(1);
 
   const [flags, setFlags] = useState<FeatureFlagRow[]>([]);
-
   const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([]);
   const [auditSearch, setAuditSearch] = useState('');
   const [auditTableFilter, setAuditTableFilter] = useState('ALL');
   const [auditPage, setAuditPage] = useState(1);
 
+  // Create user form
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState<RoleCode>('STUDENT');
   const [exporting, setExporting] = useState(false);
+
+  // Asset adjustment modal
+  const [adjustUser, setAdjustUser] = useState<AdminUserRow | null>(null);
+  const [adjXp, setAdjXp] = useState('');
+  const [adjStreak, setAdjStreak] = useState('');
+  const [adjPlan, setAdjPlan] = useState('');
+  const [adjPlanDays, setAdjPlanDays] = useState(30);
+  const [adjWallet, setAdjWallet] = useState('');
+  const [adjRate, setAdjRate] = useState('');
+  const [adjPassword, setAdjPassword] = useState('');
+  const [savingAdj, setSavingAdj] = useState(false);
 
   const [confirmModal, setConfirmModal] = useState<{
     open: boolean;
@@ -162,16 +199,18 @@ function AdminPortalContent() {
   const loadAll = useCallback(async () => {
     if (!user) return;
     try {
-      const [ov, us, fl, al] = await Promise.all([
+      const [ov, us, fl, al, tx] = await Promise.all([
         apiFetch<AdminOverview>('/api/admin/overview'),
         apiFetch<{ users: AdminUserRow[] }>('/api/admin/users'),
         apiFetch<{ feature_flags: FeatureFlagRow[] }>('/api/admin/feature-flags'),
         apiFetch<{ audit_logs: AuditLogRow[] }>('/api/admin/audit-logs?limit=150'),
+        apiFetch<{ transactions: AdminTxRow[] }>('/api/admin/transactions?limit=100'),
       ]);
       setOverview(ov);
       setUsers(us.users || []);
       setFlags(fl.feature_flags || []);
       setAuditLogs(al.audit_logs || []);
+      setTransactions(tx.transactions || []);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Không thể tải bảng quản trị hệ thống.');
     } finally {
@@ -182,6 +221,53 @@ function AdminPortalContent() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  function openAdjustModal(u: AdminUserRow) {
+    setAdjustUser(u);
+    setAdjXp(u.xp_points !== null ? String(u.xp_points) : '');
+    setAdjStreak(u.streak_days !== null ? String(u.streak_days) : '');
+    setAdjPlan('');
+    setAdjPlanDays(30);
+    setAdjWallet(u.wallet_balance !== null ? String(u.wallet_balance) : '');
+    setAdjRate(u.hourly_rate !== null ? String(u.hourly_rate) : '');
+    setAdjPassword('');
+  }
+
+  async function handleSaveAdjustAssets(e: React.FormEvent) {
+    e.preventDefault();
+    if (!adjustUser) return;
+    setSavingAdj(true);
+    try {
+      const body: Record<string, unknown> = {};
+      if (adjXp.trim() !== '') body.xp_points = Number(adjXp);
+      if (adjStreak.trim() !== '') body.streak_days = Number(adjStreak);
+      if (adjPlan) {
+        body.plan_code = adjPlan;
+        body.plan_duration_days = adjPlanDays;
+      }
+      if (adjWallet.trim() !== '' && adjustUser.role_code === 'MENTOR') {
+        body.wallet_balance = Number(adjWallet);
+      }
+      if (adjRate.trim() !== '' && adjustUser.role_code === 'MENTOR') {
+        body.hourly_rate = Number(adjRate);
+      }
+      if (adjPassword.trim().length >= 6) {
+        body.new_password = adjPassword.trim();
+      }
+
+      const res = await apiFetch<{ message: string }>(
+        `/api/admin/users/${adjustUser.id}/adjust-assets`,
+        { method: 'PATCH', body }
+      );
+      toast.success(res.message);
+      setAdjustUser(null);
+      await loadAll();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể điều chỉnh tài sản.');
+    } finally {
+      setSavingAdj(false);
+    }
+  }
 
   async function handleCreateUser(e: React.FormEvent) {
     e.preventDefault();
@@ -211,7 +297,7 @@ function AdminPortalContent() {
     setConfirmModal({
       open: true,
       title: `Đổi vai trò tài khoản ${target.full_name}`,
-      description: `Chuyển quyền của ${target.email} từ "${ROLE_LABELS[target.role_code]}" sang "${ROLE_LABELS[nextRole]}"? Thay đổi này được ghi vào nhật ký kiểm toán.`,
+      description: `Chuyển quyền của ${target.email} từ "${ROLE_LABELS[target.role_code]}" sang "${ROLE_LABELS[nextRole]}"?`,
       confirmText: 'Xác nhận đổi vai trò',
       variant: 'primary',
       onConfirm: async () => {
@@ -232,7 +318,7 @@ function AdminPortalContent() {
       title: willLock ? `Khóa tài khoản ${target.full_name}` : `Mở khóa tài khoản ${target.full_name}`,
       description: willLock
         ? `Tài khoản ${target.email} sẽ không thể đăng nhập cho đến khi được mở khóa lại.`
-        : `Khôi phục quyền đăng nhập và hoạt động bình thường cho tài khoản ${target.email}.`,
+        : `Khôi phục quyền đăng nhập cho tài khoản ${target.email}.`,
       confirmText: willLock ? 'Khóa tài khoản' : 'Mở khóa ngay',
       variant: willLock ? 'danger' : 'primary',
       onConfirm: async () => {
@@ -248,11 +334,10 @@ function AdminPortalContent() {
 
   function requestToggleFlag(flagKey: string, nextVal: boolean, description?: string) {
     const meta = FLAG_META[flagKey];
-    const displayName = meta?.title || flagKey;
     setConfirmModal({
       open: true,
-      title: `${nextVal ? 'Bật' : 'Tắt'} tính năng: ${displayName}`,
-      description: `${meta?.impact || description || 'Thay đổi cấu hình vận hành hệ thống.'} Thao tác này có hiệu lực tức thì và được lưu nhật ký kiểm toán.`,
+      title: `${nextVal ? 'Bật' : 'Tắt'} tính năng: ${meta?.title || flagKey}`,
+      description: `${meta?.impact || description || 'Thay đổi cấu hình vận hành hệ thống.'} Thao tác này lưu trong Nhật ký Kiểm toán.`,
       confirmText: nextVal ? 'Bật tính năng' : 'Tắt tính năng',
       variant: nextVal ? 'primary' : 'danger',
       onConfirm: async () => {
@@ -310,7 +395,8 @@ function AdminPortalContent() {
 
   const m = overview?.metrics;
 
-  // Users filter & pagination
+  const filteredTx = transactions.filter((t) => txFilter === 'ALL' || t.tx_type === txFilter);
+
   const filteredUsers = users.filter((u) => {
     const rMatch = userRoleFilter === 'ALL' || u.role_code === userRoleFilter;
     const q = userSearch.trim().toLowerCase();
@@ -324,7 +410,6 @@ function AdminPortalContent() {
   const totalUserPages = Math.max(1, Math.ceil(filteredUsers.length / USERS_PAGE_SIZE));
   const pagedUsers = filteredUsers.slice((userPage - 1) * USERS_PAGE_SIZE, userPage * USERS_PAGE_SIZE);
 
-  // Audit filter & pagination
   const auditTables = Array.from(new Set(auditLogs.map((l) => l.target_table))).sort();
   const filteredAudits = auditLogs.filter((log) => {
     const tblMatch = auditTableFilter === 'ALL' || log.target_table === auditTableFilter;
@@ -340,6 +425,16 @@ function AdminPortalContent() {
   const totalAuditPages = Math.max(1, Math.ceil(filteredAudits.length / AUDIT_PAGE_SIZE));
   const pagedAudits = filteredAudits.slice((auditPage - 1) * AUDIT_PAGE_SIZE, auditPage * AUDIT_PAGE_SIZE);
 
+  const TABS: Array<{ key: AdminTabKey; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+    { key: 'overview', label: '1. Tổng quan & Tài chính', icon: Activity },
+    { key: 'plans', label: '2. Gói cước & Bảng giá', icon: CreditCard },
+    { key: 'curriculum', label: '3. Kho Đề thi & Học liệu', icon: BookOpen },
+    { key: 'avatar', label: '4. Cửa hàng Avatar & XP', icon: Palette },
+    { key: 'users', label: '5. Người dùng & Tài sản', icon: Users },
+    { key: 'contracts', label: '6. Hợp đồng & Cố vấn', icon: Award },
+    { key: 'system', label: '7. Cấu hình & Audit Logs', icon: Sliders },
+  ];
+
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
       {/* Header */}
@@ -347,7 +442,7 @@ function AdminPortalContent() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold text-amber-300">
-              <Shield className="h-3.5 w-3.5" /> QUẢN TRỊ TOÀN HỆ THỐNG
+              <Shield className="h-3.5 w-3.5" /> SUPER ADMIN · TOÀN QUYỀN HỆ THỐNG
             </span>
             <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
               Trung tâm Điều hành KIOSTUDY
@@ -361,7 +456,7 @@ function AdminPortalContent() {
             className="inline-flex items-center gap-2 rounded-2xl bg-amber-400 px-5 py-3 text-xs font-extrabold text-slate-950 shadow-sm hover:bg-amber-300 disabled:opacity-60"
           >
             <Download className="h-4 w-4" />
-            <span>{exporting ? 'Đang tạo bản sao lưu...' : 'Sao lưu Dữ liệu Hệ thống (JSON)'}</span>
+            <span>{exporting ? 'Đang tạo bản sao lưu...' : 'Sao lưu Toàn bộ CSDL (JSON)'}</span>
           </button>
         </div>
 
@@ -378,33 +473,25 @@ function AdminPortalContent() {
               <div className="flex items-center gap-1 text-[11px] font-bold text-sky-200">
                 <CreditCard className="h-3.5 w-3.5" /> Doanh thu Gói
               </div>
-              <div className="mt-1 text-xl font-extrabold">
-                {formatVnd(m.total_subscription_revenue)}
-              </div>
+              <div className="mt-1 text-xl font-extrabold">{formatVnd(m.total_subscription_revenue)}</div>
             </div>
             <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-sm">
               <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-200">
                 <Wallet className="h-3.5 w-3.5" /> Tổng quỹ Escrow
               </div>
-              <div className="mt-1 text-xl font-extrabold">
-                {formatVnd(m.total_escrow_balance)}
-              </div>
+              <div className="mt-1 text-xl font-extrabold">{formatVnd(m.total_escrow_balance)}</div>
             </div>
             <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-sm">
               <div className="flex items-center gap-1 text-[11px] font-bold text-amber-200">
-                <Activity className="h-3.5 w-3.5" /> Phí dịch vụ 12%
+                <Activity className="h-3.5 w-3.5" /> Phí nền tảng
               </div>
-              <div className="mt-1 text-xl font-extrabold">
-                {formatVnd(m.total_platform_fee_revenue)}
-              </div>
+              <div className="mt-1 text-xl font-extrabold">{formatVnd(m.total_platform_fee_revenue)}</div>
             </div>
             <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-sm">
               <div className="flex items-center gap-1 text-[11px] font-bold text-amber-300">
                 <Sparkles className="h-3.5 w-3.5" /> Quỹ thưởng Cố vấn
               </div>
-              <div className="mt-1 text-2xl font-extrabold">
-                {Number(m.total_mentor_bonus_points || 0)} điểm
-              </div>
+              <div className="mt-1 text-2xl font-extrabold">{Number(m.total_mentor_bonus_points || 0)} đ</div>
             </div>
             <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-sm">
               <div className="flex items-center gap-1 text-[11px] font-bold text-sky-300">
@@ -414,32 +501,18 @@ function AdminPortalContent() {
             </div>
           </div>
         )}
-
-        {overview?.users_by_role && (
-          <div className="mt-4 flex flex-wrap gap-2 text-[11px] font-bold">
-            {overview.users_by_role.map((r) => (
-              <span key={r.role_code} className="rounded-full bg-white/15 px-3 py-1">
-                {r.role_name}: {r.total}
-              </span>
-            ))}
-          </div>
-        )}
       </section>
 
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-2">
-        {[
-          { key: 'users' as const, label: '1. Người dùng & Phân quyền', icon: Users },
-          { key: 'flags' as const, label: '2. Cấu hình Tính năng Hệ thống', icon: Sliders },
-          { key: 'audit' as const, label: '3. Nhật ký Kiểm toán & Sao lưu', icon: Database },
-        ].map((t) => {
+      {/* 7 Responsive Tabs */}
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {TABS.map((t) => {
           const Icon = t.icon;
           return (
             <button
               key={t.key}
               type="button"
               onClick={() => setActiveTab(t.key)}
-              className={`inline-flex items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-extrabold transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-extrabold transition ${
                 activeTab === t.key
                   ? 'bg-indigo-600 text-white shadow-sm'
                   : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'
@@ -452,13 +525,83 @@ function AdminPortalContent() {
         })}
       </div>
 
-      {/* TAB 1: USERS */}
+      {/* TAB 1: OVERVIEW & TRANSACTIONS */}
+      {activeTab === 'overview' && (
+        <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-extrabold text-slate-900">
+              Giao dịch &amp; Doanh thu gần nhất ({filteredTx.length})
+            </h2>
+            <select
+              value={txFilter}
+              onChange={(e) => setTxFilter(e.target.value)}
+              className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700"
+            >
+              <option value="ALL">Tất cả loại giao dịch</option>
+              <option value="SUBSCRIPTION">Đăng ký gói cước</option>
+              <option value="ESCROW_DEPOSIT">Nạp ký quỹ Escrow</option>
+              <option value="PLATFORM_FEE">Phí nền tảng</option>
+              <option value="MENTOR_PAYOUT">Giải ngân Cố vấn</option>
+              <option value="REFUND">Hoàn quỹ</option>
+            </select>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2 pr-3">Mã giao dịch</th>
+                  <th className="py-2 pr-3">Người dùng</th>
+                  <th className="py-2 pr-3">Loại</th>
+                  <th className="py-2 pr-3">Mô tả</th>
+                  <th className="py-2 pr-3 text-right">Số tiền</th>
+                  <th className="py-2 text-right">Thời gian</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredTx.map((tx) => (
+                  <tr key={tx.id}>
+                    <td className="py-2.5 pr-3 font-mono font-bold text-slate-800">{tx.tx_code}</td>
+                    <td className="py-2.5 pr-3">
+                      <div className="font-bold text-slate-900">{tx.user_name}</div>
+                      <div className="text-[11px] text-slate-500">{tx.user_email}</div>
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-[10px] font-extrabold text-indigo-800">
+                        {tx.tx_type}
+                      </span>
+                    </td>
+                    <td className="py-2.5 pr-3 text-slate-600">{tx.description}</td>
+                    <td className="py-2.5 pr-3 text-right font-extrabold text-emerald-700">
+                      {formatVnd(tx.amount)}
+                    </td>
+                    <td className="py-2.5 text-right text-slate-500">
+                      {new Date(tx.created_at).toLocaleString('vi-VN')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 2: PLANS */}
+      {activeTab === 'plans' && <AdminPlansTab />}
+
+      {/* TAB 3: CURRICULUM */}
+      {activeTab === 'curriculum' && <AdminCurriculumTab />}
+
+      {/* TAB 4: AVATAR STORE */}
+      {activeTab === 'avatar' && <AdminAvatarTab />}
+
+      {/* TAB 5: USERS & ASSETS */}
       {activeTab === 'users' && (
         <div className="grid gap-6 lg:grid-cols-12">
           <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-8">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-extrabold text-slate-900">
-                Danh sách Tài khoản ({filteredUsers.length})
+                Danh sách Tài khoản &amp; Tài sản ({filteredUsers.length})
               </h2>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
@@ -471,7 +614,7 @@ function AdminPortalContent() {
                       setUserPage(1);
                     }}
                     placeholder="Tìm họ tên, email..."
-                    className="rounded-xl border border-slate-200 py-1.5 pl-8 pr-3 text-xs focus:border-indigo-500 focus:outline-none"
+                    className="rounded-xl border border-slate-200 py-1.5 pl-8 pr-3 text-xs"
                   />
                 </div>
                 <select
@@ -487,7 +630,7 @@ function AdminPortalContent() {
                   <option value="PARENT">Phụ huynh</option>
                   <option value="MENTOR">Cố vấn</option>
                   <option value="SCHOOL_ADMIN">Nhà trường</option>
-                  <option value="SUPER_ADMIN">Quản trị hệ thống</option>
+                  <option value="SUPER_ADMIN">Quản trị</option>
                 </select>
               </div>
             </div>
@@ -496,9 +639,10 @@ function AdminPortalContent() {
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500">
-                    <th className="py-2 pr-3">Họ tên / Email</th>
+                    <th className="py-2 pr-3">Tài khoản</th>
+                    <th className="py-2 pr-3">Tài sản / Gói</th>
                     <th className="py-2 pr-3">Vai trò</th>
-                    <th className="py-2 text-right">Trạng thái</th>
+                    <th className="py-2 text-right">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -507,6 +651,19 @@ function AdminPortalContent() {
                       <td className="py-3 pr-3">
                         <div className="font-extrabold text-slate-900">{u.full_name}</div>
                         <div className="text-[11px] text-slate-500">{u.email}</div>
+                      </td>
+                      <td className="py-3 pr-3 text-[11px]">
+                        <div className="font-bold text-indigo-700">
+                          Gói: {u.current_plan_code || 'FREE'}
+                        </div>
+                        {u.xp_points !== null && (
+                          <div className="text-amber-700">
+                            {u.xp_points} XP · {u.streak_days || 0} ngày
+                          </div>
+                        )}
+                        {u.wallet_balance !== null && (
+                          <div className="text-emerald-700">Ví: {formatVnd(u.wallet_balance)}</div>
+                        )}
                       </td>
                       <td className="py-3 pr-3">
                         <select
@@ -518,22 +675,31 @@ function AdminPortalContent() {
                           <option value="PARENT">Phụ huynh</option>
                           <option value="MENTOR">Cố vấn</option>
                           <option value="SCHOOL_ADMIN">Nhà trường</option>
-                          <option value="SUPER_ADMIN">Quản trị hệ thống</option>
+                          <option value="SUPER_ADMIN">Quản trị</option>
                         </select>
                       </td>
                       <td className="py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => requestToggleActive(u)}
-                          className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-extrabold ${
-                            u.is_active
-                              ? 'bg-emerald-100 text-emerald-800 hover:bg-rose-100 hover:text-rose-700'
-                              : 'bg-rose-100 text-rose-700 hover:bg-emerald-100 hover:text-emerald-800'
-                          }`}
-                        >
-                          {u.is_active ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
-                          <span>{u.is_active ? 'Đang hoạt động' : 'Đã khóa'}</span>
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openAdjustModal(u)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-indigo-50 px-2.5 py-1.5 text-[11px] font-extrabold text-indigo-700 hover:bg-indigo-100"
+                          >
+                            <Wrench className="h-3 w-3" /> Chỉnh tài sản
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => requestToggleActive(u)}
+                            className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-extrabold ${
+                              u.is_active
+                                ? 'bg-emerald-100 text-emerald-800 hover:bg-rose-100 hover:text-rose-700'
+                                : 'bg-rose-100 text-rose-700 hover:bg-emerald-100 hover:text-emerald-800'
+                            }`}
+                          >
+                            {u.is_active ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                            <span>{u.is_active ? 'Mở' : 'Khóa'}</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -621,91 +787,59 @@ function AdminPortalContent() {
         </div>
       )}
 
-      {/* TAB 2: FEATURE FLAGS */}
-      {activeTab === 'flags' && (
-        <section className="space-y-6 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div>
+      {/* TAB 6: CONTRACTS & MENTORS */}
+      {activeTab === 'contracts' && <AdminContractsMentorsTab />}
+
+      {/* TAB 7: FEATURE FLAGS & AUDIT LOGS */}
+      {activeTab === 'system' && (
+        <div className="space-y-6">
+          <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="text-lg font-extrabold text-slate-900">
               Cấu hình Tính năng Vận hành Hệ thống
             </h2>
-            <p className="text-xs text-slate-500">
-              Điều khiển bật/tắt tức thì từng phân hệ dịch vụ. Mọi thay đổi đều yêu cầu xác nhận và
-              lưu lại trong Nhật ký Kiểm toán.
-            </p>
-          </div>
-
-          <div className="grid gap-3 md:grid-cols-2">
-            {flags.map((f) => {
-              const meta = FLAG_META[f.flag_key];
-              return (
-                <div
-                  key={f.flag_key}
-                  className="flex items-start justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4"
-                >
-                  <div className="space-y-1">
-                    <div className="text-sm font-extrabold text-slate-900">
-                      {meta?.title || f.flag_key}
-                    </div>
-                    <p className="text-xs leading-relaxed text-slate-600">
-                      {meta?.impact || f.description || 'Cấu hình tính năng hệ thống.'}
-                    </p>
-                    <div className="font-mono text-[10px] text-slate-400">Mã cấu hình: {f.flag_key}</div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => requestToggleFlag(f.flag_key, !f.is_enabled, f.description || undefined)}
-                    className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-extrabold transition ${
-                      f.is_enabled
-                        ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                        : 'bg-slate-300 text-slate-700 hover:bg-slate-400'
-                    }`}
-                  >
-                    {f.is_enabled ? 'ĐANG BẬT' : 'ĐANG TẮT'}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="border-t border-slate-100 pt-4">
-            <h3 className="mb-3 text-xs font-extrabold uppercase tracking-wider text-indigo-700">
-              Nhóm tính năng mở rộng theo lộ trình
-            </h3>
-            <div className="flex flex-wrap gap-2">
-              {FUTURE_FLAGS.map((ff) => {
-                const existing = flags.find((x) => x.flag_key === ff.key);
-                const enabled = existing?.is_enabled ?? false;
-                const meta = FLAG_META[ff.key];
+            <div className="grid gap-3 md:grid-cols-2">
+              {flags.map((f) => {
+                const meta = FLAG_META[f.flag_key];
                 return (
-                  <button
-                    key={ff.key}
-                    type="button"
-                    onClick={() => requestToggleFlag(ff.key, !enabled, ff.desc)}
-                    className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
-                      enabled
-                        ? 'border-emerald-400 bg-emerald-50 text-emerald-800'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
-                    }`}
+                  <div
+                    key={f.flag_key}
+                    className="flex items-start justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4"
                   >
-                    {meta?.title || ff.key}: {enabled ? 'ĐANG BẬT' : 'ĐANG TẮT'}
-                  </button>
+                    <div className="space-y-1">
+                      <div className="text-sm font-extrabold text-slate-900">
+                        {meta?.title || f.flag_key}
+                      </div>
+                      <p className="text-xs leading-relaxed text-slate-600">
+                        {meta?.impact || f.description || 'Cấu hình tính năng hệ thống.'}
+                      </p>
+                      <div className="font-mono text-[10px] text-slate-400">Mã: {f.flag_key}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        requestToggleFlag(f.flag_key, !f.is_enabled, f.description || undefined)
+                      }
+                      className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-extrabold transition ${
+                        f.is_enabled
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                          : 'bg-slate-300 text-slate-700 hover:bg-slate-400'
+                      }`}
+                    >
+                      {f.is_enabled ? 'ĐANG BẬT' : 'ĐANG TẮT'}
+                    </button>
+                  </div>
                 );
               })}
             </div>
-          </div>
-        </section>
-      )}
+          </section>
 
-      {/* TAB 3: AUDIT LOGS */}
-      {activeTab === 'audit' && (
-        <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-extrabold text-slate-900">
-              Nhật ký Kiểm toán Hệ thống ({filteredAudits.length})
-            </h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900">
+                <Database className="h-5 w-5 text-indigo-600" />
+                Nhật ký Kiểm toán ({filteredAudits.length})
+              </h2>
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="text"
                   value={auditSearch}
@@ -713,83 +847,218 @@ function AdminPortalContent() {
                     setAuditSearch(e.target.value);
                     setAuditPage(1);
                   }}
-                  placeholder="Tìm hành động, người thao tác, mã..."
-                  className="rounded-xl border border-slate-200 py-1.5 pl-8 pr-3 text-xs font-semibold focus:border-indigo-500 focus:outline-none"
+                  placeholder="Tìm hành động, người thao tác..."
+                  className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs"
+                />
+                <select
+                  value={auditTableFilter}
+                  onChange={(e) => {
+                    setAuditTableFilter(e.target.value);
+                    setAuditPage(1);
+                  }}
+                  className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-700"
+                >
+                  <option value="ALL">Tất cả bảng</option>
+                  {auditTables.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500">
+                    <th className="py-2 pr-3">Hành động</th>
+                    <th className="py-2 pr-3">Bảng / ID</th>
+                    <th className="py-2 pr-3">Người thực hiện</th>
+                    <th className="py-2">Thời gian</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {pagedAudits.map((log) => (
+                    <tr key={log.id}>
+                      <td className="py-2.5 pr-3 font-mono font-bold text-indigo-700">{log.action}</td>
+                      <td className="py-2.5 pr-3 font-mono text-slate-600">
+                        {log.target_table} #{log.target_id}
+                      </td>
+                      <td className="py-2.5 pr-3 font-semibold text-slate-800">
+                        {log.actor_name || 'Hệ thống'}
+                      </td>
+                      <td className="py-2.5 text-slate-500">
+                        {new Date(log.created_at).toLocaleString('vi-VN')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {totalAuditPages > 1 && (
+              <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-600">
+                <span>
+                  Trang {auditPage} / {totalAuditPages}
+                </span>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    disabled={auditPage <= 1}
+                    onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 font-bold disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" /> Trước
+                  </button>
+                  <button
+                    type="button"
+                    disabled={auditPage >= totalAuditPages}
+                    onClick={() => setAuditPage((p) => Math.min(totalAuditPages, p + 1))}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 font-bold disabled:opacity-40"
+                  >
+                    Sau <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* Adjust User Assets Modal */}
+      {adjustUser && (
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={(e) => void handleSaveAdjustAssets(e)}
+            className="w-full max-w-md space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">
+                  Điều chỉnh tài sản: {adjustUser.full_name}
+                </h3>
+                <p className="text-xs text-slate-500">{adjustUser.email}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAdjustUser(null)}
+                className="rounded-xl p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Điểm XP</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={adjXp}
+                  onChange={(e) => setAdjXp(e.target.value)}
+                  placeholder="Để trống nếu giữ nguyên"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
                 />
               </div>
-              <select
-                value={auditTableFilter}
-                onChange={(e) => {
-                  setAuditTableFilter(e.target.value);
-                  setAuditPage(1);
-                }}
-                className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-700"
-              >
-                <option value="ALL">Tất cả phân hệ</option>
-                {auditTables.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-2 pr-3">Hành động</th>
-                  <th className="py-2 pr-3">Phân hệ / Mã bản ghi</th>
-                  <th className="py-2 pr-3">Người thực hiện</th>
-                  <th className="py-2">Thời gian</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {pagedAudits.map((log) => (
-                  <tr key={log.id}>
-                    <td className="py-2.5 pr-3 font-mono font-bold text-indigo-700">{log.action}</td>
-                    <td className="py-2.5 pr-3 font-mono text-slate-600">
-                      {log.target_table} #{log.target_id}
-                    </td>
-                    <td className="py-2.5 pr-3 font-semibold text-slate-800">
-                      {log.actor_name || 'Hệ thống'}
-                    </td>
-                    <td className="py-2.5 text-slate-500">
-                      {new Date(log.created_at).toLocaleString('vi-VN')}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {totalAuditPages > 1 && (
-            <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-600">
-              <span>
-                Trang {auditPage} / {totalAuditPages}
-              </span>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  disabled={auditPage <= 1}
-                  onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 font-bold disabled:opacity-40"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" /> Trước
-                </button>
-                <button
-                  type="button"
-                  disabled={auditPage >= totalAuditPages}
-                  onClick={() => setAuditPage((p) => Math.min(totalAuditPages, p + 1))}
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 font-bold disabled:opacity-40"
-                >
-                  Sau <ChevronRight className="h-3.5 w-3.5" />
-                </button>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Chuỗi Streak (ngày)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={adjStreak}
+                  onChange={(e) => setAdjStreak(e.target.value)}
+                  placeholder="Để trống nếu giữ nguyên"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
+                />
               </div>
             </div>
-          )}
-        </section>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Cấp gói cước</label>
+                <select
+                  value={adjPlan}
+                  onChange={(e) => setAdjPlan(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
+                >
+                  <option value="">-- Không đổi gói --</option>
+                  <option value="FREE">FREE</option>
+                  <option value="PLUS">PLUS</option>
+                  <option value="PRO">PRO</option>
+                  <option value="PARENT_REPORT_ADDON">PARENT_REPORT_ADDON</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Thời hạn (ngày)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={3650}
+                  value={adjPlanDays}
+                  onChange={(e) => setAdjPlanDays(Number(e.target.value))}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
+                />
+              </div>
+            </div>
+
+            {adjustUser.role_code === 'MENTOR' && (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">Ví Cố vấn (VNĐ)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={adjWallet}
+                    onChange={(e) => setAdjWallet(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700">Học phí/buổi (VNĐ)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={adjRate}
+                    onChange={(e) => setAdjRate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">
+                Đặt lại mật khẩu mới (tùy chọn, ≥ 6 ký tự)
+              </label>
+              <input
+                type="password"
+                minLength={6}
+                value={adjPassword}
+                onChange={(e) => setAdjPassword(e.target.value)}
+                placeholder="Bỏ trống nếu không đổi mật khẩu"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setAdjustUser(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={savingAdj}
+                className="rounded-xl bg-indigo-600 px-5 py-2 text-xs font-extrabold text-white hover:bg-indigo-700 disabled:opacity-60"
+              >
+                {savingAdj ? 'Đang lưu...' : 'Áp dụng thay đổi'}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       <ConfirmModal

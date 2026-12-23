@@ -10,6 +10,7 @@ import {
   signAuthToken,
   writeAuditLog,
 } from '../middleware/auth';
+import { getEffectiveUserPlan } from '../utils/subscription';
 
 const router = Router();
 
@@ -124,16 +125,7 @@ async function fetchFullUserProfile(userId: number) {
     mentorProfile = mpRows[0] || null;
   }
 
-  const [subRows] = await pool.query<RowDataPacket[]>(
-    `SELECT s.id, s.status, s.started_at, s.expires_at,
-            sp.code AS plan_code, sp.name AS plan_name, sp.monthly_price, sp.daily_ai_limit
-     FROM subscriptions s
-     INNER JOIN subscription_plans sp ON sp.id = s.plan_id
-     WHERE s.user_id = ?
-     ORDER BY s.id DESC
-     LIMIT 1`,
-    [userId]
-  );
+  const effectivePlan = await getEffectiveUserPlan(pool, userId, roleCode);
 
   return {
     id: Number(baseUser.id),
@@ -148,7 +140,16 @@ async function fetchFullUserProfile(userId: number) {
     student_profile: studentProfile,
     mentor_profile: mentorProfile,
     parent_student_links: parentLinks,
-    subscription: subRows[0] || null,
+    plan_code: effectivePlan.plan_code,
+    effective_tier: effectivePlan.effective_tier,
+    subscription: {
+      plan_code: effectivePlan.plan_code,
+      plan_name: effectivePlan.plan_name,
+      status: effectivePlan.status,
+      daily_ai_limit: effectivePlan.daily_ai_limit,
+      effective_tier: effectivePlan.effective_tier,
+      expires_at: effectivePlan.expires_at,
+    },
   };
 }
 

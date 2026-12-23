@@ -20,6 +20,10 @@ export interface AvatarItem {
   svg_code: string;
   unlock_xp: number;
   is_premium: boolean | number;
+  requires_plus?: boolean;
+  plan_unlocked?: boolean;
+  owned?: boolean;
+  can_equip?: boolean;
   unlocked?: boolean;
 }
 

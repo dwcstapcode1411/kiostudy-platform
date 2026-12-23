@@ -190,7 +190,7 @@ export default function LandingPage() {
                 </div>
 
                 <div className="mt-5 flex items-center justify-between rounded-2xl bg-emerald-50 px-4 py-3 text-xs ring-1 ring-emerald-200/80">
-                  <span className="font-semibold text-emerald-900">Điểm Bằng chứng ngược</span>
+                  <span className="font-semibold text-emerald-900">Điểm Kiểm tra thử</span>
                   <span className="rounded-full bg-emerald-500 px-2.5 py-0.5 font-extrabold text-white">
                     88 / 100 · Đạt chuẩn
                   </span>
@@ -337,7 +337,12 @@ export default function LandingPage() {
                       </p>
                     )}
 
-                    <ul className="mt-6 space-y-3">
+                    <div className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-indigo-100/80 px-3 py-1.5 text-xs font-extrabold text-indigo-800">
+                      <BrainCircuit className="h-3.5 w-3.5 text-indigo-600" />
+                      <span>{plan.daily_ai_limit} lượt AI / ngày</span>
+                    </div>
+
+                    <ul className="mt-5 space-y-3">
                       {(plan.features_json?.highlights || []).slice(0, 4).map((item, idx) => (
                         <li key={idx} className="flex items-start gap-2 text-xs text-slate-700">
                           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />

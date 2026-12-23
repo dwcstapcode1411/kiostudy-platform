@@ -38,6 +38,7 @@ const ALL_27_TABLES = [
   'parent_student_links',
   'student_profiles',
   'avatar_items',
+  'student_avatar_inventory',
   'subjects_grades',
   'learning_resources',
   'exams',
@@ -105,7 +106,7 @@ router.get(
   }
 );
 
-// GET /api/admin/users
+// GET /api/admin/users (kèm XP, Streak, Gói hiện tại & Ví Mentor)
 router.get(
   '/users',
   authenticateJWT,
@@ -114,14 +115,31 @@ router.get(
     try {
       const [users] = await pool.query<RowDataPacket[]>(
         `SELECT u.id, u.full_name, u.email, u.school_name, u.is_active, u.created_at,
-                r.code AS role_code, r.name AS role_name
+                r.code AS role_code, r.name AS role_name,
+                sp.grade_level, sp.xp_points, sp.streak_days,
+                mp.hourly_rate, mp.wallet_balance, mp.bonus_points, mp.verification_status,
+                (SELECT p.code
+                   FROM subscriptions sub
+                   INNER JOIN subscription_plans p ON p.id = sub.plan_id
+                   WHERE sub.user_id = u.id AND sub.status IN ('ACTIVE', 'TRIAL')
+                   ORDER BY sub.id DESC LIMIT 1) AS current_plan_code
          FROM users u
          INNER JOIN roles r ON r.id = u.role_id
+         LEFT JOIN student_profiles sp ON sp.user_id = u.id
+         LEFT JOIN mentor_profiles mp ON mp.user_id = u.id
          ORDER BY u.id ASC`
       );
 
       res.status(200).json({
-        users: users.map((u) => ({ ...u, is_active: Boolean(u.is_active) })),
+        users: users.map((u) => ({
+          ...u,
+          is_active: Boolean(u.is_active),
+          xp_points: u.xp_points !== null ? Number(u.xp_points) : null,
+          streak_days: u.streak_days !== null ? Number(u.streak_days) : null,
+          wallet_balance: u.wallet_balance !== null ? Number(u.wallet_balance) : null,
+          hourly_rate: u.hourly_rate !== null ? Number(u.hourly_rate) : null,
+          bonus_points: u.bonus_points !== null ? Number(u.bonus_points) : null,
+        })),
       });
     } catch (error) {
       console.error('[admin/users] GET Error:', error);
@@ -427,6 +445,929 @@ router.get(
     } catch (error) {
       console.error('[admin/backup] Error:', error);
       res.status(500).json({ error: 'Không thể xuất bản sao lưu JSON toàn hệ thống.' });
+    }
+  }
+);
+
+// ============================================================================
+// SUPER_ADMIN FULL CONTROL: ASSETS, PLANS, AVATAR ITEMS, SUBJECTS, RESOURCES, CONTRACTS, TRANSACTIONS
+// ============================================================================
+
+// PATCH /api/admin/users/:id/adjust-assets — Chỉnh XP/Streak, cấp gói cước, chỉnh ví Mentor hoặc đặt lại mật khẩu
+router.patch(
+  '/users/:id/adjust-assets',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const targetId = Number(req.params.id);
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      res.status(400).json({ error: 'Mã người dùng không hợp lệ.' });
+      return;
+    }
+
+    const schema = z.object({
+      xp_points: z.coerce.number().int().min(0).max(1_000_000).optional(),
+      xp_delta: z.coerce.number().int().min(-100_000).max(100_000).optional(),
+      streak_days: z.coerce.number().int().min(0).max(3650).optional(),
+      plan_code: z.enum(['FREE', 'PLUS', 'PRO', 'PARENT_REPORT_ADDON', 'B2B_CLASS']).optional(),
+      plan_duration_days: z.coerce.number().int().min(1).max(3650).optional().default(30),
+      hourly_rate: z.coerce.number().min(0).max(50_000_000).optional(),
+      wallet_balance: z.coerce.number().min(0).max(500_000_000).optional(),
+      bonus_points: z.coerce.number().int().min(0).max(1_000_000).optional(),
+      verification_status: z
+        .enum([
+          'DRAFT',
+          'STEP1_ID_REVIEW',
+          'STEP2_CREDENTIAL',
+          'STEP3_FINAL_APPROVAL',
+          'VERIFIED_ACTIVE',
+          'REJECTED',
+          'SUSPENDED',
+        ])
+        .optional(),
+      new_password: z.string().min(6).max(100).optional(),
+    });
+
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Dữ liệu điều chỉnh tài sản không hợp lệ.',
+        details: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+
+    const d = parsed.data;
+    try {
+      const [uRows] = await pool.query<RowDataPacket[]>(
+        `SELECT u.id, u.email, r.code AS role_code
+         FROM users u INNER JOIN roles r ON r.id = u.role_id
+         WHERE u.id = ? LIMIT 1`,
+        [targetId]
+      );
+      if (uRows.length === 0) {
+        res.status(404).json({ error: 'Không tìm thấy người dùng.' });
+        return;
+      }
+
+      const actions: string[] = [];
+
+      // 1. Điều chỉnh XP / Streak học sinh
+      if (d.xp_points !== undefined || d.xp_delta !== undefined || d.streak_days !== undefined) {
+        const [spRows] = await pool.query<RowDataPacket[]>(
+          `SELECT xp_points, streak_days FROM student_profiles WHERE user_id = ? LIMIT 1`,
+          [targetId]
+        );
+        if (spRows.length === 0) {
+          await pool.query(
+            `INSERT INTO student_profiles (user_id, grade_level, xp_points, streak_days)
+             VALUES (?, 10, ?, ?)`,
+            [targetId, Math.max(0, d.xp_points ?? d.xp_delta ?? 0), d.streak_days ?? 0]
+          );
+        } else {
+          const curXp = Number(spRows[0].xp_points || 0);
+          const nextXp =
+            d.xp_points !== undefined
+              ? d.xp_points
+              : d.xp_delta !== undefined
+                ? Math.max(0, curXp + d.xp_delta)
+                : curXp;
+          const nextStreak = d.streak_days !== undefined ? d.streak_days : Number(spRows[0].streak_days || 0);
+          await pool.query(
+            `UPDATE student_profiles SET xp_points = ?, streak_days = ? WHERE user_id = ?`,
+            [nextXp, nextStreak, targetId]
+          );
+        }
+        actions.push('Cập nhật XP/Streak');
+      }
+
+      // 2. Cấp / đổi gói cước
+      if (d.plan_code) {
+        const [pRows] = await pool.query<RowDataPacket[]>(
+          `SELECT id, name FROM subscription_plans WHERE code = ? LIMIT 1`,
+          [d.plan_code]
+        );
+        if (pRows.length > 0) {
+          await pool.query(
+            `UPDATE subscriptions SET status = 'EXPIRED' WHERE user_id = ? AND status IN ('ACTIVE', 'TRIAL')`,
+            [targetId]
+          );
+          await pool.query(
+            `INSERT INTO subscriptions (user_id, plan_id, status, started_at, expires_at)
+             VALUES (?, ?, 'ACTIVE', NOW(), DATE_ADD(NOW(), INTERVAL ? DAY))`,
+            [targetId, pRows[0].id, d.plan_duration_days]
+          );
+          actions.push(`Cấp gói ${d.plan_code} (${d.plan_duration_days} ngày)`);
+        }
+      }
+
+      // 3. Điều chỉnh hồ sơ / ví Mentor
+      if (
+        d.hourly_rate !== undefined ||
+        d.wallet_balance !== undefined ||
+        d.bonus_points !== undefined ||
+        d.verification_status !== undefined
+      ) {
+        const mUpdates: string[] = [];
+        const mParams: unknown[] = [];
+        if (d.hourly_rate !== undefined) {
+          mUpdates.push('hourly_rate = ?');
+          mParams.push(d.hourly_rate);
+        }
+        if (d.wallet_balance !== undefined) {
+          mUpdates.push('wallet_balance = ?');
+          mParams.push(d.wallet_balance);
+        }
+        if (d.bonus_points !== undefined) {
+          mUpdates.push('bonus_points = ?');
+          mParams.push(d.bonus_points);
+        }
+        if (d.verification_status !== undefined) {
+          mUpdates.push('verification_status = ?');
+          mParams.push(d.verification_status);
+        }
+        mParams.push(targetId);
+        await pool.query(`UPDATE mentor_profiles SET ${mUpdates.join(', ')} WHERE user_id = ?`, mParams);
+        actions.push('Cập nhật ví/hồ sơ Cố vấn');
+      }
+
+      // 4. Đặt lại mật khẩu
+      if (d.new_password) {
+        const hash = await bcrypt.hash(d.new_password, 10);
+        await pool.query(`UPDATE users SET password_hash = ? WHERE id = ?`, [hash, targetId]);
+        actions.push('Đặt lại mật khẩu');
+      }
+
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_ADJUST_USER_ASSETS',
+        targetTable: 'users',
+        targetId,
+        newValue: { ...d, new_password: d.new_password ? '***' : undefined },
+      });
+
+      res.status(200).json({
+        message: actions.length > 0 ? `Đã thực hiện: ${actions.join(', ')}.` : 'Không có thay đổi nào.',
+        user_id: targetId,
+      });
+    } catch (error) {
+      console.error('[admin/users/:id/adjust-assets] Error:', error);
+      res.status(500).json({ error: 'Không thể điều chỉnh tài sản người dùng.' });
+    }
+  }
+);
+
+// DELETE /api/admin/users/:id — Xóa tài khoản an toàn (không cho tự xóa chính mình)
+router.delete(
+  '/users/:id',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const targetId = Number(req.params.id);
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      res.status(400).json({ error: 'Mã người dùng không hợp lệ.' });
+      return;
+    }
+    if (targetId === req.user!.id) {
+      res.status(400).json({ error: 'Không thể tự xóa tài khoản Quản trị đang đăng nhập.' });
+      return;
+    }
+
+    try {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT id, email, full_name FROM users WHERE id = ? LIMIT 1`,
+        [targetId]
+      );
+      if (rows.length === 0) {
+        res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+        return;
+      }
+
+      await pool.query(`DELETE FROM users WHERE id = ?`, [targetId]);
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_DELETE_USER',
+        targetTable: 'users',
+        targetId,
+        oldValue: rows[0],
+      });
+
+      res.status(200).json({ message: `Đã xóa tài khoản ${rows[0].email}.` });
+    } catch (error) {
+      console.error('[admin/users/:id] DELETE Error:', error);
+      res.status(409).json({
+        error: 'Tài khoản đang có hợp đồng hoặc giao dịch liên kết. Vui lòng dùng tính năng Khóa tài khoản thay vì xóa cứng.',
+      });
+    }
+  }
+);
+
+// --- PLANS CRUD ---
+const planPayloadSchema = z.object({
+  code: z.enum(['FREE', 'PLUS', 'PRO', 'PARENT_REPORT_ADDON', 'B2B_CLASS']),
+  name: z.string().trim().min(2).max(120),
+  monthly_price: z.coerce.number().min(0).max(50_000_000),
+  daily_ai_limit: z.coerce.number().int().min(0).max(100_000),
+  trial_days: z.coerce.number().int().min(0).max(365).default(0),
+  features_json: z.record(z.string(), z.unknown()).or(z.array(z.string())).optional().nullable(),
+  is_active: z.boolean().optional().default(true),
+});
+
+router.get(
+  '/plans',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (_req: Request, res: Response): Promise<void> => {
+    try {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT * FROM subscription_plans ORDER BY id ASC`
+      );
+      res.status(200).json({
+        plans: rows.map((p) => ({
+          ...p,
+          monthly_price: Number(p.monthly_price),
+          daily_ai_limit: Number(p.daily_ai_limit),
+          trial_days: Number(p.trial_days),
+          is_active: Boolean(p.is_active),
+        })),
+      });
+    } catch (error) {
+      console.error('[admin/plans] GET Error:', error);
+      res.status(500).json({ error: 'Không thể tải danh sách gói cước.' });
+    }
+  }
+);
+
+router.post(
+  '/plans',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const parsed = planPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Thông tin gói cước không hợp lệ.', details: parsed.error.flatten().fieldErrors });
+      return;
+    }
+    const d = parsed.data;
+    try {
+      const [ins] = await pool.query<ResultSetHeader>(
+        `INSERT INTO subscription_plans (code, name, monthly_price, daily_ai_limit, trial_days, features_json, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          d.code,
+          d.name,
+          d.monthly_price,
+          d.daily_ai_limit,
+          d.trial_days,
+          d.features_json ? JSON.stringify(d.features_json) : null,
+          d.is_active,
+        ]
+      );
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_CREATE_PLAN',
+        targetTable: 'subscription_plans',
+        targetId: ins.insertId,
+        newValue: d,
+      });
+      res.status(201).json({ message: `Đã tạo gói ${d.name}!`, plan_id: ins.insertId });
+    } catch (error) {
+      console.error('[admin/plans] POST Error:', error);
+      res.status(409).json({ error: 'Mã gói cước đã tồn tại hoặc không hợp lệ.' });
+    }
+  }
+);
+
+router.put(
+  '/plans/:id',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const planId = Number(req.params.id);
+    if (!Number.isInteger(planId) || planId <= 0) {
+      res.status(400).json({ error: 'Mã gói không hợp lệ.' });
+      return;
+    }
+    const parsed = planPayloadSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Dữ liệu cập nhật gói cước không hợp lệ.' });
+      return;
+    }
+    try {
+      const [oldRows] = await pool.query<RowDataPacket[]>(
+        `SELECT * FROM subscription_plans WHERE id = ? LIMIT 1`,
+        [planId]
+      );
+      if (oldRows.length === 0) {
+        res.status(404).json({ error: 'Không tìm thấy gói cước.' });
+        return;
+      }
+
+      const d = parsed.data;
+      const updates: string[] = [];
+      const params: unknown[] = [];
+      if (d.name !== undefined) { updates.push('name = ?'); params.push(d.name); }
+      if (d.monthly_price !== undefined) { updates.push('monthly_price = ?'); params.push(d.monthly_price); }
+      if (d.daily_ai_limit !== undefined) { updates.push('daily_ai_limit = ?'); params.push(d.daily_ai_limit); }
+      if (d.trial_days !== undefined) { updates.push('trial_days = ?'); params.push(d.trial_days); }
+      if (d.features_json !== undefined) {
+        updates.push('features_json = ?');
+        params.push(d.features_json ? JSON.stringify(d.features_json) : null);
+      }
+      if (d.is_active !== undefined) { updates.push('is_active = ?'); params.push(d.is_active); }
+
+      if (updates.length === 0) {
+        res.status(400).json({ error: 'Không có trường cần cập nhật.' });
+        return;
+      }
+      params.push(planId);
+      await pool.query(`UPDATE subscription_plans SET ${updates.join(', ')} WHERE id = ?`, params);
+
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_UPDATE_PLAN',
+        targetTable: 'subscription_plans',
+        targetId: planId,
+        oldValue: oldRows[0],
+        newValue: d,
+      });
+
+      res.status(200).json({ message: 'Đã cập nhật gói cước thành công!', plan_id: planId });
+    } catch (error) {
+      console.error('[admin/plans/:id] PUT Error:', error);
+      res.status(500).json({ error: 'Không thể cập nhật gói cước.' });
+    }
+  }
+);
+
+router.delete(
+  '/plans/:id',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const planId = Number(req.params.id);
+    if (!Number.isInteger(planId) || planId <= 0) {
+      res.status(400).json({ error: 'Mã gói không hợp lệ.' });
+      return;
+    }
+    try {
+      const [oldRows] = await pool.query<RowDataPacket[]>(
+        `SELECT * FROM subscription_plans WHERE id = ? LIMIT 1`,
+        [planId]
+      );
+      if (oldRows.length === 0) {
+        res.status(404).json({ error: 'Không tìm thấy gói cước.' });
+        return;
+      }
+      await pool.query(`DELETE FROM subscription_plans WHERE id = ?`, [planId]);
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_DELETE_PLAN',
+        targetTable: 'subscription_plans',
+        targetId: planId,
+        oldValue: oldRows[0],
+      });
+      res.status(200).json({ message: `Đã xóa gói ${oldRows[0].name}.` });
+    } catch (error) {
+      console.error('[admin/plans/:id] DELETE Error:', error);
+      res.status(409).json({ error: 'Gói đang có người dùng đăng ký. Hãy tắt trạng thái hiển thị thay vì xóa.' });
+    }
+  }
+);
+
+// --- AVATAR ITEMS CRUD ---
+const avatarItemSchema = z.object({
+  slot: z.enum(['HAIR', 'FACE', 'OUTFIT', 'ACCESSORY', 'FRAME']),
+  name: z.string().trim().min(2).max(120),
+  svg_code: z.string().min(5),
+  unlock_xp: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  is_premium: z.boolean().default(false),
+});
+
+router.get(
+  '/avatar-items',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (_req: Request, res: Response): Promise<void> => {
+    try {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT * FROM avatar_items
+         ORDER BY FIELD(slot, 'HAIR', 'FACE', 'OUTFIT', 'ACCESSORY', 'FRAME'), unlock_xp ASC, id ASC`
+      );
+      res.status(200).json({
+        items: rows.map((r) => ({
+          ...r,
+          id: Number(r.id),
+          unlock_xp: Number(r.unlock_xp),
+          is_premium: Boolean(r.is_premium),
+        })),
+      });
+    } catch (error) {
+      console.error('[admin/avatar-items] GET Error:', error);
+      res.status(500).json({ error: 'Không thể tải danh sách vật phẩm Avatar.' });
+    }
+  }
+);
+
+router.post(
+  '/avatar-items',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const parsed = avatarItemSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Thông tin vật phẩm Avatar không hợp lệ.' });
+      return;
+    }
+    const d = parsed.data;
+    try {
+      const [ins] = await pool.query<ResultSetHeader>(
+        `INSERT INTO avatar_items (slot, name, svg_code, unlock_xp, is_premium)
+         VALUES (?, ?, ?, ?, ?)`,
+        [d.slot, d.name, d.svg_code, d.unlock_xp, d.is_premium]
+      );
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_CREATE_AVATAR_ITEM',
+        targetTable: 'avatar_items',
+        targetId: ins.insertId,
+        newValue: { slot: d.slot, name: d.name, unlock_xp: d.unlock_xp, is_premium: d.is_premium },
+      });
+      res.status(201).json({ message: `Đã thêm vật phẩm "${d.name}"!`, item_id: ins.insertId });
+    } catch (error) {
+      console.error('[admin/avatar-items] POST Error:', error);
+      res.status(500).json({ error: 'Không thể thêm vật phẩm Avatar.' });
+    }
+  }
+);
+
+router.put(
+  '/avatar-items/:id',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const itemId = Number(req.params.id);
+    if (!Number.isInteger(itemId) || itemId <= 0) {
+      res.status(400).json({ error: 'Mã vật phẩm không hợp lệ.' });
+      return;
+    }
+    const parsed = avatarItemSchema.partial().safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Dữ liệu cập nhật vật phẩm không hợp lệ.' });
+      return;
+    }
+    try {
+      const [oldRows] = await pool.query<RowDataPacket[]>(
+        `SELECT * FROM avatar_items WHERE id = ? LIMIT 1`,
+        [itemId]
+      );
+      if (oldRows.length === 0) {
+        res.status(404).json({ error: 'Không tìm thấy vật phẩm.' });
+        return;
+      }
+
+      const d = parsed.data;
+      const updates: string[] = [];
+      const params: unknown[] = [];
+      if (d.slot !== undefined) { updates.push('slot = ?'); params.push(d.slot); }
+      if (d.name !== undefined) { updates.push('name = ?'); params.push(d.name); }
+      if (d.svg_code !== undefined) { updates.push('svg_code = ?'); params.push(d.svg_code); }
+      if (d.unlock_xp !== undefined) { updates.push('unlock_xp = ?'); params.push(d.unlock_xp); }
+      if (d.is_premium !== undefined) { updates.push('is_premium = ?'); params.push(d.is_premium); }
+
+      if (updates.length === 0) {
+        res.status(400).json({ error: 'Không có trường cần cập nhật.' });
+        return;
+      }
+      params.push(itemId);
+      await pool.query(`UPDATE avatar_items SET ${updates.join(', ')} WHERE id = ?`, params);
+
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_UPDATE_AVATAR_ITEM',
+        targetTable: 'avatar_items',
+        targetId: itemId,
+        oldValue: { name: oldRows[0].name, unlock_xp: oldRows[0].unlock_xp, is_premium: Boolean(oldRows[0].is_premium) },
+        newValue: d,
+      });
+
+      res.status(200).json({ message: 'Đã cập nhật vật phẩm Avatar!', item_id: itemId });
+    } catch (error) {
+      console.error('[admin/avatar-items/:id] PUT Error:', error);
+      res.status(500).json({ error: 'Không thể cập nhật vật phẩm Avatar.' });
+    }
+  }
+);
+
+router.delete(
+  '/avatar-items/:id',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const itemId = Number(req.params.id);
+    if (!Number.isInteger(itemId) || itemId <= 0) {
+      res.status(400).json({ error: 'Mã vật phẩm không hợp lệ.' });
+      return;
+    }
+    try {
+      const [oldRows] = await pool.query<RowDataPacket[]>(
+        `SELECT id, name, slot FROM avatar_items WHERE id = ? LIMIT 1`,
+        [itemId]
+      );
+      if (oldRows.length === 0) {
+        res.status(404).json({ error: 'Không tìm thấy vật phẩm.' });
+        return;
+      }
+      await pool.query(`DELETE FROM avatar_items WHERE id = ?`, [itemId]);
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_DELETE_AVATAR_ITEM',
+        targetTable: 'avatar_items',
+        targetId: itemId,
+        oldValue: oldRows[0],
+      });
+      res.status(200).json({ message: `Đã xóa vật phẩm "${oldRows[0].name}".` });
+    } catch (error) {
+      console.error('[admin/avatar-items/:id] DELETE Error:', error);
+      res.status(500).json({ error: 'Không thể xóa vật phẩm Avatar.' });
+    }
+  }
+);
+
+// --- SUBJECTS CRUD ---
+const subjectSchema = z.object({
+  grade_level: z.coerce.number().int().min(6).max(12),
+  subject_code: z.string().trim().min(2).max(30),
+  subject_name: z.string().trim().min(2).max(100),
+  curriculum_standard: z.string().trim().max(30).optional().default('GDPT_2018'),
+});
+
+router.post(
+  '/subjects',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const parsed = subjectSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Dữ liệu môn học không hợp lệ.' });
+      return;
+    }
+    const d = parsed.data;
+    try {
+      const [ins] = await pool.query<ResultSetHeader>(
+        `INSERT INTO subjects_grades (grade_level, subject_code, subject_name, curriculum_standard)
+         VALUES (?, ?, ?, ?)`,
+        [d.grade_level, d.subject_code.toUpperCase(), d.subject_name, d.curriculum_standard]
+      );
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_CREATE_SUBJECT',
+        targetTable: 'subjects_grades',
+        targetId: ins.insertId,
+        newValue: d,
+      });
+      res.status(201).json({ message: `Đã thêm môn ${d.subject_name}!`, subject_id: ins.insertId });
+    } catch (error) {
+      console.error('[admin/subjects] POST Error:', error);
+      res.status(409).json({ error: 'Môn học đã tồn tại cho khối lớp này.' });
+    }
+  }
+);
+
+router.put(
+  '/subjects/:id',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const id = Number(req.params.id);
+    const parsed = subjectSchema.partial().safeParse(req.body);
+    if (!Number.isInteger(id) || id <= 0 || !parsed.success) {
+      res.status(400).json({ error: 'Dữ liệu cập nhật môn học không hợp lệ.' });
+      return;
+    }
+    const d = parsed.data;
+    const updates: string[] = [];
+    const params: unknown[] = [];
+    if (d.grade_level !== undefined) { updates.push('grade_level = ?'); params.push(d.grade_level); }
+    if (d.subject_code !== undefined) { updates.push('subject_code = ?'); params.push(d.subject_code.toUpperCase()); }
+    if (d.subject_name !== undefined) { updates.push('subject_name = ?'); params.push(d.subject_name); }
+    if (updates.length === 0) {
+      res.status(400).json({ error: 'Không có trường cần cập nhật.' });
+      return;
+    }
+    params.push(id);
+    try {
+      await pool.query(`UPDATE subjects_grades SET ${updates.join(', ')} WHERE id = ?`, params);
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_UPDATE_SUBJECT',
+        targetTable: 'subjects_grades',
+        targetId: id,
+        newValue: d,
+      });
+      res.status(200).json({ message: 'Đã cập nhật môn học!' });
+    } catch (error) {
+      console.error('[admin/subjects/:id] PUT Error:', error);
+      res.status(500).json({ error: 'Không thể cập nhật môn học.' });
+    }
+  }
+);
+
+router.delete(
+  '/subjects/:id',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'Mã môn học không hợp lệ.' });
+      return;
+    }
+    try {
+      await pool.query(`DELETE FROM subjects_grades WHERE id = ?`, [id]);
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_DELETE_SUBJECT',
+        targetTable: 'subjects_grades',
+        targetId: id,
+      });
+      res.status(200).json({ message: 'Đã xóa môn học.' });
+    } catch (error) {
+      console.error('[admin/subjects/:id] DELETE Error:', error);
+      res.status(409).json({ error: 'Môn học đang có bài giảng hoặc đề thi liên kết, không thể xóa.' });
+    }
+  }
+);
+
+// --- LEARNING RESOURCES CRUD ---
+const resourceAdminSchema = z.object({
+  subject_grade_id: z.coerce.number().int().positive(),
+  title: z.string().trim().min(3).max(255),
+  topic_tag: z.string().trim().max(100).optional().nullable(),
+  resource_type: z.enum(['LECTURE', 'SUMMARY', 'VIDEO']).default('LECTURE'),
+  content_markdown: z.string().min(10),
+  min_plan_tier: z.enum(['FREE', 'PLUS', 'PRO']).default('FREE'),
+  is_verified: z.boolean().default(true),
+});
+
+router.get(
+  '/resources',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (_req: Request, res: Response): Promise<void> => {
+    try {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT lr.*, sg.grade_level, sg.subject_code, sg.subject_name
+         FROM learning_resources lr
+         INNER JOIN subjects_grades sg ON sg.id = lr.subject_grade_id
+         ORDER BY lr.id DESC`
+      );
+      res.status(200).json({
+        resources: rows.map((r) => ({ ...r, is_verified: Boolean(r.is_verified) })),
+      });
+    } catch (error) {
+      console.error('[admin/resources] GET Error:', error);
+      res.status(500).json({ error: 'Không thể tải danh sách học liệu.' });
+    }
+  }
+);
+
+router.post(
+  '/resources',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const parsed = resourceAdminSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Dữ liệu học liệu không hợp lệ.' });
+      return;
+    }
+    const d = parsed.data;
+    try {
+      const [ins] = await pool.query<ResultSetHeader>(
+        `INSERT INTO learning_resources (subject_grade_id, title, topic_tag, resource_type, content_markdown, min_plan_tier, is_verified, approved_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [d.subject_grade_id, d.title, d.topic_tag ?? null, d.resource_type, d.content_markdown, d.min_plan_tier, d.is_verified, req.user!.id]
+      );
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_CREATE_RESOURCE',
+        targetTable: 'learning_resources',
+        targetId: ins.insertId,
+        newValue: { title: d.title, min_plan_tier: d.min_plan_tier },
+      });
+      res.status(201).json({ message: 'Đã thêm bài giảng mới!', resource_id: ins.insertId });
+    } catch (error) {
+      console.error('[admin/resources] POST Error:', error);
+      res.status(500).json({ error: 'Không thể thêm bài giảng.' });
+    }
+  }
+);
+
+router.put(
+  '/resources/:id',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const id = Number(req.params.id);
+    const parsed = resourceAdminSchema.partial().safeParse(req.body);
+    if (!Number.isInteger(id) || id <= 0 || !parsed.success) {
+      res.status(400).json({ error: 'Dữ liệu cập nhật bài giảng không hợp lệ.' });
+      return;
+    }
+    const d = parsed.data;
+    const updates: string[] = [];
+    const params: unknown[] = [];
+    if (d.subject_grade_id !== undefined) { updates.push('subject_grade_id = ?'); params.push(d.subject_grade_id); }
+    if (d.title !== undefined) { updates.push('title = ?'); params.push(d.title); }
+    if (d.topic_tag !== undefined) { updates.push('topic_tag = ?'); params.push(d.topic_tag); }
+    if (d.resource_type !== undefined) { updates.push('resource_type = ?'); params.push(d.resource_type); }
+    if (d.content_markdown !== undefined) { updates.push('content_markdown = ?'); params.push(d.content_markdown); }
+    if (d.min_plan_tier !== undefined) { updates.push('min_plan_tier = ?'); params.push(d.min_plan_tier); }
+    if (d.is_verified !== undefined) { updates.push('is_verified = ?'); params.push(d.is_verified); }
+
+    if (updates.length === 0) {
+      res.status(400).json({ error: 'Không có trường cần cập nhật.' });
+      return;
+    }
+    params.push(id);
+    try {
+      await pool.query(`UPDATE learning_resources SET ${updates.join(', ')} WHERE id = ?`, params);
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_UPDATE_RESOURCE',
+        targetTable: 'learning_resources',
+        targetId: id,
+        newValue: { title: d.title, min_plan_tier: d.min_plan_tier, is_verified: d.is_verified },
+      });
+      res.status(200).json({ message: 'Đã cập nhật bài giảng!' });
+    } catch (error) {
+      console.error('[admin/resources/:id] PUT Error:', error);
+      res.status(500).json({ error: 'Không thể cập nhật bài giảng.' });
+    }
+  }
+);
+
+router.delete(
+  '/resources/:id',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      res.status(400).json({ error: 'Mã bài giảng không hợp lệ.' });
+      return;
+    }
+    try {
+      await pool.query(`DELETE FROM learning_resources WHERE id = ?`, [id]);
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_DELETE_RESOURCE',
+        targetTable: 'learning_resources',
+        targetId: id,
+      });
+      res.status(200).json({ message: 'Đã xóa bài giảng.' });
+    } catch (error) {
+      console.error('[admin/resources/:id] DELETE Error:', error);
+      res.status(500).json({ error: 'Không thể xóa bài giảng.' });
+    }
+  }
+);
+
+// --- CONTRACTS & TRANSACTIONS ---
+router.get(
+  '/contracts',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (_req: Request, res: Response): Promise<void> => {
+    try {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT c.*,
+                s.full_name AS student_name,
+                p.full_name AS parent_name,
+                m.full_name AS mentor_name,
+                sg.subject_name
+         FROM contracts_3party c
+         INNER JOIN users s ON s.id = c.student_id
+         INNER JOIN users p ON p.id = c.parent_id
+         INNER JOIN users m ON m.id = c.mentor_id
+         LEFT JOIN subjects_grades sg ON sg.id = c.subject_grade_id
+         ORDER BY c.id DESC`
+      );
+      res.status(200).json({
+        contracts: rows.map((c) => ({
+          ...c,
+          price_per_session: Number(c.price_per_session),
+          platform_fee_pct: Number(c.platform_fee_pct),
+          escrow_balance: Number(c.escrow_balance),
+        })),
+      });
+    } catch (error) {
+      console.error('[admin/contracts] GET Error:', error);
+      res.status(500).json({ error: 'Không thể tải danh sách hợp đồng 3 bên.' });
+    }
+  }
+);
+
+router.patch(
+  '/contracts/:id',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const contractId = Number(req.params.id);
+    if (!Number.isInteger(contractId) || contractId <= 0) {
+      res.status(400).json({ error: 'Mã hợp đồng không hợp lệ.' });
+      return;
+    }
+    const schema = z.object({
+      platform_fee_pct: z.coerce.number().min(0).max(50).optional(),
+      status: z
+        .enum(['DRAFT', 'PENDING_SIGN', 'ESCROW_PAID', 'IN_PROGRESS', 'COMPLETED', 'DISPUTED', 'CANCELLED'])
+        .optional(),
+      note: z.string().max(300).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Dữ liệu điều chỉnh hợp đồng không hợp lệ.' });
+      return;
+    }
+    try {
+      const [oldRows] = await pool.query<RowDataPacket[]>(
+        `SELECT id, contract_code, platform_fee_pct, status FROM contracts_3party WHERE id = ? LIMIT 1`,
+        [contractId]
+      );
+      if (oldRows.length === 0) {
+        res.status(404).json({ error: 'Không tìm thấy hợp đồng.' });
+        return;
+      }
+
+      const d = parsed.data;
+      const updates: string[] = [];
+      const params: unknown[] = [];
+      if (d.platform_fee_pct !== undefined) {
+        updates.push('platform_fee_pct = ?');
+        params.push(d.platform_fee_pct);
+      }
+      if (d.status !== undefined) {
+        updates.push('status = ?');
+        params.push(d.status);
+      }
+      if (updates.length === 0) {
+        res.status(400).json({ error: 'Không có trường cần cập nhật.' });
+        return;
+      }
+      params.push(contractId);
+      await pool.query(`UPDATE contracts_3party SET ${updates.join(', ')} WHERE id = ?`, params);
+
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_UPDATE_CONTRACT',
+        targetTable: 'contracts_3party',
+        targetId: contractId,
+        oldValue: oldRows[0],
+        newValue: d,
+      });
+
+      res.status(200).json({ message: `Đã cập nhật hợp đồng ${oldRows[0].contract_code}!` });
+    } catch (error) {
+      console.error('[admin/contracts/:id] PATCH Error:', error);
+      res.status(500).json({ error: 'Không thể cập nhật hợp đồng.' });
+    }
+  }
+);
+
+router.get(
+  '/transactions',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const txType = typeof req.query.tx_type === 'string' && req.query.tx_type.trim() ? req.query.tx_type.trim() : null;
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit || 100)));
+    try {
+      const where = txType ? 'WHERE t.tx_type = ?' : '';
+      const params: unknown[] = txType ? [txType, limit] : [limit];
+
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT t.*, u.full_name AS user_name, u.email AS user_email, c.contract_code
+         FROM transactions t
+         INNER JOIN users u ON u.id = t.user_id
+         LEFT JOIN contracts_3party c ON c.id = t.related_contract_id
+         ${where}
+         ORDER BY t.id DESC
+         LIMIT ?`,
+        params
+      );
+
+      const transactions = rows.map((r) => ({
+        ...r,
+        id: Number(r.id),
+        amount: Number(r.amount),
+      }));
+
+      res.status(200).json({ transactions });
+    } catch (error) {
+      console.error('[admin/transactions] GET Error:', error);
+      res.status(500).json({ error: 'Không thể tải danh sách giao dịch.' });
     }
   }
 );

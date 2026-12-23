@@ -12,18 +12,55 @@ interface RichContentProps {
   inline?: boolean;
 }
 
+function preprocessLatex(raw: string): string {
+  let s = String(raw || '')
+    // Chỉ chuyển \n thoát ký tự sang xuống dòng khi KHÔNG đứng trước chữ cái (tránh làm hỏng \neq, \nu, \nabla)
+    .replace(/\\n(?![a-zA-Z])/g, '\n')
+    // Phục hồi control-char bị lỗi JSON escape
+    .replace(/\u000c(rac|orall)/g, '\\f$1')
+    .replace(/\u000b(ec|dots|ar)/g, '\\v$1')
+    .replace(/\u0009(ext|imes|heta|an|o\b|au|riangle)/g, '\\t$1')
+    .replace(/\u0008(eta|inom|ar|ig|egin)/g, '\\b$1')
+    .replace(/\r(ight)/g, '\\r$1')
+    // Chuyển delimiter \(...\) và \[...\] sang $...$ và $$...$$
+    .replace(/\\\[([\s\S]*?)\\\]/g, (_m, inner) => `$$${String(inner).trim()}$$`)
+    .replace(/\\\(([\s\S]*?)\\\)/g, (_m, inner) => `$${String(inner).trim()}$`)
+    // Chuẩn hóa \vec{F_1} -> \vec{F}_1 và vec{F} thiếu \
+    .replace(/(^|[^\\a-zA-Z])vec\{([^{}]+)\}/g, '$1\\vec{$2}')
+    .replace(/(^|[^\\a-zA-Z])overrightarrow\{([^{}]+)\}/g, '$1\\overrightarrow{$2}')
+    .replace(/\\vec\{([A-Za-z])_(\{[^{}]+\}|[0-9a-zA-Z]+)\}/g, '\\vec{$1}_$2');
+
+  const segments = s.split(/(\$\$[\s\S]*?\$\$|\$(?:\\\$|[^$\n])+\$)/g);
+  s = segments
+    .map((seg, idx) => {
+      if (idx % 2 === 1) {
+        if (seg.startsWith('$$') && seg.endsWith('$$')) {
+          return `$$${seg.slice(2, -2).trim()}$$`;
+        }
+        if (seg.startsWith('$') && seg.endsWith('$')) {
+          return `$${seg.slice(1, -1).trim()}$`;
+        }
+        return seg;
+      }
+      return seg.replace(
+        /(\\(?:overrightarrow\{[^{}]+\}|vec\{[^{}]+\}(?:_(?:\{[^{}]+\}|[0-9a-zA-Z]+))?|frac\{[^{}]+\}\{[^{}]+\}|sqrt(?:\[[^\]]+\])?\{[^{}]+\}))/g,
+        (match) => `$${match.trim()}$`
+      );
+    })
+    .join('');
+
+  return s.trim();
+}
+
 /**
  * Kết xuất nội dung Markdown + Công thức toán học LaTeX (KaTeX) sắc nét.
- * Tự chuẩn hóa chuỗi `\n` thoát ký tự từ DB/JSON để không bao giờ lộ ký tự thô `**`, `###`, `$...$`.
  */
 export default function RichContent({
   content,
   className = '',
   inline = false,
 }: RichContentProps) {
-  const normalized = String(content || '')
-    .replace(/\\n/g, '\n')
-    .trim();
+  const normalized = preprocessLatex(content);
 
   if (!normalized) return null;
 
@@ -33,7 +70,7 @@ export default function RichContent({
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[rehypeKatex]}
+        rehypePlugins={[[rehypeKatex, { strict: false, throwOnError: false }]]}
         components={{
           h1: ({ children }) => (
             <h1 className="mt-2 text-lg font-extrabold text-indigo-950">{children}</h1>

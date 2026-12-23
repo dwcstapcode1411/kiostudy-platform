@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
+import { normalizeExamLatex } from '../../utils/latex';
 
 export type AiProviderMode = 'GEMINI' | 'FALLBACK';
 
@@ -88,11 +89,44 @@ export interface HintSocraticOutput {
   warmup_question: string;
 }
 
+export interface ScanExamAttachment {
+  base64: string;
+  mimeType: string;
+}
+
+export interface ScanExamInput {
+  raw_text?: string;
+  attachments?: ScanExamAttachment[];
+  grade_level?: number;
+  subject_code?: string;
+  exam_title_hint?: string;
+}
+
+export interface ScannedQuestionItem {
+  question_type: 'MCQ' | 'TRUE_FALSE' | 'SHORT_ANSWER';
+  content: string;
+  options: string[];
+  correct_answer: string;
+  explanation: string;
+  skill_tag: string;
+  ai_solved?: boolean;
+}
+
+export interface ScanExamOutput {
+  title: string;
+  suggested_grade: number;
+  suggested_subject_code: string;
+  exam_category: 'MIDTERM' | 'FINAL' | 'GRADE10' | 'THPTQG' | 'HSG';
+  duration_minutes: number;
+  questions: ScannedQuestionItem[];
+}
+
 export interface IAiTutorProvider {
   diagnose(input: DiagnoseInput): Promise<AiCallResult<DiagnoseOutput>>;
   reviewLecture(input: ReviewLectureInput): Promise<AiCallResult<ReviewLectureOutput>>;
   gradeReverseProof(input: GradeReverseProofInput): Promise<AiCallResult<GradeReverseProofOutput>>;
   hintSocratic(input: HintSocraticInput): Promise<AiCallResult<HintSocraticOutput>>;
+  scanExamToStructuredJson(input: ScanExamInput): Promise<AiCallResult<ScanExamOutput>>;
 }
 
 const SYSTEM_GUARDRAIL_PROMPT = `
@@ -193,11 +227,13 @@ class GeminiHybridTutorProvider implements IAiTutorProvider {
 
   private async callGeminiJson<T>(
     prompt: string,
-    image?: { base64: string; mimeType: string }
+    media?: { base64: string; mimeType: string } | Array<{ base64: string; mimeType: string }>,
+    customSystemInstruction?: string
   ): Promise<{ parsed: T; model: string } | null> {
     const apiKey = process.env.GEMINI_API_KEY?.trim();
     if (!apiKey) return null;
 
+    const attachments = Array.isArray(media) ? media : media ? [media] : [];
     const attempts = this.getAttemptList(apiKey);
 
     for (const cfg of attempts) {
@@ -206,30 +242,31 @@ class GeminiHybridTutorProvider implements IAiTutorProvider {
           ? new GoogleGenAI({ vertexai: true, apiKey })
           : new GoogleGenAI({ apiKey });
 
-        const contents: unknown = image
-          ? [
-              {
-                role: 'user',
-                parts: [
-                  { text: prompt },
-                  {
-                    inlineData: {
-                      mimeType: image.mimeType || 'image/png',
-                      data: image.base64,
-                    },
-                  },
-                ],
-              },
-            ]
-          : prompt;
+        const contents: unknown =
+          attachments.length > 0
+            ? [
+                {
+                  role: 'user',
+                  parts: [
+                    { text: prompt },
+                    ...attachments.map((att) => ({
+                      inlineData: {
+                        mimeType: att.mimeType || 'image/png',
+                        data: att.base64,
+                      },
+                    })),
+                  ],
+                },
+              ]
+            : prompt;
 
         const response = await client.models.generateContent({
           model: cfg.model,
           contents: contents as never,
           config: {
-            systemInstruction: SYSTEM_GUARDRAIL_PROMPT,
+            systemInstruction: customSystemInstruction || SYSTEM_GUARDRAIL_PROMPT,
             responseMimeType: 'application/json',
-            temperature: 0.3,
+            temperature: 0.25,
           },
         });
 
@@ -624,6 +661,180 @@ Trả về JSON đúng cấu trúc:
           'Luôn kiểm tra điều kiện xác định (mẫu khác 0, biểu thức trong căn không âm, hoặc dấu hệ số a) trước khi biến đổi tương đương.',
         warmup_question:
           'Theo em, công thức hoặc định lý nào trong chương học hiện tại liên kết trực tiếp các đại lượng xuất hiện trong đề?',
+      },
+    };
+  }
+
+  async scanExamToStructuredJson(input: ScanExamInput): Promise<AiCallResult<ScanExamOutput>> {
+    const examScannerSystemPrompt = `
+Bạn là chuyên gia số hóa và biên tập đề thi chuẩn Chương trình GDPT 2018 (Lớp 6–12) của KIOSTUDY.
+NHIỆM VỤ: Đọc ảnh chụp, file PDF hoặc văn bản đề thi do người dùng tải lên, bóc tách CHÍNH XÁC từng câu hỏi thành JSON chuẩn hóa để nhập vào hệ thống thi trực tuyến.
+QUY TẮC BẮT BUỘC VỀ CÔNG THỨC TOÁN / LÝ / HÓA (KATEX):
+1. Mọi công thức Toán / Vật Lý / Hóa Học (đặc biệt vectơ lực, vận tốc, gia tốc, tọa độ) BẮT BUỘC viết bằng LaTeX chuẩn KaTeX bọc trong $...$:
+   - Vectơ 1 chữ cái: dùng $\\vec{F}_1$, $\\vec{F}_2$, $\\vec{F}_{hl}$, $\\vec{v}_0$, $\\vec{a}$.
+   - Vectơ 2 chữ cái: dùng $\\overrightarrow{AB}$, $\\overrightarrow{OM}$.
+   - Phân số, căn thức, chỉ số: dùng $\\frac{a}{b}$, $\\sqrt{x}$, $x^2$, $H_2SO_4$.
+2. TUYỆT ĐỐI KHÔNG dùng ký tự mũi tên Unicode ghép vỡ (như F1→, →F1, F⃗₁), KHÔNG dùng delimiter \\(...\\) hoặc \\[...\\], KHÔNG để khoảng trắng ngay sau dấu $ mở hoặc ngay trước dấu $ đóng (viết "$\\vec{F}_1$", KHÔNG viết "$ \\vec{F}_1 $").
+3. Escape chuẩn dấu \\\\ trong chuỗi JSON (ví dụ: "\\\\vec{F}_1", "\\\\frac{1}{2}", "\\\\overrightarrow{AB}").
+4. Giữ nguyên nội dung câu hỏi tiếng Việt chuẩn dấu; phân loại chính xác 3 dạng: MCQ (trắc nghiệm 4 phương án), TRUE_FALSE (đúng/sai), SHORT_ANSWER (trả lời ngắn).
+5. Với MCQ, mảng "options" chứa nội dung từng phương án (không lặp tiền tố "A.", "B." nếu không cần thiết), và "correct_answer" PHẢI khớp chính xác 100% với 1 phần tử trong "options".
+6. Nếu đề gốc chưa ghi đáp án, hãy tự giải chính xác để điền "correct_answer", viết "explanation" ngắn gọn từng bước và đặt "ai_solved": true.
+7. Chỉ trả về JSON hợp lệ theo schema, không thêm markdown thừa.
+`.trim();
+
+    const prompt = `
+Hãy số hóa đề thi sau thành bộ đề luyện thi KIOSTUDY:
+${input.exam_title_hint ? `- Gợi ý tiêu đề: ${input.exam_title_hint}` : ''}
+${input.grade_level ? `- Gợi ý khối lớp: Lớp ${input.grade_level}` : ''}
+${input.subject_code ? `- Gợi ý mã môn: ${input.subject_code}` : ''}
+${input.raw_text ? `\nNội dung văn bản đề thi:\n"""\n${input.raw_text.slice(0, 12000)}\n"""` : '\n(Đề thi nằm trong các ảnh/PDF đính kèm)'}
+
+Trả về JSON đúng cấu trúc sau:
+{
+  "title": "Tên bộ đề ngắn gọn rõ ràng",
+  "suggested_grade": 10,
+  "suggested_subject_code": "TOAN",
+  "exam_category": "MIDTERM",
+  "duration_minutes": 45,
+  "questions": [
+    {
+      "question_type": "MCQ",
+      "content": "Nội dung câu hỏi (dùng LaTeX $...$ nếu có công thức)",
+      "options": ["Phương án 1", "Phương án 2", "Phương án 3", "Phương án 4"],
+      "correct_answer": "Phương án 1",
+      "explanation": "Lời giải ngắn gọn từng bước",
+      "skill_tag": "Tên chuyên đề/kỹ năng",
+      "ai_solved": true
+    }
+  ]
+}
+Lưu ý:
+- suggested_grade là số nguyên từ 6 đến 12.
+- suggested_subject_code chọn trong: TOAN, VAN, ANH, LY, HOA, SINH, SU, DIA, KHTN.
+- exam_category chọn trong: MIDTERM, FINAL, GRADE10, THPTQG, HSG.
+- Với TRUE_FALSE, options là ["Đúng", "Sai"] và correct_answer là "Đúng" hoặc "Sai".
+- Với SHORT_ANSWER, options là [] và correct_answer là đáp án ngắn gọn.
+`.trim();
+
+    const geminiRes = await this.callGeminiJson<ScanExamOutput>(
+      prompt,
+      input.attachments && input.attachments.length > 0 ? input.attachments : undefined,
+      examScannerSystemPrompt
+    );
+
+    if (geminiRes?.parsed && Array.isArray(geminiRes.parsed.questions) && geminiRes.parsed.questions.length > 0) {
+      const p = geminiRes.parsed;
+      const validCats = ['MIDTERM', 'FINAL', 'GRADE10', 'THPTQG', 'HSG'] as const;
+      const cat = validCats.includes(p.exam_category) ? p.exam_category : 'MIDTERM';
+      const grade = Math.min(12, Math.max(6, Math.round(Number(p.suggested_grade) || input.grade_level || 10)));
+      const duration = Math.min(180, Math.max(5, Math.round(Number(p.duration_minutes) || 45)));
+
+      const sanitizedQuestions: ScannedQuestionItem[] = p.questions
+        .filter((q) => q && typeof q.content === 'string' && q.content.trim().length >= 3)
+        .slice(0, 50)
+        .map((q) => {
+          const qType =
+            q.question_type === 'TRUE_FALSE' || q.question_type === 'SHORT_ANSWER'
+              ? q.question_type
+              : 'MCQ';
+          let options = Array.isArray(q.options)
+            ? q.options.map((o) => normalizeExamLatex(String(o))).filter(Boolean)
+            : [];
+          if (qType === 'TRUE_FALSE' && options.length === 0) {
+            options = ['Đúng', 'Sai'];
+          }
+          let correct = normalizeExamLatex(String(q.correct_answer || ''));
+          if (qType === 'MCQ' && options.length > 0 && !options.includes(correct)) {
+            const letterIdx = ['A', 'B', 'C', 'D'].indexOf(correct.toUpperCase().replace(/\.$/, ''));
+            if (letterIdx >= 0 && options[letterIdx]) {
+              correct = options[letterIdx];
+            } else {
+              correct = options[0];
+            }
+          }
+          if (!correct) {
+            correct = qType === 'TRUE_FALSE' ? 'Đúng' : options[0] || 'Đang cập nhật';
+          }
+          return {
+            question_type: qType,
+            content: normalizeExamLatex(String(q.content)),
+            options,
+            correct_answer: correct,
+            explanation: normalizeExamLatex(
+              String(q.explanation || 'Xem lại kiến thức trọng tâm chuyên đề.')
+            ),
+            skill_tag: String(q.skill_tag || 'Tổng hợp').trim().slice(0, 100),
+            ai_solved: Boolean(q.ai_solved),
+          };
+        });
+
+      if (sanitizedQuestions.length > 0) {
+        return {
+          ai_provider_mode: 'GEMINI',
+          model_used: geminiRes.model,
+          data: {
+            title: String(p.title || input.exam_title_hint || `Đề luyện tập lớp ${grade}`).trim().slice(0, 255),
+            suggested_grade: grade,
+            suggested_subject_code: String(p.suggested_subject_code || input.subject_code || 'TOAN').toUpperCase(),
+            exam_category: cat,
+            duration_minutes: duration,
+            questions: sanitizedQuestions,
+          },
+        };
+      }
+    }
+
+    // Rule-based Fallback khi gửi văn bản mà API tạm lỗi/bận
+    const fallbackQuestions: ScannedQuestionItem[] = [];
+    const raw = (input.raw_text || '').trim();
+    if (raw) {
+      const blocks = raw
+        .split(/(?:^|\n)\s*(?:Câu|Bài)\s*\d+\s*[:.)]\s*/i)
+        .map((b) => b.trim())
+        .filter((b) => b.length >= 6);
+
+      for (const blk of blocks.slice(0, 25)) {
+        const optMatches = blk.match(/(?:^|\n|\s)([A-D])\.\s*([^\n]+)/g);
+        if (optMatches && optMatches.length >= 2) {
+          const firstIdx = blk.search(/(?:^|\n|\s)A\.\s*/);
+          const stem = firstIdx > 0 ? blk.slice(0, firstIdx).trim() : blk.split('\n')[0].trim();
+          const options = optMatches.map((m) => normalizeExamLatex(m.replace(/^\s*[A-D]\.\s*/, '').trim()));
+          const ansMatch = blk.match(/(?:Đáp án|Key|Answer)\s*[:\-]?\s*([A-D])/i);
+          const ansIdx = ansMatch ? ['A', 'B', 'C', 'D'].indexOf(ansMatch[1].toUpperCase()) : 0;
+          fallbackQuestions.push({
+            question_type: 'MCQ',
+            content: normalizeExamLatex(stem || blk.slice(0, 200)),
+            options,
+            correct_answer: options[Math.max(0, ansIdx)] || options[0],
+            explanation: 'Được bóc tách tự động từ văn bản đề thi — vui lòng rà soát lại đáp án.',
+            skill_tag: 'Tự bóc tách',
+            ai_solved: !ansMatch,
+          });
+        } else {
+          fallbackQuestions.push({
+            question_type: 'SHORT_ANSWER',
+            content: normalizeExamLatex(blk.slice(0, 500)),
+            options: [],
+            correct_answer: 'Đang cập nhật',
+            explanation: 'Vui lòng điền đáp án chuẩn trước khi lưu bộ đề.',
+            skill_tag: 'Tự luận / Trả lời ngắn',
+            ai_solved: true,
+          });
+        }
+      }
+    }
+
+    const grade = Math.min(12, Math.max(6, Number(input.grade_level) || 10));
+    return {
+      ai_provider_mode: 'FALLBACK',
+      model_used: 'rule-based-exam-parser-v1',
+      data: {
+        title: input.exam_title_hint || `Đề luyện tập lớp ${grade}`,
+        suggested_grade: grade,
+        suggested_subject_code: (input.subject_code || 'TOAN').toUpperCase(),
+        exam_category: 'MIDTERM',
+        duration_minutes: 45,
+        questions: fallbackQuestions,
       },
     };
   }

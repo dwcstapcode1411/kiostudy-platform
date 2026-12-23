@@ -98,6 +98,118 @@ export async function createSeedConnection(includeDatabase = true): Promise<Conn
   return mysql.createConnection(connOptions);
 }
 
+export async function ensureProductionSchema(): Promise<void> {
+  // 1. Bảng kho vật phẩm Avatar đã sở hữu (tương thích MySQL 8.0 & TiDB Cloud)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS student_avatar_inventory (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      avatar_item_id INT NOT NULL,
+      xp_spent INT NOT NULL DEFAULT 0,
+      purchased_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_user_avatar_item (user_id, avatar_item_id),
+      CONSTRAINT fk_sai_user FOREIGN KEY (user_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+      CONSTRAINT fk_sai_item FOREIGN KEY (avatar_item_id) REFERENCES avatar_items(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  // 2. Tự động ghi nhận sở hữu các vật phẩm miễn phí (unlock_xp = 0) cho toàn bộ học sinh hiện có
+  await pool.query(`
+    INSERT IGNORE INTO student_avatar_inventory (user_id, avatar_item_id, xp_spent)
+    SELECT sp.user_id, ai.id, 0
+    FROM student_profiles sp
+    CROSS JOIN avatar_items ai
+    WHERE ai.unlock_xp = 0
+  `);
+
+  // 3. Tự động ghi nhận sở hữu các vật phẩm đang mặc sẵn trong student_profiles.avatar_json
+  const [profiles] = await pool.query<mysql.RowDataPacket[]>(
+    `SELECT user_id, avatar_json FROM student_profiles WHERE avatar_json IS NOT NULL`
+  );
+  const [validItems] = await pool.query<mysql.RowDataPacket[]>(`SELECT id FROM avatar_items`);
+  const validItemIds = new Set(validItems.map((r) => Number(r.id)));
+
+  for (const row of profiles) {
+    const userId = Number(row.user_id);
+    let parsed: Record<string, unknown> | null = null;
+    if (row.avatar_json && typeof row.avatar_json === 'object') {
+      parsed = row.avatar_json as Record<string, unknown>;
+    } else if (typeof row.avatar_json === 'string') {
+      try {
+        parsed = JSON.parse(row.avatar_json) as Record<string, unknown>;
+      } catch {
+        parsed = null;
+      }
+    }
+    if (!parsed) continue;
+    for (const val of Object.values(parsed)) {
+      const itemId = Number(val);
+      if (Number.isInteger(itemId) && itemId > 0 && validItemIds.has(itemId)) {
+        await pool.query(
+          `INSERT IGNORE INTO student_avatar_inventory (user_id, avatar_item_id, xp_spent)
+           VALUES (?, ?, 0)`,
+          [userId, itemId]
+        );
+      }
+    }
+  }
+
+  // 4. Đồng bộ hạn mức lượt AI chuẩn cho 3 gói FREE (5) / PLUS (50) / PRO (100) trên cả TiDB Cloud & MySQL local
+  const planDefaults: Array<{ code: string; oldLimits: number[]; newLimit: number; aiLine: string }> = [
+    { code: 'FREE', oldLimits: [0, 3, 10], newLimit: 5, aiLine: '5 lượt sử dụng AI/ngày' },
+    { code: 'PLUS', oldLimits: [0, 20, 30], newLimit: 50, aiLine: '50 lượt sử dụng AI/ngày' },
+    { code: 'PRO', oldLimits: [0, -1, 999, 9999], newLimit: 100, aiLine: '100 lượt sử dụng AI/ngày' },
+  ];
+
+  for (const pd of planDefaults) {
+    const [pRows] = await pool.query<mysql.RowDataPacket[]>(
+      `SELECT id, daily_ai_limit, features_json FROM subscription_plans WHERE code = ? LIMIT 1`,
+      [pd.code]
+    );
+    if (pRows.length === 0) continue;
+    const row = pRows[0];
+    const currentLimit = Number(row.daily_ai_limit);
+    const shouldFixLimit = pd.oldLimits.includes(currentLimit);
+
+    let featuresObj: Record<string, unknown> = {};
+    if (row.features_json && typeof row.features_json === 'object') {
+      featuresObj = { ...(row.features_json as Record<string, unknown>) };
+    } else if (typeof row.features_json === 'string') {
+      try {
+        featuresObj = JSON.parse(row.features_json) as Record<string, unknown>;
+      } catch {
+        featuresObj = {};
+      }
+    }
+
+    const origHighlights = Array.isArray(featuresObj.highlights)
+      ? (featuresObj.highlights as unknown[]).map((x) => String(x))
+      : [];
+    const nextHighlights = origHighlights.map((line) => {
+      const lower = line.toLowerCase();
+      if (
+        lower.includes('lượt') && lower.includes('ai') ||
+        (lower.includes('ai') && (lower.includes('không giới hạn') || lower.includes('mở rộng')))
+      ) {
+        return pd.aiLine;
+      }
+      return line.replace(/Bằng chứng ngược/gi, 'Kiểm tra thử');
+    });
+
+    if (shouldFixLimit || JSON.stringify(nextHighlights) !== JSON.stringify(origHighlights)) {
+      featuresObj.highlights = nextHighlights.length > 0 ? nextHighlights : [pd.aiLine];
+      await pool.query(
+        `UPDATE subscription_plans
+         SET daily_ai_limit = ?, features_json = ?
+         WHERE id = ?`,
+        [shouldFixLimit ? pd.newLimit : currentLimit, JSON.stringify(featuresObj), row.id]
+      );
+    }
+  }
+}
+
 export async function checkDbConnection(): Promise<{
   connected: boolean;
   charset: string;

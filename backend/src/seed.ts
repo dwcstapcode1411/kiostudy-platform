@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import dotenv from 'dotenv';
-import { createSeedConnection, getDbName } from './config/db';
+import { createSeedConnection, ensureProductionSchema, getDbName } from './config/db';
 
 dotenv.config();
 
@@ -47,6 +47,8 @@ async function runSeed() {
 
     console.log(`[seed] Đang nạp dữ liệu mẫu: ${seedPath}`);
     await conn.query(seedSql);
+
+    await ensureProductionSchema();
 
     const [tableRows] = await conn.query(
       `SELECT COUNT(*) AS table_count FROM information_schema.tables WHERE table_schema = ?`,

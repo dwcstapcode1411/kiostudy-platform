@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -8,15 +8,20 @@ import {
   BookOpen,
   BrainCircuit,
   Clock,
+  Edit3,
   FileCheck2,
   Filter,
   Lock,
+  ScanLine,
   Search,
   Sparkles,
   X,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
+import { useAuth } from '@/contexts/AuthContext';
 import RichContent from '@/components/RichContent';
+import AiExamScannerModal from '@/components/curriculum/AiExamScannerModal';
+import ExamEditorModal from '@/components/curriculum/ExamEditorModal';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 
 interface SubjectGrade {
@@ -51,6 +56,8 @@ interface ExamItem {
   subject_code: string;
   subject_name: string;
   question_count: number;
+  is_verified?: boolean;
+  is_owner?: boolean;
   locked: boolean;
 }
 
@@ -64,6 +71,7 @@ const EXAM_CATEGORIES: Array<{ value: string; label: string }> = [
 ];
 
 function CurriculumContent() {
+  const { user } = useAuth();
   const searchParams = useSearchParams();
   const [subjects, setSubjects] = useState<SubjectGrade[]>([]);
   const [resources, setResources] = useState<LearningResource[]>([]);
@@ -74,27 +82,33 @@ function CurriculumContent() {
   const [gradeFilter, setGradeFilter] = useState<string>('ALL');
   const [subjectFilter, setSubjectFilter] = useState<string>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [onlyMyExams, setOnlyMyExams] = useState(false);
   const [selectedResource, setSelectedResource] = useState<LearningResource | null>(null);
 
-  useEffect(() => {
-    async function loadData() {
-      try {
-        const [subRes, resRes, examRes] = await Promise.all([
-          apiFetch<{ subjects: SubjectGrade[] }>('/api/curriculum/subjects'),
-          apiFetch<{ resources: LearningResource[] }>('/api/curriculum/resources'),
-          apiFetch<{ exams: ExamItem[] }>('/api/curriculum/exams'),
-        ]);
-        setSubjects(subRes.subjects || []);
-        setResources(resRes.resources || []);
-        setExams(examRes.exams || []);
-      } catch {
-        // ignore transient errors
-      } finally {
-        setLoading(false);
-      }
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [editorExamId, setEditorExamId] = useState<number | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
+
+  const loadData = useCallback(async () => {
+    try {
+      const [subRes, resRes, examRes] = await Promise.all([
+        apiFetch<{ subjects: SubjectGrade[] }>('/api/curriculum/subjects'),
+        apiFetch<{ resources: LearningResource[] }>('/api/curriculum/resources'),
+        apiFetch<{ exams: ExamItem[] }>('/api/curriculum/exams'),
+      ]);
+      setSubjects(subRes.subjects || []);
+      setResources(resRes.resources || []);
+      setExams(examRes.exams || []);
+    } catch {
+      // ignore transient errors
+    } finally {
+      setLoading(false);
     }
-    void loadData();
   }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
 
   const uniqueSubjects = useMemo(() => {
     const map = new Map<string, string>();
@@ -127,6 +141,7 @@ function CurriculumContent() {
 
   const filteredExams = useMemo(() => {
     return exams.filter((e) => {
+      if (onlyMyExams && !e.is_owner) return false;
       if (gradeFilter !== 'ALL' && e.grade_level !== Number(gradeFilter)) return false;
       if (subjectFilter !== 'ALL' && e.subject_code !== subjectFilter) return false;
       if (categoryFilter !== 'ALL' && e.exam_category !== categoryFilter) return false;
@@ -139,7 +154,7 @@ function CurriculumContent() {
       }
       return true;
     });
-  }, [exams, gradeFilter, subjectFilter, categoryFilter, normalizedQ]);
+  }, [exams, onlyMyExams, gradeFilter, subjectFilter, categoryFilter, normalizedQ]);
 
   if (loading) {
     return <PageSkeleton />;
@@ -149,16 +164,44 @@ function CurriculumContent() {
     <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
       {/* Header */}
       <section className="rounded-3xl bg-gradient-to-r from-[#4F46E5] to-[#0EA5E9] p-6 text-white shadow-md sm:p-8">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-bold">
-          <Sparkles className="h-3.5 w-3.5 text-amber-300" /> CHƯƠNG TRÌNH GDPT 2018 · LỚP 6–12
-        </span>
-        <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
-          Kho Học Liệu &amp; Phòng Luyện Thi Chuẩn
-        </h1>
-        <p className="mt-1 max-w-2xl text-xs text-indigo-100 sm:text-sm">
-          Bài giảng hiển thị công thức toán – khoa học chuẩn xác cùng ngân hàng đề luyện thi đủ 3
-          dạng Trắc nghiệm, Đúng/Sai và Trả lời ngắn.
-        </p>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-bold">
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" /> CHƯƠNG TRÌNH GDPT 2018 · LỚP 6–12
+            </span>
+            <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
+              Kho Học Liệu &amp; Phòng Luyện Thi Chuẩn
+            </h1>
+            <p className="mt-1 max-w-2xl text-xs text-indigo-100 sm:text-sm">
+              Bài giảng hiển thị công thức toán – khoa học chuẩn xác cùng ngân hàng đề luyện thi đủ 3
+              dạng Trắc nghiệm, Đúng/Sai và Trả lời ngắn.
+            </p>
+          </div>
+
+          {user && ['STUDENT', 'MENTOR', 'SCHOOL_ADMIN', 'SUPER_ADMIN'].includes(user.role) && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setScannerOpen(true)}
+                className="inline-flex items-center gap-2 rounded-2xl bg-amber-400 px-4 py-2.5 text-xs font-extrabold text-slate-950 shadow-md transition hover:bg-amber-300"
+              >
+                <ScanLine className="h-4 w-4" />
+                <span>AI Quét đề thi của bạn</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setOnlyMyExams((v) => !v)}
+                className={`rounded-2xl px-3.5 py-2.5 text-xs font-extrabold transition ${
+                  onlyMyExams
+                    ? 'bg-white text-indigo-700 shadow-sm'
+                    : 'bg-white/15 text-white hover:bg-white/25'
+                }`}
+              >
+                {onlyMyExams ? 'Đang xem: Đề của tôi' : 'Đề cá nhân của tôi'}
+              </button>
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Filter Bar */}
@@ -347,7 +390,7 @@ function CurriculumContent() {
 
                   <h3 className="mt-2.5 text-base font-extrabold text-slate-900">{exam.title}</h3>
 
-                  <div className="mt-4">
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
                     {exam.locked ? (
                       <Link
                         href="/#pricing"
@@ -364,6 +407,21 @@ function CurriculumContent() {
                         <span>Vào phòng thi</span>
                         <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
+                    )}
+
+                    {(user?.role === 'SUPER_ADMIN' ||
+                      user?.role === 'SCHOOL_ADMIN' ||
+                      (exam.is_owner && !exam.is_verified)) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditorExamId(exam.id);
+                          setEditorOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" /> Sửa đề
+                      </button>
                     )}
                   </div>
                 </div>
@@ -418,6 +476,20 @@ function CurriculumContent() {
           </div>
         </div>
       )}
+      <AiExamScannerModal
+        open={scannerOpen}
+        isAdminOrSchool={user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN'}
+        onClose={() => setScannerOpen(false)}
+        onCreated={() => void loadData()}
+      />
+
+      <ExamEditorModal
+        open={editorOpen}
+        examId={editorExamId}
+        isAdminOrSchool={user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN'}
+        onClose={() => setEditorOpen(false)}
+        onSaved={() => void loadData()}
+      />
     </main>
   );
 }

@@ -28,6 +28,7 @@ DROP TABLE IF EXISTS questions;
 DROP TABLE IF EXISTS exams;
 DROP TABLE IF EXISTS learning_resources;
 DROP TABLE IF EXISTS subjects_grades;
+DROP TABLE IF EXISTS student_avatar_inventory;
 DROP TABLE IF EXISTS avatar_items;
 DROP TABLE IF EXISTS student_profiles;
 DROP TABLE IF EXISTS parent_student_links;
@@ -92,6 +93,19 @@ CREATE TABLE avatar_items (
     svg_code TEXT NOT NULL,
     unlock_xp INT NOT NULL DEFAULT 0,
     is_premium BOOLEAN NOT NULL DEFAULT FALSE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE student_avatar_inventory (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    avatar_item_id INT NOT NULL,
+    xp_spent INT NOT NULL DEFAULT 0,
+    purchased_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_user_avatar_item (user_id, avatar_item_id),
+    CONSTRAINT fk_sai_user FOREIGN KEY (user_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_sai_item FOREIGN KEY (avatar_item_id) REFERENCES avatar_items(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------

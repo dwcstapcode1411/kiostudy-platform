@@ -1,14 +1,24 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, CheckCircle2, Lock, Palette, Save, Sparkles, Trophy } from 'lucide-react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Crown,
+  Palette,
+  Save,
+  ShoppingBag,
+  Sparkles,
+  Trophy,
+} from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth, type AvatarConfig, type AvatarItem } from '@/contexts/AuthContext';
 import AvatarSvg, { AvatarItemThumbnail } from '@/components/AvatarSvg';
+import RoleGuard from '@/components/RoleGuard';
 import { useToast } from '@/components/ui/ToastProvider';
 import { PageSkeleton } from '@/components/ui/Skeleton';
-import EmptyState from '@/components/ui/EmptyState';
+import ConfirmModal from '@/components/ui/ConfirmModal';
 
 type SlotKey = 'HAIR' | 'FACE' | 'OUTFIT' | 'ACCESSORY' | 'FRAME';
 
@@ -21,11 +31,20 @@ const SLOTS: Array<{ slot: SlotKey; field: keyof AvatarConfig; label: string }> 
 ];
 
 export default function AvatarCustomizerPage() {
-  const { user, loading: authLoading, refreshUser } = useAuth();
+  return (
+    <RoleGuard allowedRoles={['STUDENT', 'SUPER_ADMIN']}>
+      <AvatarCustomizerContent />
+    </RoleGuard>
+  );
+}
+
+function AvatarCustomizerContent() {
+  const { user, refreshUser } = useAuth();
   const toast = useToast();
 
   const [items, setItems] = useState<AvatarItem[]>([]);
   const [xpPoints, setXpPoints] = useState(0);
+  const [hasPremium, setHasPremium] = useState(false);
   const [draft, setDraft] = useState<AvatarConfig>({
     hair: 1,
     face: 3,
@@ -37,80 +56,153 @@ export default function AvatarCustomizerPage() {
   const [previewPulse, setPreviewPulse] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const loadItems = useCallback(async () => {
+    try {
+      const res = await apiFetch<{
+        xp_points: number;
+        current_xp?: number;
+        has_premium?: boolean;
+        current_avatar: AvatarConfig | null;
+        items: AvatarItem[];
+      }>('/api/users/avatar-items');
+      setItems(res.items || []);
+      setXpPoints(Number(res.current_xp ?? res.xp_points ?? 0));
+      setHasPremium(Boolean(res.has_premium));
+      if (res.current_avatar) {
+        setDraft((prev) => ({ ...prev, ...res.current_avatar }));
+      }
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể tải tủ đồ Avatar.');
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
 
   useEffect(() => {
-    if (authLoading) return;
-    if (!user) {
-      setLoading(false);
-      return;
-    }
-
-    async function loadItems() {
-      try {
-        const res = await apiFetch<{
-          xp_points: number;
-          current_avatar: AvatarConfig | null;
-          items: AvatarItem[];
-        }>('/api/users/avatar-items');
-        setItems(res.items || []);
-        setXpPoints(res.xp_points || 0);
-        if (res.current_avatar) {
-          setDraft((prev) => ({ ...prev, ...res.current_avatar }));
-        }
-      } catch (err) {
-        toast.error(err instanceof ApiError ? err.message : 'Không thể tải tủ đồ Avatar.');
-      } finally {
-        setLoading(false);
-      }
-    }
     void loadItems();
-  }, [user, authLoading, toast]);
+  }, [loadItems]);
+
+  const itemById = useMemo(() => {
+    const map = new Map<number, AvatarItem>();
+    for (const it of items) map.set(it.id, it);
+    return map;
+  }, [items]);
+
+  const unownedSelected = useMemo(() => {
+    const chosenIds = Array.from(
+      new Set(
+        Object.values(draft).filter((v): v is number => typeof v === 'number' && v > 0)
+      )
+    );
+    return chosenIds
+      .map((id) => itemById.get(id))
+      .filter((it): it is AvatarItem => Boolean(it && !it.owned && Number(it.unlock_xp) > 0));
+  }, [draft, itemById]);
+
+  const totalXpCost = useMemo(
+    () => unownedSelected.reduce((acc, it) => acc + Number(it.unlock_xp || 0), 0),
+    [unownedSelected]
+  );
+
+  const premiumBlockedItems = useMemo(() => {
+    const chosenIds = Array.from(
+      new Set(Object.values(draft).filter((v): v is number => typeof v === 'number' && v > 0))
+    );
+    return chosenIds
+      .map((id) => itemById.get(id))
+      .filter((it): it is AvatarItem => {
+        if (!it) return false;
+        const planUnlocked =
+          typeof it.plan_unlocked === 'boolean'
+            ? it.plan_unlocked
+            : !Boolean(it.is_premium) || hasPremium;
+        return !planUnlocked;
+      });
+  }, [draft, itemById, hasPremium]);
+
+  const remainingXp = xpPoints - totalXpCost;
+  const insufficientXp = remainingXp < 0;
 
   function handleSelectItem(field: keyof AvatarConfig, itemId: number) {
     setDraft((prev) => ({ ...prev, [field]: itemId }));
     setPreviewPulse(true);
-    setTimeout(() => setPreviewPulse(false), 260);
+    setTimeout(() => setPreviewPulse(false), 240);
   }
 
-  async function handleSave() {
+  async function executeSave() {
+    if (saving) return;
     setSaving(true);
     try {
-      const res = await apiFetch<{ message: string }>('/api/users/avatar', {
+      const res = await apiFetch<{
+        message: string;
+        avatar_json: AvatarConfig;
+        xp_points: number;
+        xp_spent: number;
+        owned_item_ids?: number[];
+      }>('/api/users/avatar', {
         method: 'PUT',
         body: draft,
       });
+
+      const ownedSet = new Set<number>(res.owned_item_ids || []);
+      setXpPoints(Number(res.xp_points ?? xpPoints));
+      setItems((prev) =>
+        prev.map((it) =>
+          ownedSet.has(it.id) || Number(it.unlock_xp) === 0 ? { ...it, owned: true } : it
+        )
+      );
+      if (res.avatar_json) {
+        setDraft((prev) => ({ ...prev, ...res.avatar_json }));
+      }
+      setConfirmOpen(false);
       await refreshUser();
-      toast.success(res.message || 'Đã lưu ảnh đại diện mới!');
+      toast.success(res.message || 'Đã lưu Avatar vào hồ sơ!');
     } catch (err) {
+      setConfirmOpen(false);
       toast.error(err instanceof ApiError ? err.message : 'Không thể lưu Avatar lúc này.');
     } finally {
       setSaving(false);
     }
   }
 
-  if (authLoading || loading) {
-    return <PageSkeleton />;
+  function handleSaveClick() {
+    if (saving) return;
+    if (premiumBlockedItems.length > 0) {
+      toast.error(
+        `Vật phẩm "${premiumBlockedItems[0].name}" yêu cầu gói Plus/Pro để mở khóa.`
+      );
+      return;
+    }
+    if (insufficientXp) {
+      toast.error(
+        `Bạn còn thiếu ${Math.abs(remainingXp)} XP để mua các vật phẩm đang chọn.`
+      );
+      return;
+    }
+    if (totalXpCost > 0) {
+      setConfirmOpen(true);
+    } else {
+      void executeSave();
+    }
   }
 
-  if (!user) {
-    return (
-      <main className="mx-auto max-w-xl px-4 py-16">
-        <EmptyState
-          icon={Palette}
-          title="Đăng nhập để tùy biến Avatar Gen Z"
-          description="Mở khóa kiểu tóc, trang phục, phụ kiện và khung danh hiệu bằng điểm XP tích lũy khi học tập."
-          actionLabel="Đăng nhập ngay"
-          actionHref="/auth"
-        />
-      </main>
-    );
+  if (loading) {
+    return <PageSkeleton />;
   }
 
   const activeSlotMeta = SLOTS.find((s) => s.slot === activeSlot)!;
   const slotItems = items.filter((item) => item.slot === activeSlot);
 
+  const ctaLabel = saving
+    ? 'Đang lưu...'
+    : totalXpCost > 0
+      ? `Mua & Lưu vào hồ sơ (-${totalXpCost} XP)`
+      : 'Lưu vào hồ sơ';
+
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+    <main className="mx-auto max-w-6xl space-y-6 px-4 pb-28 pt-6 sm:px-6 lg:pb-12">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Link
@@ -122,7 +214,7 @@ export default function AvatarCustomizerPage() {
           </Link>
           <h1 className="mt-1 flex items-center gap-2 text-2xl font-extrabold text-slate-900">
             <Palette className="h-6 w-6 text-indigo-600" />
-            Tùy biến Avatar Gen Z
+            Cửa hàng &amp; Tùy biến Avatar
           </h1>
         </div>
 
@@ -134,10 +226,10 @@ export default function AvatarCustomizerPage() {
 
       <div className="grid gap-8 lg:grid-cols-12">
         {/* Live Preview */}
-        <div className="flex flex-col items-center justify-between rounded-3xl border border-slate-200 bg-white p-8 shadow-sm lg:col-span-4">
-          <div className="text-center">
+        <div className="flex flex-col items-center justify-between rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 lg:col-span-4">
+          <div className="w-full text-center">
             <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-700">
-              <Sparkles className="h-3.5 w-3.5" /> Xem trước trực tiếp
+              <Sparkles className="h-3.5 w-3.5" /> Mặc thử trực tiếp
             </span>
             <div
               className={`mt-6 flex justify-center transition-transform duration-300 ${
@@ -146,32 +238,65 @@ export default function AvatarCustomizerPage() {
             >
               <AvatarSvg avatarJson={draft} items={items} size="xl" />
             </div>
-            <h2 className="mt-5 text-lg font-extrabold text-slate-900">{user.full_name}</h2>
+            <h2 className="mt-4 text-lg font-extrabold text-slate-900">{user?.full_name}</h2>
             <p className="mt-1 text-xs text-slate-500">
-              Thay đổi sẽ tự động cập nhật ngay trên thanh điều hướng và phòng học nhóm.
+              Món đã mua sẽ thuộc sở hữu vĩnh viễn và mặc lại hoàn toàn miễn phí (0 XP).
             </p>
+
+            {/* Checkout Summary Box (Desktop & Tablet) */}
+            {unownedSelected.length > 0 && (
+              <div
+                className={`mt-5 rounded-2xl border p-4 text-left text-xs ${
+                  insufficientXp || premiumBlockedItems.length > 0
+                    ? 'border-rose-200 bg-rose-50 text-rose-800'
+                    : 'border-amber-200 bg-amber-50 text-amber-950'
+                }`}
+              >
+                <div className="flex items-center justify-between font-extrabold">
+                  <span className="inline-flex items-center gap-1.5">
+                    <ShoppingBag className="h-3.5 w-3.5" />
+                    {unownedSelected.length} món mới đang mặc thử
+                  </span>
+                  <span className="text-rose-600">-{totalXpCost} XP</span>
+                </div>
+                <ul className="mt-2 space-y-1 text-[11px] opacity-90">
+                  {unownedSelected.map((it) => (
+                    <li key={it.id} className="flex justify-between">
+                      <span>{it.name}</span>
+                      <span className="font-bold">{it.unlock_xp} XP</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-2.5 flex justify-between border-t border-current/15 pt-2 font-bold">
+                  <span>XP còn lại sau khi lưu:</span>
+                  <span>
+                    {insufficientXp ? `Thiếu ${Math.abs(remainingXp)} XP` : `${remainingXp} XP`}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           <button
             type="button"
-            disabled={saving}
-            onClick={() => void handleSave()}
-            className="mt-8 flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3.5 text-sm font-extrabold text-white shadow-md transition hover:bg-indigo-700 disabled:opacity-60"
+            disabled={saving || insufficientXp || premiumBlockedItems.length > 0}
+            onClick={handleSaveClick}
+            className="mt-6 hidden w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3.5 text-sm font-extrabold text-white shadow-md transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 lg:flex"
           >
             <Save className="h-4 w-4" />
-            <span>{saving ? 'Đang lưu...' : 'Lưu Avatar'}</span>
+            <span>{ctaLabel}</span>
           </button>
         </div>
 
         {/* Slot Tabs & Items */}
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-8">
-          <div className="flex flex-wrap gap-2 border-b border-slate-100 pb-4">
+        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 lg:col-span-8">
+          <div className="flex gap-2 overflow-x-auto border-b border-slate-100 pb-4">
             {SLOTS.map((s) => (
               <button
                 key={s.slot}
                 type="button"
                 onClick={() => setActiveSlot(s.slot)}
-                className={`rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
                   activeSlot === s.slot
                     ? 'bg-indigo-600 text-white shadow-sm'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -182,48 +307,47 @@ export default function AvatarCustomizerPage() {
             ))}
           </div>
 
-          <div className="mt-5 grid gap-4 sm:grid-cols-2 md:grid-cols-3">
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
             {slotItems.map((item) => {
               const selected = draft[activeSlotMeta.field] === item.id;
-              const unlocked = item.unlocked !== false;
+              const isFree = Number(item.unlock_xp) === 0;
+              const isOwned = Boolean(item.owned) || isFree;
 
               return (
                 <button
                   key={item.id}
                   type="button"
-                  disabled={!unlocked}
                   onClick={() => handleSelectItem(activeSlotMeta.field, item.id)}
-                  className={`relative flex flex-col items-center rounded-2xl border p-4 text-center transition ${
+                  className={`relative flex flex-col items-center rounded-2xl border p-4 text-center transition active:scale-[0.98] ${
                     selected
                       ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600/20'
-                      : unlocked
-                        ? 'border-slate-200 bg-slate-50/70 hover:-translate-y-0.5 hover:border-indigo-300 hover:bg-white'
-                        : 'cursor-not-allowed border-slate-200 bg-slate-100/70 opacity-65'
+                      : 'border-slate-200 bg-slate-50/70 hover:-translate-y-0.5 hover:border-indigo-300 hover:bg-white'
                   }`}
                 >
                   {selected && (
-                    <CheckCircle2 className="absolute right-3 top-3 h-4 w-4 text-indigo-600" />
-                  )}
-                  {!unlocked && (
-                    <Lock className="absolute right-3 top-3 h-4 w-4 text-slate-400" />
+                    <CheckCircle2 className="absolute right-2.5 top-2.5 h-4 w-4 text-indigo-600" />
                   )}
 
                   <AvatarItemThumbnail item={item} />
 
                   <div className="mt-3 text-xs font-extrabold text-slate-900">{item.name}</div>
-                  <div className="mt-1.5 flex items-center gap-1.5">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                        unlocked
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {item.unlock_xp === 0 ? 'Mở sẵn' : `${item.unlock_xp} XP`}
-                    </span>
+                  <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1">
+                    {isFree ? (
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                        Miễn phí
+                      </span>
+                    ) : isOwned ? (
+                      <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-700">
+                        Đã sở hữu
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
+                        {item.unlock_xp} XP
+                      </span>
+                    )}
                     {Boolean(item.is_premium) && (
-                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
-                        Plus/Pro
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                        <Crown className="h-2.5 w-2.5" /> Plus/Pro
                       </span>
                     )}
                   </div>
@@ -233,6 +357,59 @@ export default function AvatarCustomizerPage() {
           </div>
         </div>
       </div>
+
+      {/* Sticky Mobile Checkout Bar (iPhone Safari Safe Area) */}
+      <div
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 pt-3 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] backdrop-blur-md lg:hidden"
+        style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}
+      >
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+          <div className="min-w-0 text-xs">
+            {totalXpCost > 0 ? (
+              <>
+                <div className="font-extrabold text-slate-900">
+                  {unownedSelected.length} món mới ·{' '}
+                  <span className="text-rose-600">-{totalXpCost} XP</span>
+                </div>
+                <div
+                  className={`text-[11px] font-semibold ${
+                    insufficientXp ? 'text-rose-600' : 'text-slate-500'
+                  }`}
+                >
+                  {insufficientXp
+                    ? `Thiếu ${Math.abs(remainingXp)} XP`
+                    : `Còn lại ${remainingXp} XP`}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="font-extrabold text-slate-900">Tất cả món đã sở hữu</div>
+                <div className="text-[11px] text-slate-500">Không trừ thêm XP (0 XP)</div>
+              </>
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={saving || insufficientXp || premiumBlockedItems.length > 0}
+            onClick={handleSaveClick}
+            className="shrink-0 inline-flex items-center gap-1.5 rounded-2xl bg-indigo-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition active:scale-95 disabled:opacity-50"
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>{ctaLabel}</span>
+          </button>
+        </div>
+      </div>
+
+      <ConfirmModal
+        open={confirmOpen}
+        title={`Xác nhận mua ${unownedSelected.length} vật phẩm Avatar`}
+        description={`Hệ thống sẽ trừ trực tiếp ${totalXpCost} XP từ tài khoản của bạn (còn lại ${remainingXp} XP) và lưu các món vào tủ đồ vĩnh viễn: ${unownedSelected.map((i) => i.name).join(', ')}.`}
+        confirmText={`Mua & Lưu (-${totalXpCost} XP)`}
+        loading={saving}
+        onConfirm={() => void executeSave()}
+        onCancel={() => setConfirmOpen(false)}
+      />
     </main>
   );
 }

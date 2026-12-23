@@ -1,13 +1,13 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
-import { RowDataPacket } from 'mysql2/promise';
+import { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
 import {
   authenticateJWT,
   requireRoles,
   writeAuditLog,
 } from '../../middleware/auth';
-import { getUserEffectivePlan } from '../../utils/studentStats';
+import { getEffectiveUserPlan, getUserEffectivePlan, hasPlanAccess } from '../../utils/studentStats';
 
 const router = Router();
 
@@ -48,38 +48,220 @@ router.get(
         currentAvatar = spRows[0].avatar_json || null;
       }
 
-      const plan = await getUserEffectivePlan(req.user!.id, req.user!.role);
-      const hasPremium = plan.effective_tier === 'PRO' || plan.effective_tier === 'PLUS';
+      const [invRows] = await pool.query<RowDataPacket[]>(
+        `SELECT avatar_item_id FROM student_avatar_inventory WHERE user_id = ?`,
+        [req.user!.id]
+      );
+      const ownedSet = new Set<number>(invRows.map((r) => Number(r.avatar_item_id)));
 
+      // Bổ sung các món đang mặc sẵn trong avatar_json vào danh sách sở hữu để đồng bộ tuyệt đối
+      if (currentAvatar && typeof currentAvatar === 'object') {
+        for (const val of Object.values(currentAvatar)) {
+          const id = Number(val);
+          if (Number.isInteger(id) && id > 0) ownedSet.add(id);
+        }
+      }
+
+      const plan = await getEffectiveUserPlan(pool, req.user!.id, req.user!.role);
+      const hasPlusAccess =
+        hasPlanAccess(plan.effective_tier, 'PLUS') || req.user!.role === 'SUPER_ADMIN';
+
+      const ownedItemIds: number[] = [];
       const enriched = items.map((item) => {
+        const id = Number(item.id);
         const unlockXp = Number(item.unlock_xp || 0);
         const isPremium = Boolean(item.is_premium);
-        const unlocked =
-          userXp >= unlockXp && (!isPremium || hasPremium || req.user!.role === 'SUPER_ADMIN');
+        const planUnlocked = !isPremium || hasPlusAccess;
+        const owned = (unlockXp === 0 && planUnlocked) || ownedSet.has(id);
+        if (owned) ownedItemIds.push(id);
+        const canEquip = planUnlocked && (owned || unlockXp === 0 || userXp >= unlockXp);
         return {
-          id: Number(item.id),
+          id,
           slot: String(item.slot),
           name: String(item.name),
           svg_code: String(item.svg_code),
           unlock_xp: unlockXp,
           is_premium: isPremium,
-          unlocked,
+          requires_plus: isPremium,
+          plan_unlocked: planUnlocked,
+          owned,
+          can_equip: canEquip,
+          unlocked: canEquip,
         };
       });
 
       res.status(200).json({
         xp_points: userXp,
+        current_xp: userXp,
+        current_plan: plan.plan_code,
+        effective_tier: plan.effective_tier,
+        has_premium: hasPlusAccess,
         current_avatar: currentAvatar,
+        owned_item_ids: ownedItemIds,
         items: enriched,
       });
     } catch (error) {
       console.error('[users/avatar-items] Error:', error);
-      res.status(500).json({ error: 'Không thể tải danh sách vật phẩm Avatar Gen Z.' });
+      res.status(500).json({ error: 'Không thể tải danh sách vật phẩm Avatar.' });
     }
   }
 );
 
-// PUT /api/users/avatar
+// POST /api/users/avatar-items/:itemId/purchase — Mua lẻ 1 vật phẩm bằng XP (Transaction FOR UPDATE)
+router.post(
+  '/avatar-items/:itemId/purchase',
+  authenticateJWT,
+  requireRoles('STUDENT', 'SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const itemId = Number(req.params.itemId);
+    if (!Number.isInteger(itemId) || itemId <= 0) {
+      res.status(400).json({ error: 'Mã vật phẩm không hợp lệ.' });
+      return;
+    }
+
+    let conn: PoolConnection | null = null;
+    try {
+      conn = await pool.getConnection();
+      await conn.beginTransaction();
+
+      const [spRows] = await conn.query<RowDataPacket[]>(
+        `SELECT xp_points, avatar_json FROM student_profiles WHERE user_id = ? FOR UPDATE`,
+        [req.user!.id]
+      );
+      if (spRows.length === 0) {
+        await conn.rollback();
+        conn.release();
+        res.status(404).json({ error: 'Không tìm thấy hồ sơ học sinh.' });
+        return;
+      }
+
+      const [itemRows] = await conn.query<RowDataPacket[]>(
+        `SELECT id, slot, name, svg_code, unlock_xp, is_premium FROM avatar_items WHERE id = ? LIMIT 1`,
+        [itemId]
+      );
+      if (itemRows.length === 0) {
+        await conn.rollback();
+        conn.release();
+        res.status(404).json({ error: `Không tìm thấy vật phẩm #${itemId}.` });
+        return;
+      }
+
+      const item = itemRows[0];
+      const unlockXp = Number(item.unlock_xp || 0);
+      const isPremium = Boolean(item.is_premium);
+      const currentXp = Number(spRows[0].xp_points || 0);
+
+      const [invRows] = await conn.query<RowDataPacket[]>(
+        `SELECT avatar_item_id FROM student_avatar_inventory WHERE user_id = ?`,
+        [req.user!.id]
+      );
+      const ownedSet = new Set<number>(invRows.map((r) => Number(r.avatar_item_id)));
+
+      if (unlockXp === 0 || ownedSet.has(itemId)) {
+        await conn.query(
+          `INSERT IGNORE INTO student_avatar_inventory (user_id, avatar_item_id, xp_spent) VALUES (?, ?, 0)`,
+          [req.user!.id, itemId]
+        );
+        ownedSet.add(itemId);
+        await conn.commit();
+        conn.release();
+        conn = null;
+        res.status(200).json({
+          message: `Bạn đã sở hữu "${item.name}" từ trước (không trừ thêm XP).`,
+          already_owned: true,
+          xp_points: currentXp,
+          xp_spent: 0,
+          owned_item_ids: Array.from(ownedSet),
+          item: {
+            id: Number(item.id),
+            slot: String(item.slot),
+            name: String(item.name),
+            unlock_xp: unlockXp,
+            is_premium: isPremium,
+            owned: true,
+          },
+        });
+        return;
+      }
+
+      const plan = await getEffectiveUserPlan(conn, req.user!.id, req.user!.role);
+      const hasPremium =
+        hasPlanAccess(plan.effective_tier, 'PLUS') || req.user!.role === 'SUPER_ADMIN';
+
+      if (isPremium && !hasPremium) {
+        await conn.rollback();
+        conn.release();
+        res.status(403).json({
+          code: 'PREMIUM_REQUIRED',
+          error: `Vật phẩm "${item.name}" yêu cầu gói Plus hoặc Pro để mở khóa.`,
+        });
+        return;
+      }
+
+      if (currentXp < unlockXp) {
+        const missing = unlockXp - currentXp;
+        await conn.rollback();
+        conn.release();
+        res.status(400).json({
+          code: 'INSUFFICIENT_XP',
+          error: `Bạn còn thiếu ${missing} XP để mua "${item.name}" (cần ${unlockXp} XP, hiện có ${currentXp} XP).`,
+          required_xp: unlockXp,
+          current_xp: currentXp,
+          missing_xp: missing,
+        });
+        return;
+      }
+
+      const newXp = currentXp - unlockXp;
+      await conn.query(
+        `UPDATE student_profiles SET xp_points = ? WHERE user_id = ?`,
+        [newXp, req.user!.id]
+      );
+      await conn.query(
+        `INSERT INTO student_avatar_inventory (user_id, avatar_item_id, xp_spent) VALUES (?, ?, ?)`,
+        [req.user!.id, itemId, unlockXp]
+      );
+      ownedSet.add(itemId);
+
+      await conn.commit();
+      conn.release();
+      conn = null;
+
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'PURCHASE_AVATAR_ITEM',
+        targetTable: 'student_avatar_inventory',
+        targetId: itemId,
+        oldValue: { xp_points: currentXp },
+        newValue: { xp_points: newXp, avatar_item_id: itemId, xp_spent: unlockXp },
+      });
+
+      res.status(200).json({
+        message: `Đã mua "${item.name}" thành công (-${unlockXp} XP)!`,
+        xp_points: newXp,
+        xp_spent: unlockXp,
+        owned_item_ids: Array.from(ownedSet),
+        item: {
+          id: Number(item.id),
+          slot: String(item.slot),
+          name: String(item.name),
+          unlock_xp: unlockXp,
+          is_premium: isPremium,
+          owned: true,
+        },
+      });
+    } catch (error) {
+      if (conn) {
+        await conn.rollback();
+        conn.release();
+      }
+      console.error('[users/avatar-items/purchase] Error:', error);
+      res.status(500).json({ error: 'Không thể mua vật phẩm Avatar lúc này.' });
+    }
+  }
+);
+
+// PUT /api/users/avatar — Mua các món chưa sở hữu (trừ XP) & Lưu cấu hình Avatar trong 1 Transaction
 router.put(
   '/avatar',
   authenticateJWT,
@@ -111,24 +293,30 @@ router.put(
       return;
     }
 
+    let conn: PoolConnection | null = null;
     try {
-      const [spRows] = await pool.query<RowDataPacket[]>(
-        `SELECT xp_points, avatar_json FROM student_profiles WHERE user_id = ? LIMIT 1`,
+      conn = await pool.getConnection();
+      await conn.beginTransaction();
+
+      const [spRows] = await conn.query<RowDataPacket[]>(
+        `SELECT xp_points, avatar_json FROM student_profiles WHERE user_id = ? FOR UPDATE`,
         [req.user!.id]
       );
       if (spRows.length === 0) {
+        await conn.rollback();
+        conn.release();
         res.status(404).json({ error: 'Không tìm thấy hồ sơ học sinh.' });
         return;
       }
 
-      const userXp = Number(spRows[0].xp_points || 0);
+      const currentXp = Number(spRows[0].xp_points || 0);
       const existingAvatar: Record<string, number> =
         (spRows[0].avatar_json && typeof spRows[0].avatar_json === 'object'
           ? spRows[0].avatar_json
           : {}) as Record<string, number>;
 
-      const itemIds = chosenEntries.map(([, id]) => id);
-      const [itemRows] = await pool.query<RowDataPacket[]>(
+      const itemIds = Array.from(new Set(chosenEntries.map(([, id]) => id)));
+      const [itemRows] = await conn.query<RowDataPacket[]>(
         `SELECT id, slot, name, unlock_xp, is_premium
          FROM avatar_items
          WHERE id IN (?)`,
@@ -140,60 +328,127 @@ router.put(
         itemById.set(Number(r.id), r);
       }
 
-      const plan = await getUserEffectivePlan(req.user!.id, req.user!.role);
-      const hasPremium = plan.effective_tier === 'PRO' || plan.effective_tier === 'PLUS';
+      const [invRows] = await conn.query<RowDataPacket[]>(
+        `SELECT avatar_item_id FROM student_avatar_inventory WHERE user_id = ?`,
+        [req.user!.id]
+      );
+      const ownedSet = new Set<number>(invRows.map((r) => Number(r.avatar_item_id)));
+
+      const plan = await getEffectiveUserPlan(conn, req.user!.id, req.user!.role);
+      const hasPremium =
+        hasPlanAccess(plan.effective_tier, 'PLUS') || req.user!.role === 'SUPER_ADMIN';
 
       const updatedAvatar: Record<string, number> = { ...existingAvatar };
+      const itemsToPurchase: Array<{ id: number; name: string; cost: number }> = [];
+      const seenToBuy = new Set<number>();
+
       for (const [key, itemId] of chosenEntries) {
         const item = itemById.get(itemId);
         if (!item) {
+          await conn.rollback();
+          conn.release();
           res.status(404).json({ error: `Không tìm thấy vật phẩm Avatar #${itemId}.` });
           return;
         }
         if (String(item.slot) !== slotMap[key]) {
+          await conn.rollback();
+          conn.release();
           res.status(400).json({
-            error: `Vật phẩm "${item.name}" thuộc slot ${item.slot}, không khớp với ${key}.`,
+            error: `Vật phẩm "${item.name}" thuộc mục ${item.slot}, không khớp với ${key}.`,
           });
           return;
         }
-        const requiredXp = Number(item.unlock_xp || 0);
-        if (userXp < requiredXp) {
+
+        const unlockXp = Number(item.unlock_xp || 0);
+        const isPremium = Boolean(item.is_premium);
+        if (isPremium && !hasPremium) {
+          await conn.rollback();
+          conn.release();
           res.status(403).json({
-            error: `Bạn cần tối thiểu ${requiredXp} XP để mở khóa "${item.name}" (hiện có ${userXp} XP).`,
+            code: 'PREMIUM_REQUIRED',
+            error: `Vật phẩm "${item.name}" yêu cầu gói Plus hoặc Pro để mở khóa.`,
           });
           return;
         }
-        if (Boolean(item.is_premium) && !hasPremium && req.user!.role !== 'SUPER_ADMIN') {
-          res.status(403).json({
-            error: `Vật phẩm "${item.name}" yêu cầu gói Plus/Pro hoặc đang trong thời gian dùng thử.`,
-          });
-          return;
+
+        const alreadyOwned = unlockXp === 0 || ownedSet.has(itemId);
+        if (!alreadyOwned) {
+          if (!seenToBuy.has(itemId)) {
+            seenToBuy.add(itemId);
+            itemsToPurchase.push({ id: itemId, name: String(item.name), cost: unlockXp });
+          }
         }
+
         updatedAvatar[key] = itemId;
       }
 
-      await pool.query(
-        `UPDATE student_profiles SET avatar_json = ? WHERE user_id = ?`,
-        [JSON.stringify(updatedAvatar), req.user!.id]
+      const totalXpCost = itemsToPurchase.reduce((acc, it) => acc + it.cost, 0);
+      if (currentXp < totalXpCost) {
+        const missing = totalXpCost - currentXp;
+        await conn.rollback();
+        conn.release();
+        res.status(400).json({
+          code: 'INSUFFICIENT_XP',
+          error: `Bạn cần ${totalXpCost} XP để mua các vật phẩm mới chọn (hiện có ${currentXp} XP, còn thiếu ${missing} XP).`,
+          required_xp: totalXpCost,
+          current_xp: currentXp,
+          missing_xp: missing,
+        });
+        return;
+      }
+
+      const newXp = currentXp - totalXpCost;
+
+      await conn.query(
+        `UPDATE student_profiles SET xp_points = ?, avatar_json = ? WHERE user_id = ?`,
+        [newXp, JSON.stringify(updatedAvatar), req.user!.id]
       );
+
+      for (const purchased of itemsToPurchase) {
+        await conn.query(
+          `INSERT IGNORE INTO student_avatar_inventory (user_id, avatar_item_id, xp_spent)
+           VALUES (?, ?, ?)`,
+          [req.user!.id, purchased.id, purchased.cost]
+        );
+        ownedSet.add(purchased.id);
+      }
+
+      await conn.commit();
+      conn.release();
+      conn = null;
 
       await writeAuditLog({
         userId: req.user!.id,
-        action: 'UPDATE_AVATAR',
+        action: totalXpCost > 0 ? 'PURCHASE_AND_UPDATE_AVATAR' : 'UPDATE_AVATAR',
         targetTable: 'student_profiles',
         targetId: req.user!.id,
-        oldValue: existingAvatar,
-        newValue: updatedAvatar,
+        oldValue: { xp_points: currentXp, avatar_json: existingAvatar },
+        newValue: {
+          xp_points: newXp,
+          xp_spent: totalXpCost,
+          newly_purchased_ids: itemsToPurchase.map((i) => i.id),
+          avatar_json: updatedAvatar,
+        },
       });
 
       res.status(200).json({
-        message: 'Đã cập nhật Avatar Gen Z thành công!',
+        message:
+          totalXpCost > 0
+            ? `Đã mua ${itemsToPurchase.length} vật phẩm (-${totalXpCost} XP) và lưu Avatar thành công!`
+            : 'Đã lưu Avatar vào hồ sơ thành công!',
         avatar_json: updatedAvatar,
-        xp_points: userXp,
+        xp_points: newXp,
+        xp_spent: totalXpCost,
+        newly_purchased_ids: itemsToPurchase.map((i) => i.id),
+        owned_item_ids: Array.from(ownedSet),
       });
     } catch (error) {
+      if (conn) {
+        await conn.rollback();
+        conn.release();
+      }
       console.error('[users/avatar] Error:', error);
-      res.status(500).json({ error: 'Không thể cập nhật Avatar Gen Z.' });
+      res.status(500).json({ error: 'Không thể cập nhật Avatar lúc này.' });
     }
   }
 );
