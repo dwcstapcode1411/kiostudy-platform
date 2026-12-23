@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
-import { normalizeExamLatex } from '../../utils/latex';
+import { normalizeExamLatex, normalizeLatexText } from '../../utils/latex';
 
 export type AiProviderMode = 'GEMINI' | 'FALLBACK';
 
@@ -338,13 +338,19 @@ Trả về JSON đúng cấu trúc:
         ai_provider_mode: 'GEMINI',
         model_used: geminiRes.model,
         data: {
-          summary_text: String(p.summary_text || 'Đã hoàn tất chẩn đoán 3 dạng lỗi nhận thức.'),
+          summary_text: normalizeLatexText(
+            String(p.summary_text || 'Đã hoàn tất chẩn đoán 3 dạng lỗi nhận thức.')
+          ),
           ...gaps,
-          root_cause: String(p.root_cause || 'Cần củng cố điều kiện xác định và kiểm tra lại bước biến đổi.'),
+          root_cause: normalizeLatexText(
+            String(p.root_cause || 'Cần củng cố điều kiện xác định và kiểm tra lại bước biến đổi.')
+          ),
           recommended_topics: Array.isArray(p.recommended_topics)
-            ? p.recommended_topics.map(String).slice(0, 6)
+            ? p.recommended_topics.map((t) => normalizeLatexText(String(t))).slice(0, 6)
             : ['Ôn tập khái niệm trọng tâm'],
-          study_advice: String(p.study_advice || 'Hãy làm lại từng bước theo gợi ý và tự kiểm tra bằng Flashcard.'),
+          study_advice: normalizeLatexText(
+            String(p.study_advice || 'Hãy làm lại từng bước theo gợi ý và tự kiểm tra bằng Flashcard.')
+          ),
         },
       };
     }
@@ -644,9 +650,15 @@ Trả về JSON đúng cấu trúc:
         ai_provider_mode: 'GEMINI',
         model_used: geminiRes.model,
         data: {
-          guiding_hint: String(p.guiding_hint || 'Hãy gạch chân các dữ kiện đã cho và xác định ẩn số cần tìm.'),
-          concept_reminder: String(p.concept_reminder || 'Xem lại định nghĩa và điều kiện xác định của dạng bài này.'),
-          warmup_question: String(p.warmup_question || 'Từ đề bài trên, điều kiện đầu tiên của ẩn là gì?'),
+          guiding_hint: normalizeLatexText(
+            String(p.guiding_hint || 'Hãy gạch chân các dữ kiện đã cho và xác định ẩn số cần tìm.')
+          ),
+          concept_reminder: normalizeLatexText(
+            String(p.concept_reminder || 'Xem lại định nghĩa và điều kiện xác định của dạng bài này.')
+          ),
+          warmup_question: normalizeLatexText(
+            String(p.warmup_question || 'Từ đề bài trên, điều kiện đầu tiên của ẩn là gì?')
+          ),
         },
       };
     }

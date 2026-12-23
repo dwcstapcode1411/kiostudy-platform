@@ -1,7 +1,11 @@
 import { io, Socket } from 'socket.io-client';
 import { API_BASE, getToken } from './api';
 
-export type RealtimeNamespace = '/study-room' | '/quiz-arena' | '/contract-chat';
+export type RealtimeNamespace =
+  | '/study-room'
+  | '/quiz-arena'
+  | '/contract-chat'
+  | '/notifications';
 
 export function createNamespaceSocket(namespace: RealtimeNamespace): Socket {
   const token = getToken();

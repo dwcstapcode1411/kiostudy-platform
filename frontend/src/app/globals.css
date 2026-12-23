@@ -19,6 +19,18 @@ body {
   background-repeat: repeat;
 }
 
+/* Chống tràn ngang trên điện thoại cho khối công thức KaTeX dài */
+.rich-content .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+  max-width: 100%;
+}
+.rich-content .katex {
+  font-size: 1.03em;
+}
+
 /* 3D Flashcard Flip utilities */
 .perspective-1000 {
   perspective: 1000px;

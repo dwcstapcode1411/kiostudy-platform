@@ -16,6 +16,7 @@ import {
 } from '../../utils/studentStats';
 import { aiTutorProvider } from '../ai-engine/aiProvider';
 import { normalizeExamLatex } from '../../utils/latex';
+import { sendNotification } from '../../utils/notify';
 
 const router = Router();
 
@@ -801,7 +802,7 @@ router.patch(
 
     try {
       const [rows] = await pool.query<RowDataPacket[]>(
-        `SELECT id, title, is_verified FROM exams WHERE id = ? LIMIT 1`,
+        `SELECT id, title, is_verified, created_by FROM exams WHERE id = ? LIMIT 1`,
         [examId]
       );
       if (rows.length === 0) {
@@ -822,6 +823,17 @@ router.patch(
         oldValue: { is_verified: Boolean(rows[0].is_verified) },
         newValue: { is_verified: parsed.data.is_verified },
       });
+
+      if (parsed.data.is_verified && rows[0].created_by) {
+        void sendNotification({
+          userId: Number(rows[0].created_by),
+          type: 'EXAM',
+          title: 'Bộ đề của bạn đã được duyệt công khai!',
+          body: `Bộ đề "${rows[0].title}" đã được phê duyệt lên kho đề chuẩn GDPT 2018 của KIOSTUDY.`,
+          linkUrl: `/curriculum/exams/${examId}`,
+          createdBy: req.user!.id,
+        });
+      }
 
       res.status(200).json({
         message: parsed.data.is_verified

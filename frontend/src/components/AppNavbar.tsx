@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { getRoleHomePath, useAuth, type RoleCode } from '@/contexts/AuthContext';
 import AvatarSvg from './AvatarSvg';
+import NotificationBell from './NotificationBell';
 
 interface NavLinkItem {
   href: string;
@@ -169,6 +170,9 @@ export default function AppNavbar() {
                   </span>
                 </div>
               )}
+
+              {/* Chuông thông báo thời gian thực */}
+              <NotificationBell />
 
               {/* Account Dropdown */}
               <div ref={dropdownRef} className="relative">

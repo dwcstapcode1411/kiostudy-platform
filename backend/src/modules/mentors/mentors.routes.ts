@@ -7,6 +7,7 @@ import {
   requireRoles,
   writeAuditLog,
 } from '../../middleware/auth';
+import { sendNotification } from '../../utils/notify';
 
 const router = Router();
 
@@ -295,6 +296,21 @@ router.patch(
           verified_by: req.user!.id,
           note: note ?? null,
         },
+      });
+
+      void sendNotification({
+        userId: targetUserId,
+        type: 'MENTOR',
+        title:
+          decision === 'VERIFIED_ACTIVE'
+            ? 'Hồ sơ Cố vấn 3 bước của bạn đã được phê duyệt!'
+            : `Cập nhật trạng thái hồ sơ Cố vấn: ${decision}`,
+        body:
+          decision === 'VERIFIED_ACTIVE'
+            ? 'Chúc mừng bạn đã đạt chứng nhận Cố vấn 3 bước trên KIOSTUDY và có thể nhận lịch học thử từ học sinh ngay hôm nay.'
+            : `Ban chuyên môn đã cập nhật hồ sơ của bạn sang ${decision}${note ? ` (Ghi chú: ${note})` : ''}.`,
+        linkUrl: '/mentor-portal',
+        createdBy: req.user!.id,
       });
 
       res.status(200).json({

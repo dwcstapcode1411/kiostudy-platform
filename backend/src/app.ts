@@ -15,6 +15,7 @@ import billingRouter from './modules/billing/billing.routes';
 import parentRouter from './modules/parent/parent.routes';
 import adminRouter from './modules/admin/admin.routes';
 import aiRouter from './modules/ai-engine/ai.routes';
+import notificationsRouter from './modules/notifications/notifications.routes';
 
 const app = express();
 app.disable('x-powered-by');
@@ -107,6 +108,7 @@ app.use('/api/billing', billingRouter);
 app.use('/api/parent', parentRouter);
 app.use('/api/admin', adminRouter);
 app.use('/api/ai', aiRateLimiter, aiRouter);
+app.use('/api/notifications', notificationsRouter);
 
 app.use((_req: Request, res: Response) => {
   res.status(404).json({

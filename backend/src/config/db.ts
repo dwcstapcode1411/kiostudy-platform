@@ -208,6 +208,50 @@ export async function ensureProductionSchema(): Promise<void> {
       );
     }
   }
+
+  // 5. Bảng Thông báo hệ thống & thời gian thực (tương thích MySQL 8.0 & TiDB Cloud)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS notifications (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      type VARCHAR(40) NOT NULL DEFAULT 'SYSTEM',
+      title VARCHAR(255) NOT NULL,
+      body TEXT NOT NULL,
+      link_url VARCHAR(255) NULL,
+      is_read BOOLEAN NOT NULL DEFAULT FALSE,
+      created_by INT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_notifications_user_read (user_id, is_read, created_at),
+      CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+      CONSTRAINT fk_notifications_creator FOREIGN KEY (created_by) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  // Seed thông báo chào mừng mẫu nếu bảng đang trống
+  const [notifCountRows] = await pool.query<mysql.RowDataPacket[]>(
+    `SELECT COUNT(*) AS cnt FROM notifications`
+  );
+  if (Number(notifCountRows[0]?.cnt || 0) === 0) {
+    await pool.query(`
+      INSERT INTO notifications (user_id, type, title, body, link_url, is_read)
+      SELECT u.id, 'ANNOUNCEMENT',
+             'Chào mừng bạn đến với KIOSTUDY!',
+             'Hệ thống thông báo thời gian thực đã sẵn sàng. Bạn sẽ nhận cập nhật ngay khi có kết quả luyện thi, điểm XP mới hoặc thông báo từ nhà trường.',
+             CASE r.code
+               WHEN 'STUDENT' THEN '/student'
+               WHEN 'PARENT' THEN '/parent'
+               WHEN 'MENTOR' THEN '/mentor-portal'
+               WHEN 'SCHOOL_ADMIN' THEN '/school'
+               ELSE '/admin'
+             END,
+             FALSE
+      FROM users u
+      INNER JOIN roles r ON r.id = u.role_id
+      WHERE u.is_active = TRUE
+    `);
+  }
 }
 
 export async function checkDbConnection(): Promise<{

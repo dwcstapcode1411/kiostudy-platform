@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   Award,
+  BellRing,
   BookOpen,
   BrainCircuit,
   ChevronLeft,
@@ -31,6 +32,7 @@ import AdminPlansTab from '@/components/admin/AdminPlansTab';
 import AdminCurriculumTab from '@/components/admin/AdminCurriculumTab';
 import AdminAvatarTab from '@/components/admin/AdminAvatarTab';
 import AdminContractsMentorsTab from '@/components/admin/AdminContractsMentorsTab';
+import AdminNotificationsTab from '@/components/admin/AdminNotificationsTab';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/ToastProvider';
 import ConfirmModal from '@/components/ui/ConfirmModal';
@@ -95,7 +97,15 @@ interface AuditLogRow {
   created_at: string;
 }
 
-type AdminTabKey = 'overview' | 'plans' | 'curriculum' | 'avatar' | 'users' | 'contracts' | 'system';
+type AdminTabKey =
+  | 'overview'
+  | 'plans'
+  | 'curriculum'
+  | 'avatar'
+  | 'users'
+  | 'contracts'
+  | 'notifications'
+  | 'system';
 
 const ROLE_LABELS: Record<RoleCode, string> = {
   STUDENT: 'Học sinh',
@@ -432,7 +442,8 @@ function AdminPortalContent() {
     { key: 'avatar', label: '4. Cửa hàng Avatar & XP', icon: Palette },
     { key: 'users', label: '5. Người dùng & Tài sản', icon: Users },
     { key: 'contracts', label: '6. Hợp đồng & Cố vấn', icon: Award },
-    { key: 'system', label: '7. Cấu hình & Audit Logs', icon: Sliders },
+    { key: 'notifications', label: '7. Thông báo hệ thống', icon: BellRing },
+    { key: 'system', label: '8. Cấu hình & Audit Logs', icon: Sliders },
   ];
 
   return (
@@ -790,7 +801,10 @@ function AdminPortalContent() {
       {/* TAB 6: CONTRACTS & MENTORS */}
       {activeTab === 'contracts' && <AdminContractsMentorsTab />}
 
-      {/* TAB 7: FEATURE FLAGS & AUDIT LOGS */}
+      {/* TAB 7: NOTIFICATIONS BROADCAST */}
+      {activeTab === 'notifications' && <AdminNotificationsTab />}
+
+      {/* TAB 8: FEATURE FLAGS & AUDIT LOGS */}
       {activeTab === 'system' && (
         <div className="space-y-6">
           <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">

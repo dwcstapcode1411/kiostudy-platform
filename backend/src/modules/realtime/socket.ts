@@ -1,9 +1,11 @@
 import { Server as HttpServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
+import jwt from 'jsonwebtoken';
 import Redis from 'ioredis';
 import { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
 import { isAllowedOrigin } from '../../config/cors';
+import { getJwtSecret } from '../../middleware/auth';
 import { awardStudentXpAndStreak } from '../../utils/studentStats';
 import { sanitizeMaskedMessage } from '../contracts/piiFilter';
 
@@ -134,10 +136,16 @@ function normalizeAnswer(val: string | undefined | null): string {
 }
 
 let activeContractChatNs: ReturnType<SocketIOServer['of']> | null = null;
+let activeNotificationsNs: ReturnType<SocketIOServer['of']> | null = null;
 
 export function emitContractChatMessage(channelKey: string, payload: unknown): void {
   if (!activeContractChatNs) return;
   activeContractChatNs.to(`contract:${channelKey}`).emit('contract:new_message', payload);
+}
+
+export function emitUserNotification(userId: number, payload: unknown): void {
+  if (!activeNotificationsNs) return;
+  activeNotificationsNs.to(`user:${userId}`).emit('notification:new', payload);
 }
 
 export function initRealtimeServer(server: HttpServer): {
@@ -796,12 +804,48 @@ export function initRealtimeServer(server: HttpServer): {
     });
   });
 
+  // ==========================================================================
+  // NAMESPACE 4: /notifications (Realtime Personal Notifications via user:{id})
+  // ==========================================================================
+  const notificationsNs = io.of('/notifications');
+  activeNotificationsNs = notificationsNs;
+
+  notificationsNs.use((socket, next) => {
+    const rawToken =
+      (socket.handshake.auth?.token as string | undefined) ||
+      (socket.handshake.headers.authorization?.replace(/^Bearer\s+/i, '') as string | undefined);
+    if (!rawToken) {
+      next(new Error('Thiếu mã xác thực thông báo.'));
+      return;
+    }
+    try {
+      const decoded = jwt.verify(rawToken, getJwtSecret()) as { sub?: number | string };
+      const uid = Number(decoded.sub);
+      if (!Number.isInteger(uid) || uid <= 0) {
+        next(new Error('Phiên đăng nhập không hợp lệ.'));
+        return;
+      }
+      (socket.data as { userId?: number }).userId = uid;
+      next();
+    } catch {
+      next(new Error('Phiên đăng nhập đã hết hạn.'));
+    }
+  });
+
+  notificationsNs.on('connection', (socket) => {
+    const uid = (socket.data as { userId?: number }).userId;
+    if (uid) {
+      void socket.join(`user:${uid}`);
+    }
+  });
+
   async function closeRealtime() {
     for (const timer of arenaTimers.values()) {
       clearTimeout(timer);
     }
     arenaTimers.clear();
     activeContractChatNs = null;
+    activeNotificationsNs = null;
     io.close();
     await store.close();
   }

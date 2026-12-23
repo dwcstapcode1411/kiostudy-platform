@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, ApiError, formatVnd } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
+import RichContent from '@/components/RichContent';
 import RoleGuard from '@/components/RoleGuard';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -585,7 +586,11 @@ function ParentPortalContent() {
                         Bằng chứng ngược: {rep.reverse_proof_avg}/100 · {rep.study_minutes} phút
                       </span>
                     </div>
-                    <p className="mt-2 leading-relaxed text-slate-700">{rep.summary_note}</p>
+                    {rep.summary_note && (
+                      <div className="mt-2 leading-relaxed text-slate-700">
+                        <RichContent content={rep.summary_note} />
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

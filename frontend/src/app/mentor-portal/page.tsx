@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, ApiError, formatVnd } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
+import RichContent from '@/components/RichContent';
 import RoleGuard from '@/components/RoleGuard';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
@@ -319,7 +320,11 @@ function MentorPortalContent() {
                   </span>
                 </div>
 
-                <p className="text-xs text-slate-600">{s.focus_gap_note}</p>
+                {s.focus_gap_note && (
+                  <div className="text-xs text-slate-600">
+                    <RichContent content={s.focus_gap_note} />
+                  </div>
+                )}
 
                 {/* 3-axis AI Gaps of Student */}
                 {s.concept_gap_pct !== null && (

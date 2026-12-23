@@ -18,6 +18,7 @@ import {
 import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth, type AvatarConfig } from '@/contexts/AuthContext';
 import AvatarSvg from '@/components/AvatarSvg';
+import RichContent from '@/components/RichContent';
 import RoleGuard from '@/components/RoleGuard';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 
@@ -381,15 +382,19 @@ function StudentDashboardContent() {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-slate-100 bg-slate-50 p-4 lg:col-span-5">
+            <div className="space-y-2.5 rounded-2xl border border-slate-100 bg-slate-50 p-4 lg:col-span-5">
               <div className="text-xs font-extrabold uppercase tracking-wider text-indigo-600">
                 {latestDiag.subject_name || 'Chẩn đoán AI gần nhất'}
               </div>
-              <p className="mt-2 text-sm font-semibold text-slate-800">{latestDiag.summary_text}</p>
+              <RichContent
+                content={latestDiag.summary_text}
+                className="text-sm font-semibold text-slate-800"
+              />
               {latestDiag.root_cause && (
-                <p className="mt-2 text-xs leading-relaxed text-slate-600">
-                  <strong>Nguyên nhân gốc:</strong> {latestDiag.root_cause}
-                </p>
+                <div className="text-xs leading-relaxed text-slate-600">
+                  <strong className="text-slate-800">Nguyên nhân gốc: </strong>
+                  <RichContent content={latestDiag.root_cause} inline />
+                </div>
               )}
             </div>
           </div>

@@ -10,6 +10,7 @@ import {
 import { gradeAndPersistReverseProof } from '../ai-engine/aiService';
 import { sanitizeMaskedMessage } from './piiFilter';
 import { emitContractChatMessage } from '../realtime/socket';
+import { sendNotification } from '../../utils/notify';
 
 const router = Router();
 
@@ -459,6 +460,24 @@ router.patch(
         targetId: contractId,
         newValue: { signed_column: signColumn, all_signed: allSigned },
       });
+
+      const notifyParties = [Number(c.parent_id), Number(c.student_id), Number(c.mentor_id)].filter(
+        (uid) => uid > 0 && uid !== req.user!.id
+      );
+      for (const uid of notifyParties) {
+        void sendNotification({
+          userId: uid,
+          type: 'CONTRACT',
+          title: allSigned
+            ? `Hợp đồng ${updated.contract_code} đã đủ 3 chữ ký!`
+            : `Hợp đồng ${updated.contract_code} có chữ ký mới`,
+          body: allSigned
+            ? 'Cả 3 bên (Phụ huynh – Học sinh – Cố vấn) đã hoàn tất ký điện tử. Phụ huynh có thể nạp ký quỹ để kích hoạt lộ trình học.'
+            : `${req.user!.full_name} vừa ký xác nhận điện tử trên Hợp đồng ${updated.contract_code}.`,
+          linkUrl: `/contracts/${contractId}`,
+          createdBy: req.user!.id,
+        });
+      }
 
       res.status(200).json({
         message: allSigned

@@ -22,6 +22,12 @@ function preprocessLatex(raw: string): string {
     .replace(/\u0009(ext|imes|heta|an|o\b|au|riangle)/g, '\\t$1')
     .replace(/\u0008(eta|inom|ar|ig|egin)/g, '\\b$1')
     .replace(/\r(ight)/g, '\\r$1')
+    // Sửa double-backslash thừa từ dữ liệu cũ trong DB (\\setminus -> \setminus, \\{ -> \{, \\} -> \})
+    .replace(/\\\\([{}])/g, '\\$1')
+    .replace(
+      /\\\\(setminus|cup|cap|in|notin|subset|subseteq|emptyset|varnothing|mathbb|vec|overrightarrow|frac|sqrt|le|leq|ge|geq|neq|infty|Rightarrow|Leftrightarrow|to|times|cdot|pm|alpha|beta|gamma|delta|Delta|pi|theta|omega|text|left|right)\b/g,
+      '\\$1'
+    )
     // Chuyển delimiter \(...\) và \[...\] sang $...$ và $$...$$
     .replace(/\\\[([\s\S]*?)\\\]/g, (_m, inner) => `$$${String(inner).trim()}$$`)
     .replace(/\\\(([\s\S]*?)\\\)/g, (_m, inner) => `$${String(inner).trim()}$`)

@@ -8,6 +8,7 @@ import {
   requireRoles,
   writeAuditLog,
 } from '../../middleware/auth';
+import { broadcastNotification, sendNotification } from '../../utils/notify';
 
 const router = Router();
 
@@ -61,6 +62,7 @@ const ALL_27_TABLES = [
   'parent_reports',
   'audit_logs',
   'system_feature_flags',
+  'notifications',
 ] as const;
 
 // GET /api/admin/overview
@@ -605,6 +607,17 @@ router.patch(
         targetId,
         newValue: { ...d, new_password: d.new_password ? '***' : undefined },
       });
+
+      if (actions.length > 0) {
+        void sendNotification({
+          userId: targetId,
+          type: d.xp_points !== undefined || d.xp_delta !== undefined ? 'XP' : 'SYSTEM',
+          title: 'Tài khoản của bạn vừa được cập nhật',
+          body: `Quản trị viên KIOSTUDY đã thực hiện: ${actions.join(', ')}.`,
+          linkUrl: uRows[0].role_code === 'STUDENT' ? '/student' : '/mentor-portal',
+          createdBy: req.user!.id,
+        });
+      }
 
       res.status(200).json({
         message: actions.length > 0 ? `Đã thực hiện: ${actions.join(', ')}.` : 'Không có thay đổi nào.',
@@ -1368,6 +1381,126 @@ router.get(
     } catch (error) {
       console.error('[admin/transactions] GET Error:', error);
       res.status(500).json({ error: 'Không thể tải danh sách giao dịch.' });
+    }
+  }
+);
+
+// --- ADMIN NOTIFICATIONS BROADCAST & HISTORY ---
+const broadcastSchema = z.object({
+  target_scope: z.enum(['ALL', 'ROLE', 'USER']).default('ALL'),
+  target_role: z.enum(['STUDENT', 'PARENT', 'MENTOR', 'SCHOOL_ADMIN', 'SUPER_ADMIN']).optional(),
+  target_user_id: z.coerce.number().int().positive().optional(),
+  type: z
+    .enum(['SYSTEM', 'ANNOUNCEMENT', 'EXAM', 'XP', 'CONTRACT', 'MENTOR', 'AI', 'SOCIAL'])
+    .default('ANNOUNCEMENT'),
+  title: z.string().trim().min(2).max(255),
+  body: z.string().trim().min(2).max(2000),
+  link_url: z.string().trim().max(255).optional().nullable(),
+});
+
+router.post(
+  '/notifications/broadcast',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN', 'SCHOOL_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const parsed = broadcastSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Nội dung thông báo không hợp lệ.',
+        details: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+
+    const d = parsed.data;
+    if (d.target_scope === 'ROLE' && !d.target_role) {
+      res.status(400).json({ error: 'Vui lòng chọn vai trò nhận thông báo.' });
+      return;
+    }
+    if (d.target_scope === 'USER' && !d.target_user_id) {
+      res.status(400).json({ error: 'Vui lòng chọn người dùng nhận thông báo.' });
+      return;
+    }
+
+    try {
+      const result = await broadcastNotification({
+        targetScope: d.target_scope,
+        targetRole: d.target_role,
+        targetUserId: d.target_user_id,
+        type: d.type,
+        title: d.title,
+        body: d.body,
+        linkUrl: d.link_url || null,
+        createdBy: req.user!.id,
+      });
+
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_BROADCAST_NOTIFICATION',
+        targetTable: 'notifications',
+        targetId: d.target_scope === 'ROLE' ? String(d.target_role) : d.target_scope,
+        newValue: {
+          title: d.title,
+          type: d.type,
+          target_scope: d.target_scope,
+          target_role: d.target_role ?? null,
+          target_user_id: d.target_user_id ?? null,
+          recipient_count: result.recipient_count,
+        },
+      });
+
+      res.status(201).json({
+        message: `Đã phát thông báo tới ${result.recipient_count} người dùng thành công!`,
+        recipient_count: result.recipient_count,
+      });
+    } catch (error) {
+      console.error('[admin/notifications/broadcast] Error:', error);
+      res.status(500).json({ error: 'Không thể phát thông báo hệ thống.' });
+    }
+  }
+);
+
+router.get(
+  '/notifications/history',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN', 'SCHOOL_ADMIN'),
+  async (_req: Request, res: Response): Promise<void> => {
+    try {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT MIN(n.id) AS batch_id,
+                n.title,
+                n.body,
+                n.type,
+                n.link_url,
+                DATE_FORMAT(n.created_at, '%Y-%m-%d %H:%i') AS sent_minute,
+                MAX(n.created_at) AS sent_at,
+                COUNT(*) AS recipient_count,
+                SUM(CASE WHEN n.is_read = TRUE THEN 1 ELSE 0 END) AS read_count,
+                MAX(u.full_name) AS sender_name
+         FROM notifications n
+         LEFT JOIN users u ON u.id = n.created_by
+         WHERE n.created_by IS NOT NULL
+         GROUP BY n.title, n.body, n.type, n.link_url, DATE_FORMAT(n.created_at, '%Y-%m-%d %H:%i'), n.created_by
+         ORDER BY MAX(n.created_at) DESC
+         LIMIT 50`
+      );
+
+      res.status(200).json({
+        history: rows.map((r) => ({
+          batch_id: Number(r.batch_id),
+          title: String(r.title),
+          body: String(r.body),
+          type: String(r.type),
+          link_url: r.link_url ? String(r.link_url) : null,
+          sent_at: r.sent_at,
+          recipient_count: Number(r.recipient_count || 0),
+          read_count: Number(r.read_count || 0),
+          sender_name: r.sender_name ? String(r.sender_name) : 'Hệ thống',
+        })),
+      });
+    } catch (error) {
+      console.error('[admin/notifications/history] Error:', error);
+      res.status(500).json({ error: 'Không thể tải lịch sử phát thông báo.' });
     }
   }
 );

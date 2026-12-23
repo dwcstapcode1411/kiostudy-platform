@@ -8,6 +8,7 @@ import {
   writeAuditLog,
 } from '../../middleware/auth';
 import { getEffectiveUserPlan, getUserEffectivePlan, hasPlanAccess } from '../../utils/studentStats';
+import { sendNotification } from '../../utils/notify';
 
 const router = Router();
 
@@ -431,6 +432,16 @@ router.put(
         },
       });
 
+      if (totalXpCost > 0) {
+        void sendNotification({
+          userId: req.user!.id,
+          type: 'XP',
+          title: `Mua trang phục Avatar thành công (-${totalXpCost} XP)`,
+          body: `Bạn đã sở hữu vĩnh viễn: ${itemsToPurchase.map((i) => i.name).join(', ')}. Số XP còn lại: ${newXp} XP.`,
+          linkUrl: '/student/avatar',
+        });
+      }
+
       res.status(200).json({
         message:
           totalXpCost > 0
@@ -509,6 +520,15 @@ router.post(
         targetId: row.id,
         oldValue: { status: row.status, parent_id: row.parent_id },
         newValue: { status: 'LINKED', parent_id: req.user!.id, invite_code: inviteCode },
+      });
+
+      void sendNotification({
+        userId: Number(row.student_id),
+        type: 'SOCIAL',
+        title: 'Phụ huynh đã liên kết tài khoản với bạn',
+        body: `${req.user!.full_name} (${relationship}) đã kết nối theo dõi tiến độ học tập của bạn qua mã ${inviteCode}.`,
+        linkUrl: '/student',
+        createdBy: req.user!.id,
       });
 
       res.status(200).json({

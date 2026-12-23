@@ -15,6 +15,14 @@ export function normalizeExamLatex(input: string): string {
     .replace(/\u0008(eta|inom|ar|ig|egin|oldsymbol)/g, '\\b$1')
     .replace(/\r(ight)/g, '\\r$1');
 
+  // 1b. Sửa lỗi double-backslash thừa từ JSON/DB (\\setminus -> \setminus, \\{ -> \{, \\} -> \})
+  s = s
+    .replace(/\\\\([{}])/g, '\\$1')
+    .replace(
+      /\\\\(setminus|cup|cap|in|notin|subset|subseteq|emptyset|varnothing|mathbb|vec|overrightarrow|frac|sqrt|le|leq|ge|geq|neq|infty|Rightarrow|Leftrightarrow|to|times|cdot|pm|alpha|beta|gamma|delta|Delta|pi|theta|omega|text|left|right)\b/g,
+      '\\$1'
+    );
+
   // 2. Chuyển delimiter \(...\) và \[...\] sang $...$ và $$...$$
   s = s
     .replace(/\\\[([\s\S]*?)\\\]/g, (_m, inner) => `$$${String(inner).trim()}$$`)
@@ -70,8 +78,7 @@ export function normalizeExamLatex(input: string): string {
     })
     .join('');
 
-  // 7. Gộp cặp $$ lỗi do bọc trùng kiểu $$...$$ không mong muốn trên 1 dòng ngắn hoặc $...$ dư dấu
-  s = s.replace(/\$\s+([^$\n]+?)\s+\$/g, (_m, inner) => `$${String(inner).trim()}$`);
-
   return s.trim();
 }
+
+export const normalizeLatexText = normalizeExamLatex;

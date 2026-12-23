@@ -6,6 +6,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- Standard: GDPT 2018 (Grades 6-12) | Engine: InnoDB | Charset: utf8mb4_unicode_ci
 -- ============================================================================
 
+DROP TABLE IF EXISTS notifications;
 DROP TABLE IF EXISTS system_feature_flags;
 DROP TABLE IF EXISTS audit_logs;
 DROP TABLE IF EXISTS parent_reports;
@@ -483,6 +484,23 @@ CREATE TABLE system_feature_flags (
     is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     description VARCHAR(255) NULL,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE notifications (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    type VARCHAR(40) NOT NULL DEFAULT 'SYSTEM',
+    title VARCHAR(255) NOT NULL,
+    body TEXT NOT NULL,
+    link_url VARCHAR(255) NULL,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_by INT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_notifications_user_read (user_id, is_read, created_at),
+    CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_notifications_creator FOREIGN KEY (created_by) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;
