@@ -8,6 +8,7 @@ import {
   writeAuditLog,
 } from '../../middleware/auth';
 import { getEffectiveUserPlan, getUserEffectivePlan, hasPlanAccess } from '../../utils/studentStats';
+import { getArenaRankInfo } from '../../utils/arenaRank';
 import { sendNotification } from '../../utils/notify';
 
 const router = Router();
@@ -592,7 +593,8 @@ router.get(
 
       if (targetStudentId) {
         const [spRows] = await pool.query<RowDataPacket[]>(
-          `SELECT user_id, grade_level, target_exam, xp_points, streak_days, last_study_date, avatar_json
+          `SELECT user_id, grade_level, target_exam, xp_points, streak_days, last_study_date, avatar_json,
+                  arena_points, arena_wins, arena_matches
            FROM student_profiles
            WHERE user_id = ?
            LIMIT 1`,
@@ -634,11 +636,28 @@ router.get(
         }
       }
 
+      const arenaPoints = studentProfile ? Number(studentProfile.arena_points || 0) : 0;
+      const arenaWins = studentProfile ? Number(studentProfile.arena_wins || 0) : 0;
+      const arenaMatches = studentProfile ? Number(studentProfile.arena_matches || 0) : 0;
+      const arenaRank = getArenaRankInfo(arenaPoints);
+
       res.status(200).json({
         user: req.user,
         xp_points: studentProfile ? Number(studentProfile.xp_points || 0) : 0,
         streak_days: studentProfile ? Number(studentProfile.streak_days || 0) : 0,
-        student_profile: studentProfile,
+        arena_points: arenaPoints,
+        arena_wins: arenaWins,
+        arena_matches: arenaMatches,
+        arena_rank: arenaRank,
+        student_profile: studentProfile
+          ? {
+              ...studentProfile,
+              arena_points: arenaPoints,
+              arena_wins: arenaWins,
+              arena_matches: arenaMatches,
+              arena_rank: arenaRank,
+            }
+          : null,
         linked_students: linkedStudents,
         subscription,
         recent_diagnoses: recentDiagnoses,

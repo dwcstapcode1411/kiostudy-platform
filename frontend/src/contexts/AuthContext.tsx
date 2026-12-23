@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { apiFetch, clearToken, getToken, setToken } from '@/lib/api';
+import type { ArenaRankInfo } from '@/components/arena/RankBadge';
 
 export type RoleCode = 'STUDENT' | 'PARENT' | 'MENTOR' | 'SCHOOL_ADMIN' | 'SUPER_ADMIN';
 
@@ -44,6 +45,10 @@ export interface AuthUser {
     streak_days: number;
     last_study_date: string | null;
     avatar_json: AvatarConfig | null;
+    arena_points?: number;
+    arena_wins?: number;
+    arena_matches?: number;
+    arena_rank?: ArenaRankInfo;
   } | null;
   mentor_profile?: {
     user_id: number;

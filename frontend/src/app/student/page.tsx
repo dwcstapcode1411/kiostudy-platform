@@ -21,14 +21,21 @@ import AvatarSvg from '@/components/AvatarSvg';
 import RichContent from '@/components/RichContent';
 import RoleGuard from '@/components/RoleGuard';
 import { PageSkeleton } from '@/components/ui/Skeleton';
+import RankBadge, { type ArenaRankInfo } from '@/components/arena/RankBadge';
 
 interface DashboardSummary {
   xp_points: number;
   streak_days: number;
+  arena_points?: number;
+  arena_wins?: number;
+  arena_matches?: number;
+  arena_rank?: ArenaRankInfo;
   student_profile?: {
     grade_level: number;
     target_exam: string;
     avatar_json: AvatarConfig | null;
+    arena_points?: number;
+    arena_rank?: ArenaRankInfo;
   } | null;
   subscription: {
     plan_code: string;
@@ -166,6 +173,14 @@ function StudentDashboardContent() {
                 <span className="rounded-full bg-white/15 px-3 py-0.5 text-xs font-bold backdrop-blur">
                   Khối lớp {summary?.student_profile?.grade_level || user.student_profile?.grade_level || 10}
                 </span>
+                {(summary?.arena_rank || user.student_profile?.arena_rank) && (
+                  <Link href="/arena?tab=leaderboard" title="Xem Bảng xếp hạng Đấu trường">
+                    <RankBadge
+                      tierCode={(summary?.arena_rank || user.student_profile?.arena_rank)!.tier.code}
+                      size="sm"
+                    />
+                  </Link>
+                )}
                 {sub && (
                   <span className="rounded-full bg-amber-400/25 px-3 py-0.5 text-xs font-extrabold text-amber-200">
                     {sub.plan_name}
@@ -304,17 +319,25 @@ function StudentDashboardContent() {
         </Link>
 
         <Link
-          href="/arena"
+          href="/arena?tab=leaderboard"
           className="group rounded-3xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-amber-400 hover:shadow-md"
         >
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
-            <Swords className="h-5 w-5" />
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
+              <Swords className="h-5 w-5" />
+            </div>
+            {(summary?.arena_rank || user.student_profile?.arena_rank) && (
+              <RankBadge
+                tierCode={(summary?.arena_rank || user.student_profile?.arena_rank)!.tier.code}
+                size="sm"
+              />
+            )}
           </div>
           <h3 className="mt-3 text-sm font-extrabold text-slate-900 group-hover:text-amber-700">
-            Đấu trường Public Quiz
+            Đấu trường &amp; Bảng xếp hạng
           </h3>
           <p className="mt-1 text-xs text-slate-500">
-            Thi tốc độ nhận XP &amp; giữ chuỗi Streak hàng ngày.
+            {(summary?.arena_points ?? user.student_profile?.arena_points ?? 0).toLocaleString('vi-VN')} điểm Đấu trường · Thi tốc độ leo Top 3.
           </p>
         </Link>
       </section>

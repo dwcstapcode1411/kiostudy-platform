@@ -7,6 +7,8 @@ import { pool } from '../../config/db';
 import { isAllowedOrigin } from '../../config/cors';
 import { getJwtSecret } from '../../middleware/auth';
 import { awardStudentXpAndStreak } from '../../utils/studentStats';
+import { getArenaRankInfo } from '../../utils/arenaRank';
+import { sendNotification } from '../../utils/notify';
 import { sanitizeMaskedMessage } from '../contracts/piiFilter';
 
 class HybridStateStore {
@@ -451,22 +453,38 @@ export function initRealtimeServer(server: HttpServer): {
     if (!state || state.status === 'FINISHED') return;
     state.status = 'FINISHED';
 
-    const leaderboard = buildLeaderboard(state);
-    await store.setJson(`quiz_arena:${roomCode}`, {
-      arenaId: state.arenaId,
-      roomCode,
-      status: 'FINISHED',
-      leaderboard,
-    });
+    const baseLeaderboard = buildLeaderboard(state);
+
+    const enrichedLeaderboard: Array<{
+      rank: number;
+      userId: number;
+      fullName: string;
+      score: number;
+      correctCount: number;
+      streak: number;
+      maxStreak: number;
+      xpEarned: number;
+      avatar_json: Record<string, number> | null;
+      total_arena_points: number;
+      old_tier: ReturnType<typeof getArenaRankInfo>['tier'];
+      new_tier: ReturnType<typeof getArenaRankInfo>['tier'];
+      ranked_up: boolean;
+      points_to_next_tier: number;
+      progress_pct: number;
+    }> = [];
 
     try {
       await pool.query(`UPDATE quiz_arenas SET status = 'FINISHED' WHERE id = ?`, [
         state.arenaId,
       ]);
 
-      for (const entry of leaderboard) {
+      for (const entry of baseLeaderboard) {
+        const xpEarned = 30 + entry.correctCount * 15 + (entry.rank === 1 ? 50 : 0);
+        let avatarJson: Record<string, number> | null = null;
+        let oldPoints = 0;
+        let newPoints = entry.score;
+
         if (entry.userId > 0) {
-          const xpEarned = 30 + entry.correctCount * 15 + (entry.rank === 1 ? 50 : 0);
           await pool.query(
             `INSERT INTO quiz_attempts
               (arena_id, student_id, score, correct_count, max_streak, rank_position, xp_earned, completed_at)
@@ -482,16 +500,110 @@ export function initRealtimeServer(server: HttpServer): {
             ]
           );
           await awardStudentXpAndStreak(entry.userId, xpEarned);
+
+          const [spRows] = await pool.query<RowDataPacket[]>(
+            `SELECT arena_points, avatar_json FROM student_profiles WHERE user_id = ? LIMIT 1`,
+            [entry.userId]
+          );
+          if (spRows.length > 0) {
+            oldPoints = Number(spRows[0].arena_points || 0);
+            if (spRows[0].avatar_json && typeof spRows[0].avatar_json === 'object') {
+              avatarJson = spRows[0].avatar_json as Record<string, number>;
+            } else if (typeof spRows[0].avatar_json === 'string') {
+              try {
+                avatarJson = JSON.parse(spRows[0].avatar_json) as Record<string, number>;
+              } catch {
+                avatarJson = null;
+              }
+            }
+
+            const winInc = entry.rank === 1 ? 1 : 0;
+            await pool.query(
+              `UPDATE student_profiles
+               SET arena_points = arena_points + ?,
+                   arena_matches = arena_matches + 1,
+                   arena_wins = arena_wins + ?
+               WHERE user_id = ?`,
+              [entry.score, winInc, entry.userId]
+            );
+            newPoints = oldPoints + entry.score;
+          }
         }
+
+        const oldRankInfo = getArenaRankInfo(oldPoints);
+        const newRankInfo = getArenaRankInfo(newPoints);
+        const rankedUp = newRankInfo.tier.order > oldRankInfo.tier.order;
+
+        if (entry.userId > 0 && rankedUp) {
+          void sendNotification({
+            userId: entry.userId,
+            type: 'XP',
+            title: `Chúc mừng bạn đã thăng hạng ${newRankInfo.tier.name} Đấu trường!`,
+            body: `Bạn vừa đạt ${newPoints.toLocaleString('vi-VN')} điểm Đấu trường và chính thức bước lên bậc ${newRankInfo.tier.name}. Tiếp tục giữ vững phong độ nhé!`,
+            linkUrl: '/arena?tab=leaderboard',
+          });
+        }
+
+        enrichedLeaderboard.push({
+          ...entry,
+          xpEarned,
+          avatar_json: avatarJson,
+          total_arena_points: newPoints,
+          old_tier: oldRankInfo.tier,
+          new_tier: newRankInfo.tier,
+          ranked_up: rankedUp,
+          points_to_next_tier: newRankInfo.points_to_next_tier,
+          progress_pct: newRankInfo.progress_pct,
+        });
       }
     } catch (error) {
       console.error('[quiz-arena] Error persisting attempts:', error);
     }
 
+    const finalLeaderboard =
+      enrichedLeaderboard.length > 0
+        ? enrichedLeaderboard
+        : baseLeaderboard.map((e) => {
+            const info = getArenaRankInfo(e.score);
+            return {
+              ...e,
+              xpEarned: 30 + e.correctCount * 15 + (e.rank === 1 ? 50 : 0),
+              avatar_json: null,
+              total_arena_points: e.score,
+              old_tier: info.tier,
+              new_tier: info.tier,
+              ranked_up: false,
+              points_to_next_tier: info.points_to_next_tier,
+              progress_pct: info.progress_pct,
+            };
+          });
+
+    const podium = finalLeaderboard.slice(0, 3).map((p) => ({
+      rank: p.rank,
+      userId: p.userId,
+      fullName: p.fullName,
+      score: p.score,
+      correctCount: p.correctCount,
+      xpEarned: p.xpEarned,
+      avatar_json: p.avatar_json,
+      total_arena_points: p.total_arena_points,
+      tier: p.new_tier,
+      ranked_up: p.ranked_up,
+    }));
+
+    await store.setJson(`quiz_arena:${roomCode}`, {
+      arenaId: state.arenaId,
+      roomCode,
+      status: 'FINISHED',
+      leaderboard: finalLeaderboard,
+      podium,
+    });
+
     quizArenaNs.to(roomCode).emit('arena:finished', {
       roomCode,
       arenaId: state.arenaId,
-      leaderboard,
+      leaderboard: finalLeaderboard,
+      podium,
     });
   }
 

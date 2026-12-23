@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowRight,
+  Crown,
   Flame,
   PlusCircle,
   Sparkles,
@@ -14,6 +15,8 @@ import {
 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
+import RankBadge from '@/components/arena/RankBadge';
+import ArenaLeaderboard from '@/components/arena/ArenaLeaderboard';
 
 interface ArenaRoom {
   id: number;
@@ -35,9 +38,19 @@ interface ExamOption {
   question_count: number;
 }
 
-export default function ArenaIndexPage() {
+function ArenaPageContent() {
   const { user } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+
+  const initialTab = searchParams.get('tab') === 'leaderboard' ? 'leaderboard' : 'rooms';
+  const [activeTab, setActiveTab] = useState<'rooms' | 'leaderboard'>(initialTab);
+
+  useEffect(() => {
+    const qTab = searchParams.get('tab');
+    if (qTab === 'leaderboard') setActiveTab('leaderboard');
+    else if (qTab === 'rooms') setActiveTab('rooms');
+  }, [searchParams]);
 
   const [arenas, setArenas] = useState<ArenaRoom[]>([]);
   const [exams, setExams] = useState<ExamOption[]>([]);
@@ -68,6 +81,13 @@ export default function ArenaIndexPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  function switchTab(next: 'rooms' | 'leaderboard') {
+    setActiveTab(next);
+    router.replace(next === 'leaderboard' ? '/arena?tab=leaderboard' : '/arena', {
+      scroll: false,
+    });
+  }
 
   function handleJoinByCode(e: React.FormEvent) {
     e.preventDefault();
@@ -102,22 +122,39 @@ export default function ArenaIndexPage() {
     }
   }
 
+  const myArenaRank = user?.student_profile?.arena_rank || null;
+
   return (
-    <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
+    <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
       {/* Hero + Join Code */}
       <section className="rounded-3xl bg-gradient-to-r from-[#4F46E5] via-indigo-600 to-amber-500 p-6 text-white shadow-lg sm:p-8">
         <div className="grid items-center gap-6 lg:grid-cols-12">
           <div className="lg:col-span-7">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold">
-              <Sparkles className="h-3.5 w-3.5 text-amber-300" /> GAMIFICATION QUIZIZZ / BLOOKET RACE
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" /> ĐẤU TRƯỜNG HỌC THUẬT REALTIME
             </span>
             <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
-              Đấu trường Public Quiz Realtime
+              Đấu trường Public Quiz &amp; Xếp hạng 5 Cấp bậc
             </h1>
             <p className="mt-1 text-xs text-indigo-100 sm:text-sm">
-              Trả lời nhanh, giữ chuỗi Streak nhận điểm thưởng tốc độ, leo Top 3 vinh danh và mở
-              khóa Avatar Gen Z!
+              Trả lời nhanh, giữ chuỗi Streak tích lũy điểm Đấu trường, thăng hạng Đồng → Kim Cương
+              và ghi danh trên Bục Top 3!
             </p>
+
+            {myArenaRank && (
+              <div className="mt-4 inline-flex flex-wrap items-center gap-3 rounded-2xl bg-white/15 px-4 py-2.5 backdrop-blur-md">
+                <RankBadge tierCode={myArenaRank.tier.code} size="sm" />
+                <div className="text-xs font-extrabold">
+                  {myArenaRank.points.toLocaleString('vi-VN')} điểm Đấu trường
+                </div>
+                {myArenaRank.next_tier && (
+                  <span className="text-[11px] font-semibold text-amber-200">
+                    · Còn {myArenaRank.points_to_next_tier.toLocaleString('vi-VN')}đ lên{' '}
+                    {myArenaRank.next_tier.name}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           <form
@@ -147,157 +184,199 @@ export default function ArenaIndexPage() {
         </div>
       </section>
 
+      {/* Navigation Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm">
+          <button
+            type="button"
+            onClick={() => switchTab('rooms')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold transition sm:text-sm ${
+              activeTab === 'rooms'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Swords className="h-4 w-4" />
+            <span>Phòng thi đấu ({arenas.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => switchTab('leaderboard')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold transition sm:text-sm ${
+              activeTab === 'leaderboard'
+                ? 'bg-amber-500 text-slate-950 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Crown className="h-4 w-4" />
+            <span>Bảng xếp hạng &amp; Cấp bậc</span>
+          </button>
+        </div>
+      </div>
+
       {error && (
         <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700">
           {error}
         </div>
       )}
 
-      <div className="grid gap-8 lg:grid-cols-12">
-        {/* Create New Arena */}
-        <form
-          onSubmit={(e) => void handleCreateArena(e)}
-          className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5"
-        >
-          <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900">
-            <PlusCircle className="h-5 w-5 text-indigo-600" />
-            Tạo đấu trường mới
-          </h2>
+      {activeTab === 'leaderboard' ? (
+        <ArenaLeaderboard />
+      ) : (
+        <div className="grid gap-8 lg:grid-cols-12">
+          {/* Create New Arena */}
+          <form
+            onSubmit={(e) => void handleCreateArena(e)}
+            className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5"
+          >
+            <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900">
+              <PlusCircle className="h-5 w-5 text-indigo-600" />
+              Tạo đấu trường mới
+            </h2>
 
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-slate-700">
-              Tên đấu trường
-            </label>
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="VD: Đấu trường Toán 10 – Ai nhanh hơn?"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                Tên đấu trường
+              </label>
+              <input
+                type="text"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="VD: Đấu trường Toán 10 – Ai nhanh hơn?"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
 
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-slate-700">
-              Chọn bộ đề GDPT 2018
-            </label>
-            <select
-              value={examId}
-              onChange={(e) => setExamId(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold"
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                Chọn bộ đề GDPT 2018
+              </label>
+              <select
+                value={examId}
+                onChange={(e) => setExamId(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold"
+              >
+                {exams.map((ex) => (
+                  <option key={ex.id} value={String(ex.id)}>
+                    {ex.subject_name} – {ex.title} ({ex.question_count} câu)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                Chế độ thi đấu
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setMode('QUIZIZZ_CLASSIC')}
+                  className={`rounded-2xl border p-3 text-left transition ${
+                    mode === 'QUIZIZZ_CLASSIC'
+                      ? 'border-indigo-600 bg-indigo-50 text-indigo-900'
+                      : 'border-slate-200 bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <Zap className="h-4 w-4 text-indigo-600" />
+                  <div className="mt-1 text-xs font-extrabold">Quizizz Classic</div>
+                  <div className="text-[10px] text-slate-500">Điểm tốc độ + Streak</div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMode('BLOOKET_RACE')}
+                  className={`rounded-2xl border p-3 text-left transition ${
+                    mode === 'BLOOKET_RACE'
+                      ? 'border-amber-500 bg-amber-50 text-amber-900'
+                      : 'border-slate-200 bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <Flame className="h-4 w-4 text-amber-500" />
+                  <div className="mt-1 text-xs font-extrabold">Blooket Race</div>
+                  <div className="text-[10px] text-slate-500">Đua nước rút Top 3</div>
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={creating}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60"
             >
-              {exams.map((ex) => (
-                <option key={ex.id} value={String(ex.id)}>
-                  {ex.subject_name} – {ex.title} ({ex.question_count} câu)
-                </option>
-              ))}
-            </select>
-          </div>
+              <Swords className="h-4 w-4" />
+              <span>{creating ? 'Đang khởi tạo...' : 'Mở Đấu trường công khai'}</span>
+            </button>
+          </form>
 
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-slate-700">
-              Chế độ thi đấu
-            </label>
-            <div className="grid grid-cols-2 gap-2.5">
+          {/* Public Arenas List */}
+          <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
+            <div className="flex items-center justify-between">
+              <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900">
+                <Trophy className="h-5 w-5 text-amber-500" />
+                Đấu trường công khai ({arenas.length})
+              </h2>
               <button
                 type="button"
-                onClick={() => setMode('QUIZIZZ_CLASSIC')}
-                className={`rounded-2xl border p-3 text-left transition ${
-                  mode === 'QUIZIZZ_CLASSIC'
-                    ? 'border-indigo-600 bg-indigo-50 text-indigo-900'
-                    : 'border-slate-200 bg-slate-50 text-slate-700'
-                }`}
+                onClick={() => void loadData()}
+                className="text-xs font-bold text-indigo-600 hover:underline"
               >
-                <Zap className="h-4 w-4 text-indigo-600" />
-                <div className="mt-1 text-xs font-extrabold">Quizizz Classic</div>
-                <div className="text-[10px] text-slate-500">Điểm tốc độ + Streak</div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setMode('BLOOKET_RACE')}
-                className={`rounded-2xl border p-3 text-left transition ${
-                  mode === 'BLOOKET_RACE'
-                    ? 'border-amber-500 bg-amber-50 text-amber-900'
-                    : 'border-slate-200 bg-slate-50 text-slate-700'
-                }`}
-              >
-                <Flame className="h-4 w-4 text-amber-500" />
-                <div className="mt-1 text-xs font-extrabold">Blooket Race</div>
-                <div className="text-[10px] text-slate-500">Đua nước rút Top 3</div>
+                Làm mới
               </button>
             </div>
-          </div>
 
-          <button
-            type="submit"
-            disabled={creating}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60"
-          >
-            <Swords className="h-4 w-4" />
-            <span>{creating ? 'Đang khởi tạo...' : 'Mở Đấu trường công khai'}</span>
-          </button>
-        </form>
-
-        {/* Public Arenas List */}
-        <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
-          <div className="flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900">
-              <Trophy className="h-5 w-5 text-amber-500" />
-              Đấu trường công khai ({arenas.length})
-            </h2>
-            <button
-              type="button"
-              onClick={() => void loadData()}
-              className="text-xs font-bold text-indigo-600 hover:underline"
-            >
-              Làm mới
-            </button>
-          </div>
-
-          <div className="space-y-3">
-            {arenas.map((a) => (
-              <div
-                key={a.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4"
-              >
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-lg bg-amber-100 px-2.5 py-0.5 font-mono text-xs font-extrabold text-amber-900">
-                      {a.room_code}
-                    </span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                        a.status === 'WAITING'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : a.status === 'LIVE'
-                            ? 'bg-rose-100 text-rose-700'
-                            : 'bg-slate-200 text-slate-700'
-                      }`}
-                    >
-                      {a.status}
-                    </span>
-                    <span className="text-[11px] font-bold text-indigo-700">{a.mode}</span>
-                  </div>
-                  <h3 className="mt-1 text-sm font-extrabold text-slate-900">{a.title}</h3>
-                  <p className="text-xs text-slate-500">
-                    Đề: {a.exam_title} ({a.question_count} câu) · Chủ phòng: {a.host_name}
-                  </p>
-                </div>
-
-                <Link
-                  href={`/arena/${a.room_code}`}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-indigo-700"
+            <div className="space-y-3">
+              {arenas.map((a) => (
+                <div
+                  key={a.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4"
                 >
-                  <span>Vào sảnh</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
-            ))}
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-lg bg-amber-100 px-2.5 py-0.5 font-mono text-xs font-extrabold text-amber-900">
+                        {a.room_code}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                          a.status === 'WAITING'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : a.status === 'LIVE'
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {a.status}
+                      </span>
+                      <span className="text-[11px] font-bold text-indigo-700">{a.mode}</span>
+                    </div>
+                    <h3 className="mt-1 text-sm font-extrabold text-slate-900">{a.title}</h3>
+                    <p className="text-xs text-slate-500">
+                      Đề: {a.exam_title} ({a.question_count} câu) · Chủ phòng: {a.host_name}
+                    </p>
+                  </div>
+
+                  <Link
+                    href={`/arena/${a.room_code}`}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-indigo-700"
+                  >
+                    <span>Vào sảnh</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </main>
+  );
+}
+
+export default function ArenaIndexPage() {
+  return (
+    <Suspense fallback={<div className="mx-auto max-w-7xl px-4 py-12 text-center text-sm text-slate-500">Đang tải Đấu trường...</div>}>
+      <ArenaPageContent />
+    </Suspense>
   );
 }

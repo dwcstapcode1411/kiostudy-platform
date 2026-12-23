@@ -20,9 +20,10 @@ import {
 } from 'lucide-react';
 import { createNamespaceSocket, disconnectSocket } from '@/lib/socket';
 import { playCorrectSound, playFanfareSound, playWrongSound } from '@/lib/sound';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, type AvatarConfig } from '@/contexts/AuthContext';
 import AvatarSvg from '@/components/AvatarSvg';
 import RichContent from '@/components/RichContent';
+import RankBadge, { type ArenaTierInfo } from '@/components/arena/RankBadge';
 
 interface LeaderboardRow {
   rank: number;
@@ -32,6 +33,14 @@ interface LeaderboardRow {
   correctCount: number;
   streak: number;
   maxStreak: number;
+  xpEarned?: number;
+  avatar_json?: AvatarConfig | null;
+  total_arena_points?: number;
+  old_tier?: ArenaTierInfo;
+  new_tier?: ArenaTierInfo;
+  ranked_up?: boolean;
+  points_to_next_tier?: number;
+  progress_pct?: number;
 }
 
 interface ActiveQuestionPayload {
@@ -450,55 +459,194 @@ export default function ArenaRoomPage() {
       )}
 
       {/* ==================== FINISHED PODIUM ==================== */}
-      {status === 'FINISHED' && (
-        <section className="rounded-3xl border border-amber-200 bg-white p-8 text-center shadow-md">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-4 py-1 text-xs font-extrabold text-amber-900">
-            <Trophy className="h-4 w-4 text-amber-600" /> VINH DANH TOP 3 ĐẤU TRƯỜNG
-          </span>
+      {status === 'FINISHED' && (() => {
+        const p1 = leaderboard.find((p) => p.rank === 1) || null;
+        const p2 = leaderboard.find((p) => p.rank === 2) || null;
+        const p3 = leaderboard.find((p) => p.rank === 3) || null;
+        const myEntry = user ? leaderboard.find((p) => p.userId === user.id) || null : null;
 
-          <div className="mx-auto mt-8 grid max-w-3xl gap-4 sm:grid-cols-3">
-            {leaderboard.slice(0, 3).map((p) => (
-              <div
-                key={`${p.userId}-${p.rank}`}
-                className={`flex flex-col items-center rounded-3xl border p-5 ${
-                  p.rank === 1
-                    ? 'border-amber-400 bg-amber-50 shadow-md'
-                    : 'border-slate-200 bg-slate-50'
-                }`}
-              >
-                <span className="rounded-full bg-slate-900 px-3 py-0.5 text-xs font-extrabold text-white">
-                  Hạng #{p.rank}
-                </span>
-                <div className="mt-3">
-                  <AvatarSvg items={avatarItems} size="md" />
+        return (
+          <section className="space-y-6 rounded-3xl border border-amber-200 bg-white p-6 text-center shadow-md sm:p-8">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-4 py-1 text-xs font-extrabold text-amber-900">
+                <Trophy className="h-4 w-4 text-amber-600" /> VINH DANH TOP 3 ĐẤU TRƯỜNG
+              </span>
+              <h2 className="mt-2 text-2xl font-extrabold text-slate-900">
+                Trận đấu đã khép lại đầy kịch tính!
+              </h2>
+            </div>
+
+            {myEntry?.ranked_up && myEntry.new_tier && (
+              <div className="mx-auto max-w-xl rounded-3xl border-2 border-amber-400 bg-gradient-to-r from-amber-50 via-yellow-50 to-indigo-50 p-5 shadow-md">
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3 py-0.5 text-xs font-extrabold text-slate-950">
+                  <Sparkles className="h-3.5 w-3.5" /> THĂNG HẠNG ĐẤU TRƯỜNG!
                 </div>
-                <div className="mt-3 text-sm font-extrabold text-slate-900">{p.fullName}</div>
-                <div className="mt-1 text-xl font-extrabold text-indigo-700">{p.score} điểm</div>
-                <div className="mt-1 text-xs font-semibold text-slate-600">
-                  Đúng {p.correctCount} câu · Streak max {p.maxStreak}
+                <div className="mt-2 flex flex-wrap items-center justify-center gap-3">
+                  {myEntry.old_tier && <RankBadge tierCode={myEntry.old_tier.code} size="sm" />}
+                  <ArrowRight className="h-4 w-4 text-amber-600" />
+                  <RankBadge tierCode={myEntry.new_tier.code} size="md" />
+                </div>
+                <p className="mt-2 text-xs font-bold text-slate-700">
+                  Chúc mừng bạn đã đạt{' '}
+                  <strong className="text-indigo-700">
+                    {(myEntry.total_arena_points ?? myEntry.score).toLocaleString('vi-VN')} điểm Đấu trường
+                  </strong>{' '}
+                  và bước lên Hạng {myEntry.new_tier.name}!
+                </p>
+              </div>
+            )}
+
+            {/* Bục Top 2 - Top 1 - Top 3 */}
+            <div className="mx-auto grid max-w-3xl grid-cols-3 items-end gap-2 sm:gap-5">
+              {/* Top 2 */}
+              <div className="flex flex-col items-center">
+                {p2 ? (
+                  <div className="flex w-full flex-col items-center rounded-3xl border border-slate-300 bg-slate-50 px-2 py-4 sm:p-5">
+                    <span className="rounded-full bg-slate-700 px-2.5 py-0.5 text-[11px] font-extrabold text-white">
+                      Hạng #2
+                    </span>
+                    <div className="mt-3">
+                      <AvatarSvg avatarJson={p2.avatar_json} items={avatarItems} size="sm" />
+                    </div>
+                    <div className="mt-2 line-clamp-1 text-xs font-extrabold text-slate-900 sm:text-sm">
+                      {p2.fullName}
+                    </div>
+                    {p2.new_tier && (
+                      <div className="mt-1.5">
+                        <RankBadge tierCode={p2.new_tier.code} size="sm" />
+                      </div>
+                    )}
+                    <div className="mt-2 text-base font-extrabold text-indigo-700 sm:text-lg">
+                      +{p2.score}đ
+                    </div>
+                    <div className="text-[11px] font-semibold text-slate-500">
+                      {p2.correctCount} đúng
+                    </div>
+                  </div>
+                ) : (
+                  <div className="h-32 w-full rounded-3xl border border-dashed border-slate-200 bg-slate-50/40" />
+                )}
+              </div>
+
+              {/* Top 1 */}
+              <div className="flex flex-col items-center">
+                {p1 && (
+                  <div className="flex w-full flex-col items-center rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-amber-50 to-yellow-50 px-2 py-5 shadow-lg sm:p-6">
+                    <span className="rounded-full bg-amber-500 px-3 py-0.5 text-xs font-extrabold text-white">
+                      Quán quân #1
+                    </span>
+                    <div className="mt-3">
+                      <AvatarSvg
+                        avatarJson={p1.avatar_json}
+                        items={avatarItems}
+                        size="md"
+                        className="ring-4 ring-amber-300"
+                      />
+                    </div>
+                    <div className="mt-3 line-clamp-1 text-sm font-extrabold text-slate-900 sm:text-base">
+                      {p1.fullName}
+                    </div>
+                    {p1.new_tier && (
+                      <div className="mt-1.5">
+                        <RankBadge tierCode={p1.new_tier.code} size="sm" />
+                      </div>
+                    )}
+                    <div className="mt-2 text-lg font-extrabold text-amber-700 sm:text-2xl">
+                      +{p1.score}đ
+                    </div>
+                    <div className="text-xs font-semibold text-amber-900/80">
+                      {p1.correctCount} đúng · Streak {p1.maxStreak}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Top 3 */}
+              <div className="flex flex-col items-center">
+                {p3 ? (
+                  <div className="flex w-full flex-col items-center rounded-3xl border border-orange-300 bg-orange-50/60 px-2 py-3 sm:p-4">
+                    <span className="rounded-full bg-amber-800 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-50">
+                      Hạng #3
+                    </span>
+                    <div className="mt-2.5">
+                      <AvatarSvg avatarJson={p3.avatar_json} items={avatarItems} size="sm" />
+                    </div>
+                    <div className="mt-2 line-clamp-1 text-xs font-extrabold text-slate-900 sm:text-sm">
+                      {p3.fullName}
+                    </div>
+                    {p3.new_tier && (
+                      <div className="mt-1.5">
+                        <RankBadge tierCode={p3.new_tier.code} size="sm" />
+                      </div>
+                    )}
+                    <div className="mt-2 text-base font-extrabold text-indigo-700 sm:text-lg">
+                      +{p3.score}đ
+                    </div>
+                    <div className="text-[11px] font-semibold text-slate-500">
+                      {p3.correctCount} đúng
+                    </div>
+                  </div>
+                ) : (
+                  <div className="h-28 w-full rounded-3xl border border-dashed border-orange-200 bg-orange-50/30" />
+                )}
+              </div>
+            </div>
+
+            {/* Thanh tiến độ hạng cá nhân sau trận */}
+            {myEntry && myEntry.new_tier && (
+              <div className="mx-auto max-w-xl rounded-2xl border border-indigo-100 bg-indigo-50/70 p-4 text-left">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <RankBadge tierCode={myEntry.new_tier.code} size="sm" />
+                    <span className="text-xs font-extrabold text-slate-900">
+                      Tổng {(myEntry.total_arena_points ?? myEntry.score).toLocaleString('vi-VN')} điểm
+                    </span>
+                  </div>
+                  <span className="text-xs font-bold text-indigo-700">
+                    +{myEntry.score} điểm trận này · +{myEntry.xpEarned ?? 30} XP
+                  </span>
+                </div>
+                <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-indigo-200/70">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-indigo-600 to-sky-500 transition-all"
+                    style={{ width: `${myEntry.progress_pct ?? 0}%` }}
+                  />
+                </div>
+                <div className="mt-1 text-[11px] font-semibold text-slate-600">
+                  {(myEntry.points_to_next_tier ?? 0) > 0
+                    ? `Còn thiếu ${(myEntry.points_to_next_tier ?? 0).toLocaleString('vi-VN')} điểm để lên hạng tiếp theo.`
+                    : 'Bạn đang ở cấp bậc cao nhất: Kim Cương!'}
                 </div>
               </div>
-            ))}
-          </div>
+            )}
 
-          <div className="mx-auto mt-6 max-w-xl rounded-2xl bg-emerald-50 p-4 text-xs font-bold text-emerald-800 ring-1 ring-emerald-200">
-            <Sparkles className="mr-1.5 inline h-4 w-4 text-emerald-600" />
-            Điểm XP &amp; chuỗi Streak đã được tự động lưu vào hồ sơ! Ghé{' '}
-            <Link href="/student/avatar" className="underline">
-              Tủ đồ Avatar Gen Z
-            </Link>{' '}
-            để mở khóa vật phẩm mới.
-          </div>
+            <div className="mx-auto max-w-xl rounded-2xl bg-emerald-50 p-4 text-xs font-bold text-emerald-800 ring-1 ring-emerald-200">
+              <Sparkles className="mr-1.5 inline h-4 w-4 text-emerald-600" />
+              Điểm Đấu trường, XP &amp; chuỗi Streak đã được tự động lưu vào hồ sơ! Ghé{' '}
+              <Link href="/student/avatar" className="underline">
+                Tủ đồ Avatar Gen Z
+              </Link>{' '}
+              để mở khóa vật phẩm mới.
+            </div>
 
-          <button
-            type="button"
-            onClick={handleStartMatch}
-            className="mt-5 inline-flex items-center gap-2 rounded-2xl border border-indigo-200 bg-indigo-50 px-5 py-2.5 text-xs font-extrabold text-indigo-700 hover:bg-indigo-100"
-          >
-            <Play className="h-4 w-4" /> Chơi lại trận mới
-          </button>
-        </section>
-      )}
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <Link
+                href="/arena?tab=leaderboard"
+                className="inline-flex items-center gap-2 rounded-2xl bg-amber-400 px-5 py-2.5 text-xs font-extrabold text-slate-950 shadow-sm hover:bg-amber-300"
+              >
+                <Trophy className="h-4 w-4" /> Xem Bảng xếp hạng Đấu trường
+              </Link>
+              <button
+                type="button"
+                onClick={handleStartMatch}
+                className="inline-flex items-center gap-2 rounded-2xl border border-indigo-200 bg-indigo-50 px-5 py-2.5 text-xs font-extrabold text-indigo-700 hover:bg-indigo-100"
+              >
+                <Play className="h-4 w-4" /> Chơi lại trận mới
+              </button>
+            </div>
+          </section>
+        );
+      })()}
     </main>
   );
 }

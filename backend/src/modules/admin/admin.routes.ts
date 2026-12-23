@@ -9,6 +9,7 @@ import {
   writeAuditLog,
 } from '../../middleware/auth';
 import { broadcastNotification, sendNotification } from '../../utils/notify';
+import { getArenaRankInfo } from '../../utils/arenaRank';
 
 const router = Router();
 
@@ -119,6 +120,7 @@ router.get(
         `SELECT u.id, u.full_name, u.email, u.school_name, u.is_active, u.created_at,
                 r.code AS role_code, r.name AS role_name,
                 sp.grade_level, sp.xp_points, sp.streak_days,
+                sp.arena_points, sp.arena_wins, sp.arena_matches,
                 mp.hourly_rate, mp.wallet_balance, mp.bonus_points, mp.verification_status,
                 (SELECT p.code
                    FROM subscriptions sub
@@ -133,15 +135,22 @@ router.get(
       );
 
       res.status(200).json({
-        users: users.map((u) => ({
-          ...u,
-          is_active: Boolean(u.is_active),
-          xp_points: u.xp_points !== null ? Number(u.xp_points) : null,
-          streak_days: u.streak_days !== null ? Number(u.streak_days) : null,
-          wallet_balance: u.wallet_balance !== null ? Number(u.wallet_balance) : null,
-          hourly_rate: u.hourly_rate !== null ? Number(u.hourly_rate) : null,
-          bonus_points: u.bonus_points !== null ? Number(u.bonus_points) : null,
-        })),
+        users: users.map((u) => {
+          const arenaPts = u.arena_points !== null ? Number(u.arena_points) : null;
+          return {
+            ...u,
+            is_active: Boolean(u.is_active),
+            xp_points: u.xp_points !== null ? Number(u.xp_points) : null,
+            streak_days: u.streak_days !== null ? Number(u.streak_days) : null,
+            arena_points: arenaPts,
+            arena_wins: u.arena_wins !== null ? Number(u.arena_wins) : null,
+            arena_matches: u.arena_matches !== null ? Number(u.arena_matches) : null,
+            arena_tier: arenaPts !== null ? getArenaRankInfo(arenaPts).tier : null,
+            wallet_balance: u.wallet_balance !== null ? Number(u.wallet_balance) : null,
+            hourly_rate: u.hourly_rate !== null ? Number(u.hourly_rate) : null,
+            bonus_points: u.bonus_points !== null ? Number(u.bonus_points) : null,
+          };
+        }),
       });
     } catch (error) {
       console.error('[admin/users] GET Error:', error);
@@ -471,6 +480,8 @@ router.patch(
       xp_points: z.coerce.number().int().min(0).max(1_000_000).optional(),
       xp_delta: z.coerce.number().int().min(-100_000).max(100_000).optional(),
       streak_days: z.coerce.number().int().min(0).max(3650).optional(),
+      arena_points: z.coerce.number().int().min(0).max(1_000_000).optional(),
+      arena_points_delta: z.coerce.number().int().min(-100_000).max(100_000).optional(),
       plan_code: z.enum(['FREE', 'PLUS', 'PRO', 'PARENT_REPORT_ADDON', 'B2B_CLASS']).optional(),
       plan_duration_days: z.coerce.number().int().min(1).max(3650).optional().default(30),
       hourly_rate: z.coerce.number().min(0).max(50_000_000).optional(),
@@ -514,17 +525,24 @@ router.patch(
 
       const actions: string[] = [];
 
-      // 1. Điều chỉnh XP / Streak học sinh
-      if (d.xp_points !== undefined || d.xp_delta !== undefined || d.streak_days !== undefined) {
+      // 1. Điều chỉnh XP / Streak / Điểm Đấu trường học sinh
+      if (
+        d.xp_points !== undefined ||
+        d.xp_delta !== undefined ||
+        d.streak_days !== undefined ||
+        d.arena_points !== undefined ||
+        d.arena_points_delta !== undefined
+      ) {
         const [spRows] = await pool.query<RowDataPacket[]>(
-          `SELECT xp_points, streak_days FROM student_profiles WHERE user_id = ? LIMIT 1`,
+          `SELECT xp_points, streak_days, arena_points FROM student_profiles WHERE user_id = ? LIMIT 1`,
           [targetId]
         );
         if (spRows.length === 0) {
+          const initArena = Math.max(0, d.arena_points ?? d.arena_points_delta ?? 0);
           await pool.query(
-            `INSERT INTO student_profiles (user_id, grade_level, xp_points, streak_days)
-             VALUES (?, 10, ?, ?)`,
-            [targetId, Math.max(0, d.xp_points ?? d.xp_delta ?? 0), d.streak_days ?? 0]
+            `INSERT INTO student_profiles (user_id, grade_level, xp_points, streak_days, arena_points)
+             VALUES (?, 10, ?, ?, ?)`,
+            [targetId, Math.max(0, d.xp_points ?? d.xp_delta ?? 0), d.streak_days ?? 0, initArena]
           );
         } else {
           const curXp = Number(spRows[0].xp_points || 0);
@@ -535,12 +553,25 @@ router.patch(
                 ? Math.max(0, curXp + d.xp_delta)
                 : curXp;
           const nextStreak = d.streak_days !== undefined ? d.streak_days : Number(spRows[0].streak_days || 0);
+          const curArena = Number(spRows[0].arena_points || 0);
+          const nextArena =
+            d.arena_points !== undefined
+              ? d.arena_points
+              : d.arena_points_delta !== undefined
+                ? Math.max(0, curArena + d.arena_points_delta)
+                : curArena;
           await pool.query(
-            `UPDATE student_profiles SET xp_points = ?, streak_days = ? WHERE user_id = ?`,
-            [nextXp, nextStreak, targetId]
+            `UPDATE student_profiles SET xp_points = ?, streak_days = ?, arena_points = ? WHERE user_id = ?`,
+            [nextXp, nextStreak, nextArena, targetId]
           );
+          if (d.arena_points !== undefined || d.arena_points_delta !== undefined) {
+            const nextTier = getArenaRankInfo(nextArena).tier;
+            actions.push(`Cập nhật điểm Đấu trường (${nextArena.toLocaleString('vi-VN')} điểm — Hạng ${nextTier.name})`);
+          }
         }
-        actions.push('Cập nhật XP/Streak');
+        if (d.xp_points !== undefined || d.xp_delta !== undefined || d.streak_days !== undefined) {
+          actions.push('Cập nhật XP/Streak');
+        }
       }
 
       // 2. Cấp / đổi gói cước
@@ -611,10 +642,21 @@ router.patch(
       if (actions.length > 0) {
         void sendNotification({
           userId: targetId,
-          type: d.xp_points !== undefined || d.xp_delta !== undefined ? 'XP' : 'SYSTEM',
+          type:
+            d.xp_points !== undefined ||
+            d.xp_delta !== undefined ||
+            d.arena_points !== undefined ||
+            d.arena_points_delta !== undefined
+              ? 'XP'
+              : 'SYSTEM',
           title: 'Tài khoản của bạn vừa được cập nhật',
           body: `Quản trị viên KIOSTUDY đã thực hiện: ${actions.join(', ')}.`,
-          linkUrl: uRows[0].role_code === 'STUDENT' ? '/student' : '/mentor-portal',
+          linkUrl:
+            d.arena_points !== undefined || d.arena_points_delta !== undefined
+              ? '/arena?tab=leaderboard'
+              : uRows[0].role_code === 'STUDENT'
+                ? '/student'
+                : '/mentor-portal',
           createdBy: req.user!.id,
         });
       }

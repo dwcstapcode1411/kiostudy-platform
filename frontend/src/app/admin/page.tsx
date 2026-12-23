@@ -63,6 +63,8 @@ interface AdminUserRow {
   role_name: string;
   xp_points: number | null;
   streak_days: number | null;
+  arena_points: number | null;
+  arena_tier: { code: string; name: string } | null;
   current_plan_code: string | null;
   wallet_balance: number | null;
   hourly_rate: number | null;
@@ -189,6 +191,7 @@ function AdminPortalContent() {
   const [adjustUser, setAdjustUser] = useState<AdminUserRow | null>(null);
   const [adjXp, setAdjXp] = useState('');
   const [adjStreak, setAdjStreak] = useState('');
+  const [adjArenaPoints, setAdjArenaPoints] = useState('');
   const [adjPlan, setAdjPlan] = useState('');
   const [adjPlanDays, setAdjPlanDays] = useState(30);
   const [adjWallet, setAdjWallet] = useState('');
@@ -236,6 +239,7 @@ function AdminPortalContent() {
     setAdjustUser(u);
     setAdjXp(u.xp_points !== null ? String(u.xp_points) : '');
     setAdjStreak(u.streak_days !== null ? String(u.streak_days) : '');
+    setAdjArenaPoints(u.arena_points !== null ? String(u.arena_points) : '');
     setAdjPlan('');
     setAdjPlanDays(30);
     setAdjWallet(u.wallet_balance !== null ? String(u.wallet_balance) : '');
@@ -251,6 +255,7 @@ function AdminPortalContent() {
       const body: Record<string, unknown> = {};
       if (adjXp.trim() !== '') body.xp_points = Number(adjXp);
       if (adjStreak.trim() !== '') body.streak_days = Number(adjStreak);
+      if (adjArenaPoints.trim() !== '') body.arena_points = Number(adjArenaPoints);
       if (adjPlan) {
         body.plan_code = adjPlan;
         body.plan_duration_days = adjPlanDays;
@@ -672,6 +677,12 @@ function AdminPortalContent() {
                             {u.xp_points} XP · {u.streak_days || 0} ngày
                           </div>
                         )}
+                        {u.arena_points !== null && (
+                          <div className="text-sky-700">
+                            Đấu trường: {u.arena_points.toLocaleString('vi-VN')}đ
+                            {u.arena_tier ? ` (${u.arena_tier.name})` : ''}
+                          </div>
+                        )}
                         {u.wallet_balance !== null && (
                           <div className="text-emerald-700">Ví: {formatVnd(u.wallet_balance)}</div>
                         )}
@@ -963,7 +974,7 @@ function AdminPortalContent() {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-3">
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">Điểm XP</label>
                 <input
@@ -971,18 +982,29 @@ function AdminPortalContent() {
                   min={0}
                   value={adjXp}
                   onChange={(e) => setAdjXp(e.target.value)}
-                  placeholder="Để trống nếu giữ nguyên"
+                  placeholder="Giữ nguyên"
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">Chuỗi Streak (ngày)</label>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Streak (ngày)</label>
                 <input
                   type="number"
                   min={0}
                   value={adjStreak}
                   onChange={(e) => setAdjStreak(e.target.value)}
-                  placeholder="Để trống nếu giữ nguyên"
+                  placeholder="Giữ nguyên"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">Điểm Đấu trường</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={adjArenaPoints}
+                  onChange={(e) => setAdjArenaPoints(e.target.value)}
+                  placeholder="Giữ nguyên"
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
                 />
               </div>

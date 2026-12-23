@@ -11,6 +11,7 @@ import {
   writeAuditLog,
 } from '../middleware/auth';
 import { getEffectiveUserPlan } from '../utils/subscription';
+import { getArenaRankInfo } from '../utils/arenaRank';
 
 const router = Router();
 
@@ -81,13 +82,25 @@ async function fetchFullUserProfile(userId: number) {
 
   if (roleCode === 'STUDENT') {
     const [spRows] = await pool.query<RowDataPacket[]>(
-      `SELECT user_id, grade_level, target_exam, xp_points, streak_days, last_study_date, avatar_json
+      `SELECT user_id, grade_level, target_exam, xp_points, streak_days, last_study_date, avatar_json,
+              arena_points, arena_wins, arena_matches
        FROM student_profiles
        WHERE user_id = ?
        LIMIT 1`,
       [userId]
     );
-    studentProfile = spRows[0] || null;
+    if (spRows[0]) {
+      const arenaPoints = Number(spRows[0].arena_points || 0);
+      studentProfile = {
+        ...spRows[0],
+        arena_points: arenaPoints,
+        arena_wins: Number(spRows[0].arena_wins || 0),
+        arena_matches: Number(spRows[0].arena_matches || 0),
+        arena_rank: getArenaRankInfo(arenaPoints),
+      } as RowDataPacket;
+    } else {
+      studentProfile = null;
+    }
 
     const [linkRows] = await pool.query<RowDataPacket[]>(
       `SELECT psl.id, psl.invite_code, psl.relationship, psl.status, psl.linked_at,

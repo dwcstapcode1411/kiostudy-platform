@@ -82,6 +82,10 @@ CREATE TABLE student_profiles (
     streak_days INT NOT NULL DEFAULT 0,
     last_study_date DATE NULL,
     avatar_json JSON NULL,
+    arena_points INT NOT NULL DEFAULT 0,
+    arena_wins INT NOT NULL DEFAULT 0,
+    arena_matches INT NOT NULL DEFAULT 0,
+    INDEX idx_student_arena_points (arena_points DESC),
     CONSTRAINT chk_student_grade CHECK (grade_level BETWEEN 6 AND 12),
     CONSTRAINT fk_student_profiles_user FOREIGN KEY (user_id) REFERENCES users(id)
         ON UPDATE CASCADE ON DELETE CASCADE
