@@ -458,13 +458,17 @@ function AdminPortalContent() {
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
       {/* Header */}
-      <section className="rounded-3xl bg-gradient-to-r from-slate-900 via-indigo-900 to-indigo-700 p-6 text-white shadow-lg sm:p-8">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F172A] via-[#1E1B4B] to-[#3730A3] p-6 text-white shadow-kio-hover sm:p-8">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-indigo-400/20 blur-3xl"
+        />
+        <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold text-amber-300">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold text-amber-300 ring-1 ring-white/20 backdrop-blur">
               <Shield className="h-3.5 w-3.5" /> SUPER ADMIN · TOÀN QUYỀN HỆ THỐNG
             </span>
-            <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
+            <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
               Trung tâm Điều hành KIOSTUDY
             </h1>
           </div>
@@ -473,47 +477,47 @@ function AdminPortalContent() {
             type="button"
             disabled={exporting}
             onClick={() => void handleExportBackup()}
-            className="inline-flex items-center gap-2 rounded-2xl bg-amber-400 px-5 py-3 text-xs font-extrabold text-slate-950 shadow-sm hover:bg-amber-300 disabled:opacity-60"
+            className="kio-btn-amber"
           >
             <Download className="h-4 w-4" />
             <span>{exporting ? 'Đang tạo bản sao lưu...' : 'Sao lưu Toàn bộ CSDL (JSON)'}</span>
           </button>
         </div>
 
-        {/* 6 KPI Cards */}
+        {/* 6 Color-Coded KPI Cards */}
         {m && (
-          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-            <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-sm">
+          <div className="kio-num relative mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+            <div className="rounded-2xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-md">
               <div className="flex items-center gap-1 text-[11px] font-bold text-indigo-200">
                 <Users className="h-3.5 w-3.5" /> Tổng người dùng
               </div>
               <div className="mt-1 text-2xl font-extrabold">{m.total_users}</div>
             </div>
-            <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-sm">
+            <div className="rounded-2xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-md">
               <div className="flex items-center gap-1 text-[11px] font-bold text-sky-200">
                 <CreditCard className="h-3.5 w-3.5" /> Doanh thu Gói
               </div>
               <div className="mt-1 text-xl font-extrabold">{formatVnd(m.total_subscription_revenue)}</div>
             </div>
-            <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-sm">
+            <div className="rounded-2xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-md">
               <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-200">
                 <Wallet className="h-3.5 w-3.5" /> Tổng quỹ Escrow
               </div>
               <div className="mt-1 text-xl font-extrabold">{formatVnd(m.total_escrow_balance)}</div>
             </div>
-            <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-sm">
+            <div className="rounded-2xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-md">
               <div className="flex items-center gap-1 text-[11px] font-bold text-amber-200">
                 <Activity className="h-3.5 w-3.5" /> Phí nền tảng
               </div>
               <div className="mt-1 text-xl font-extrabold">{formatVnd(m.total_platform_fee_revenue)}</div>
             </div>
-            <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-sm">
+            <div className="rounded-2xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-md">
               <div className="flex items-center gap-1 text-[11px] font-bold text-amber-300">
                 <Sparkles className="h-3.5 w-3.5" /> Quỹ thưởng Cố vấn
               </div>
               <div className="mt-1 text-2xl font-extrabold">{Number(m.total_mentor_bonus_points || 0)} đ</div>
             </div>
-            <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-sm">
+            <div className="rounded-2xl border border-white/15 bg-white/10 p-3.5 backdrop-blur-md">
               <div className="flex items-center gap-1 text-[11px] font-bold text-sky-300">
                 <BrainCircuit className="h-3.5 w-3.5" /> Lượt AI Chẩn đoán
               </div>
@@ -523,8 +527,8 @@ function AdminPortalContent() {
         )}
       </section>
 
-      {/* 7 Responsive Tabs */}
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      {/* Mobile Horizontal Pill Bar (< lg) */}
+      <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1 lg:hidden">
         {TABS.map((t) => {
           const Icon = t.icon;
           return (
@@ -534,7 +538,7 @@ function AdminPortalContent() {
               onClick={() => setActiveTab(t.key)}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-extrabold transition ${
                 activeTab === t.key
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-gradient-to-r from-[#4338CA] to-[#4F46E5] text-white shadow-sm'
                   : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'
               }`}
             >
@@ -545,9 +549,40 @@ function AdminPortalContent() {
         })}
       </div>
 
+      {/* Desktop Split Workspace (Sidebar Left + Content Right) */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        <aside className="hidden lg:col-span-3 lg:block">
+          <nav className="kio-card sticky top-20 space-y-1 p-3" aria-label="Danh mục quản trị">
+            <div className="px-3 pb-2 pt-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+              Phân hệ điều hành
+            </div>
+            {TABS.map((t) => {
+              const Icon = t.icon;
+              const active = activeTab === t.key;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setActiveTab(t.key)}
+                  className={`flex w-full items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-extrabold transition ${
+                    active
+                      ? 'bg-gradient-to-r from-[#4338CA] to-[#4F46E5] text-white shadow-kio-indigo'
+                      : 'text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-700'
+                  }`}
+                >
+                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-amber-300' : 'text-slate-400'}`} />
+                  <span className="truncate">{t.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
+
+        <div className="min-w-0 space-y-6 lg:col-span-9">
+
       {/* TAB 1: OVERVIEW & TRANSACTIONS */}
       {activeTab === 'overview' && (
-        <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+        <section className="kio-card space-y-4 p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-lg font-extrabold text-slate-900">
               Giao dịch &amp; Doanh thu gần nhất ({filteredTx.length})
@@ -954,13 +989,15 @@ function AdminPortalContent() {
           </section>
         </div>
       )}
+        </div>
+      </div>
 
       {/* Adjust User Assets Modal */}
       {adjustUser && (
-        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-md">
           <form
             onSubmit={(e) => void handleSaveAdjustAssets(e)}
-            className="w-full max-w-md space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl"
+            className="animate-fade-in-up w-full max-w-lg space-y-4 rounded-3xl border border-white/70 bg-white/95 p-6 shadow-2xl backdrop-blur-xl"
           >
             <div className="flex items-start justify-between">
               <div>

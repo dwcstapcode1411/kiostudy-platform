@@ -20,6 +20,7 @@ import {
   MoonStar,
   Palette,
   Shield,
+  Sparkles,
   Swords,
   Trophy,
   Users,
@@ -59,6 +60,7 @@ function getNavLinks(role?: RoleCode): NavLinkItem[] {
     case 'PARENT':
       return [
         { href: '/parent', label: 'Phụ huynh', icon: Users },
+        { href: '/billing/combo', label: 'Combo 5 HS', icon: Sparkles },
         { href: '/mentors', label: 'Cố vấn', icon: Award },
         { href: '/contracts', label: 'Hợp đồng', icon: FileSignature },
       ];
@@ -108,50 +110,53 @@ export default function AppNavbar() {
     router.push('/');
   }
 
+  function isLinkActive(href: string) {
+    if (href === '/') return pathname === '/';
+    if (href === '/student') return pathname === '/student' || pathname === '/student/avatar';
+    return pathname === href || pathname.startsWith(`${href}/`);
+  }
+
   return (
-    <header className="no-print sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-        {/* Brand */}
-        <Link href="/" className="flex shrink-0 items-center gap-2.5">
-          <Image
-            src="/logo.png"
-            alt="KIOSTUDY Logo"
-            width={40}
-            height={40}
-            className="h-10 w-10 rounded-xl bg-white p-0.5 object-contain shadow-sm ring-1 ring-slate-200"
-            priority
-          />
+    <header className="no-print sticky top-0 z-40 border-b border-slate-200/75 bg-white/85 shadow-kio-sm backdrop-blur-xl">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2 sm:px-6">
+        {/* Brand — Giữ nguyên 100% logo KIOSTUDY hiện tại */}
+        <Link href="/" className="group flex shrink-0 items-center gap-2.5">
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white p-0.5 shadow-sm ring-1 ring-slate-200/90 transition group-hover:ring-indigo-300">
+            <Image
+              src="/logo.png"
+              alt="KIOSTUDY Logo"
+              width={40}
+              height={40}
+              className="h-full w-full rounded-xl object-contain"
+              priority
+            />
+          </div>
           <div className="leading-tight">
-            <span className="text-base font-extrabold tracking-tight text-slate-900">
+            <span className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 bg-clip-text text-base font-extrabold tracking-tight text-transparent">
               KIOSTUDY
             </span>
-            <p className="hidden text-[10px] font-semibold text-slate-500 xl:block">
+            <p className="hidden text-[10px] font-semibold text-slate-500 2xl:block">
               Học tập có khó, có bạn đây
             </p>
           </div>
         </Link>
 
-        {/* Desktop Nav */}
-        <nav className="hidden items-center gap-0.5 md:flex">
+        {/* Desktop Nav Pill Container */}
+        <nav className="hidden items-center gap-0.5 rounded-2xl bg-slate-100/80 p-1 ring-1 ring-slate-200/70 md:flex">
           {links.map((item) => {
             const Icon = item.icon;
-            const active =
-              item.href === '/'
-                ? pathname === '/'
-                : item.href === '/student'
-                  ? pathname === '/student' || pathname === '/student/avatar'
-                  : pathname === item.href || pathname.startsWith(`${item.href}/`);
+            const active = isLinkActive(item.href);
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-2 text-xs font-bold transition lg:px-3 ${
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-bold transition-all lg:px-3 ${
                   active
-                    ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-indigo-200/70'
+                    : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-indigo-600' : 'text-slate-400'}`} />
                 <span>{item.label}</span>
               </Link>
             );
@@ -164,13 +169,19 @@ export default function AppNavbar() {
             <>
               {user.role === 'STUDENT' && user.student_profile && (
                 <div className="hidden items-center gap-1.5 xl:flex">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-extrabold text-amber-700 ring-1 ring-amber-200/80">
+                  <span
+                    className="kio-num inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-50 to-orange-50 px-2.5 py-1 text-[11px] font-extrabold text-amber-800 ring-1 ring-amber-200/80"
+                    title="Chuỗi ngày học liên tiếp"
+                  >
                     <Flame className="h-3.5 w-3.5 text-amber-500" />
                     {user.student_profile.streak_days}
                   </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-extrabold text-indigo-700 ring-1 ring-indigo-200/80">
+                  <span
+                    className="kio-num inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-indigo-50 to-sky-50 px-2.5 py-1 text-[11px] font-extrabold text-indigo-700 ring-1 ring-indigo-200/80"
+                    title="Điểm kinh nghiệm tích lũy"
+                  >
                     <Trophy className="h-3.5 w-3.5 text-indigo-600" />
-                    {user.student_profile.xp_points} XP
+                    {user.student_profile.xp_points.toLocaleString('vi-VN')} XP
                   </span>
                 </div>
               )}
@@ -183,60 +194,93 @@ export default function AppNavbar() {
                 <button
                   type="button"
                   onClick={() => setMenuOpen((v) => !v)}
-                  className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 py-1 pl-1 pr-2.5 transition hover:border-indigo-300 hover:bg-white"
+                  className="flex items-center gap-2 rounded-full border border-slate-200/90 bg-white py-1 pl-1 pr-2.5 shadow-sm transition hover:border-indigo-300 hover:shadow"
                 >
                   <AvatarSvg
                     avatarJson={user.student_profile?.avatar_json}
                     items={avatarItems}
                     size="xs"
                   />
-                  <div className="hidden max-w-[110px] text-left leading-tight sm:block">
-                    <div className="truncate text-xs font-bold text-slate-800">
+                  <div className="hidden max-w-[104px] text-left leading-tight sm:block">
+                    <div className="truncate text-xs font-extrabold text-slate-900">
                       {user.full_name}
                     </div>
-                    <div className="truncate text-[10px] font-semibold text-indigo-600">
+                    <div className="truncate text-[10px] font-bold text-indigo-600">
                       {user.role_name}
                     </div>
                   </div>
-                  <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                      menuOpen ? 'rotate-180 text-indigo-600' : ''
+                    }`}
+                  />
                 </button>
 
                 {menuOpen && (
-                  <div className="absolute right-0 mt-2 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
-                    <div className="border-b border-slate-100 px-3 py-2">
+                  <div className="animate-fade-in-up absolute right-0 mt-2 w-60 overflow-hidden rounded-3xl border border-slate-200/80 bg-white/95 p-1.5 shadow-2xl backdrop-blur-xl">
+                    <div className="border-b border-slate-100 px-3 py-2.5">
                       <div className="truncate text-xs font-extrabold text-slate-900">
                         {user.full_name}
                       </div>
                       <div className="truncate text-[11px] text-slate-500">{user.email}</div>
+                      {user.subscription && (
+                        <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-700">
+                          <Sparkles className="h-3 w-3" />
+                          {user.subscription.source === 'COMBO'
+                            ? `${user.subscription.effective_tier || 'PLUS'} (Combo nhóm)`
+                            : user.subscription.plan_name}
+                        </span>
+                      )}
                     </div>
 
-                    <div className="py-1">
+                    <div className="space-y-0.5 py-1">
                       <Link
                         href={getRoleHomePath(user.role)}
                         onClick={() => setMenuOpen(false)}
-                        className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-700"
                       >
-                        <LayoutDashboard className="h-4 w-4" />
+                        <LayoutDashboard className="h-4 w-4 text-indigo-500" />
                         <span>Không gian làm việc</span>
                       </Link>
 
                       {user.role === 'STUDENT' && (
+                        <>
+                          <Link
+                            href="/student/avatar"
+                            onClick={() => setMenuOpen(false)}
+                            className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-700"
+                          >
+                            <Palette className="h-4 w-4 text-amber-500" />
+                            <span>Tủ đồ Avatar Gen Z</span>
+                          </Link>
+                          <Link
+                            href="/student/journal"
+                            onClick={() => setMenuOpen(false)}
+                            className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-700"
+                          >
+                            <MoonStar className="h-4 w-4 text-indigo-600" />
+                            <span>Nhật ký trưởng thành</span>
+                          </Link>
+                        </>
+                      )}
+
+                      {(user.role === 'STUDENT' || user.role === 'PARENT') && (
                         <Link
-                          href="/student/avatar"
+                          href="/billing/combo"
                           onClick={() => setMenuOpen(false)}
-                          className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"
+                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-700"
                         >
-                          <Palette className="h-4 w-4" />
-                          <span>Tùy biến Avatar Gen Z</span>
+                          <Users className="h-4 w-4 text-sky-600" />
+                          <span>Gói Combo 5 tài khoản</span>
                         </Link>
                       )}
 
                       <Link
                         href="/contracts"
                         onClick={() => setMenuOpen(false)}
-                        className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"
+                        className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-700"
                       >
-                        <FileSignature className="h-4 w-4" />
+                        <FileSignature className="h-4 w-4 text-emerald-600" />
                         <span>Hợp đồng 3 bên</span>
                       </Link>
                     </div>
@@ -245,7 +289,7 @@ export default function AppNavbar() {
                       <button
                         type="button"
                         onClick={handleLogout}
-                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50"
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-rose-600 transition hover:bg-rose-50"
                       >
                         <LogOut className="h-4 w-4" />
                         <span>Đăng xuất</span>
@@ -259,14 +303,11 @@ export default function AppNavbar() {
             <div className="flex items-center gap-2">
               <Link
                 href="/auth"
-                className="hidden rounded-xl px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 sm:inline-flex"
+                className="hidden rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 sm:inline-flex"
               >
                 Đăng nhập
               </Link>
-              <Link
-                href="/auth?tab=register"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-indigo-700"
-              >
+              <Link href="/auth?tab=register" className="kio-btn-primary px-4 py-2">
                 <LogIn className="h-3.5 w-3.5" />
                 <span>Bắt đầu miễn phí</span>
               </Link>
@@ -277,7 +318,7 @@ export default function AppNavbar() {
           <button
             type="button"
             onClick={() => setMobileOpen((v) => !v)}
-            className="inline-flex items-center justify-center rounded-xl border border-slate-200 p-2 text-slate-700 md:hidden"
+            className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-700 shadow-sm md:hidden"
             aria-label="Mở menu điều hướng"
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -287,20 +328,30 @@ export default function AppNavbar() {
 
       {/* Mobile Dropdown */}
       {mobileOpen && (
-        <div className="border-t border-slate-200 bg-white px-4 py-3 md:hidden">
+        <div className="animate-fade-in-up border-t border-slate-200/80 bg-white/95 px-4 py-3 backdrop-blur-xl md:hidden">
+          {user?.role === 'STUDENT' && user.student_profile && (
+            <div className="mb-2.5 flex items-center gap-2 rounded-2xl bg-slate-50 px-3 py-2">
+              <span className="kio-num inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-800">
+                <Flame className="h-3.5 w-3.5 text-amber-500" />
+                {user.student_profile.streak_days} ngày
+              </span>
+              <span className="kio-num inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-extrabold text-indigo-700">
+                <Trophy className="h-3.5 w-3.5 text-indigo-600" />
+                {user.student_profile.xp_points.toLocaleString('vi-VN')} XP
+              </span>
+            </div>
+          )}
+
           <div className="space-y-1">
             {links.map((item) => {
               const Icon = item.icon;
-              const active =
-                item.href === '/'
-                  ? pathname === '/'
-                  : pathname === item.href || pathname.startsWith(`${item.href}/`);
+              const active = isLinkActive(item.href);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
                   onClick={() => setMobileOpen(false)}
-                  className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-bold ${
+                  className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-bold transition ${
                     active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-700 hover:bg-slate-50'
                   }`}
                 >
@@ -314,7 +365,7 @@ export default function AppNavbar() {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-bold text-rose-600 hover:bg-rose-50"
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-bold text-rose-600 hover:bg-rose-50"
               >
                 <LogOut className="h-4 w-4" />
                 <span>Đăng xuất</span>

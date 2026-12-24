@@ -650,8 +650,8 @@ function StudentJournalContent() {
       )}
 
       {/* Thanh 5 Tab chức năng */}
-      <div className="overflow-x-auto pb-1">
-        <div className="inline-flex min-w-full gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm sm:min-w-0">
+      <div className="no-scrollbar overflow-x-auto pb-1">
+        <div className="inline-flex min-w-full gap-1.5 rounded-2xl border border-slate-200/80 bg-white/95 p-1.5 shadow-kio-sm backdrop-blur sm:min-w-0">
           {(
             [
               { id: 'tonight', label: 'Tối nay', icon: MoonStar },

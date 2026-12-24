@@ -322,18 +322,24 @@ function ComboManagementContent() {
       </div>
 
       {/* Hero Banner */}
-      <section className="rounded-3xl bg-gradient-to-r from-[#4F46E5] via-indigo-600 to-[#0EA5E9] p-6 text-white shadow-lg sm:p-8">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold">
-          <Users className="h-3.5 w-3.5 text-amber-300" /> COMBO KẾT NỐI TRI THỨC · 5 TÀI KHOẢN
-        </span>
-        <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
-          Quản lý Nhóm Combo &amp; Suất Học sinh
-        </h1>
-        <p className="mt-1 max-w-2xl text-xs text-indigo-100 sm:text-sm">
-          Chia sẻ quyền lợi Plus/Pro cho tối đa 5 học sinh trong cùng gia đình hoặc nhóm bạn thân.
-          Mọi quyền lợi AI, kho đề, tủ đồ Avatar và báo cáo Phụ huynh được kích hoạt tức thì cho
-          từng thành viên.
-        </p>
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#0284C7] p-6 text-white shadow-kio-hover sm:p-8">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full bg-amber-300/20 blur-3xl"
+        />
+        <div className="relative">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold ring-1 ring-white/20 backdrop-blur">
+            <Users className="h-3.5 w-3.5 text-amber-300" /> COMBO KẾT NỐI TRI THỨC · 5 TÀI KHOẢN
+          </span>
+          <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
+            Quản lý Nhóm Combo &amp; Suất Học sinh
+          </h1>
+          <p className="mt-1 max-w-2xl text-xs text-indigo-100/95 sm:text-sm">
+            Chia sẻ quyền lợi Plus/Pro cho tối đa 5 học sinh trong cùng gia đình hoặc nhóm bạn thân.
+            Mọi quyền lợi AI, kho đề, tủ đồ Avatar và báo cáo Phụ huynh được kích hoạt tức thì cho
+            từng thành viên.
+          </p>
+        </div>
       </section>
 
       {/* 1. NHÓM COMBO ĐANG THAM GIA (NẾU LÀ THÀNH VIÊN) */}

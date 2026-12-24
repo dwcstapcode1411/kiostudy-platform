@@ -127,13 +127,17 @@ function ArenaPageContent() {
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
       {/* Hero + Join Code */}
-      <section className="rounded-3xl bg-gradient-to-r from-[#4F46E5] via-indigo-600 to-amber-500 p-6 text-white shadow-lg sm:p-8">
-        <div className="grid items-center gap-6 lg:grid-cols-12">
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#D97706] p-6 text-white shadow-kio-hover sm:p-8">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full bg-amber-300/20 blur-3xl"
+        />
+        <div className="relative grid items-center gap-6 lg:grid-cols-12">
           <div className="lg:col-span-7">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold ring-1 ring-white/20 backdrop-blur">
               <Sparkles className="h-3.5 w-3.5 text-amber-300" /> ĐẤU TRƯỜNG HỌC THUẬT REALTIME
             </span>
-            <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
+            <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
               Đấu trường Public Quiz &amp; Xếp hạng 5 Cấp bậc
             </h1>
             <p className="mt-1 text-xs text-indigo-100 sm:text-sm">
@@ -142,7 +146,7 @@ function ArenaPageContent() {
             </p>
 
             {myArenaRank && (
-              <div className="mt-4 inline-flex flex-wrap items-center gap-3 rounded-2xl bg-white/15 px-4 py-2.5 backdrop-blur-md">
+              <div className="kio-num mt-4 inline-flex flex-wrap items-center gap-3 rounded-2xl border border-white/20 bg-white/15 px-4 py-2.5 backdrop-blur-md">
                 <RankBadge tierCode={myArenaRank.tier.code} size="sm" />
                 <div className="text-xs font-extrabold">
                   {myArenaRank.points.toLocaleString('vi-VN')} điểm Đấu trường
@@ -159,7 +163,7 @@ function ArenaPageContent() {
 
           <form
             onSubmit={handleJoinByCode}
-            className="rounded-2xl bg-white/15 p-4 backdrop-blur-md lg:col-span-5"
+            className="rounded-2xl border border-white/20 bg-white/15 p-4 backdrop-blur-md lg:col-span-5"
           >
             <label className="mb-1.5 block text-xs font-extrabold uppercase tracking-wider text-amber-200">
               Tham gia nhanh bằng mã phòng (VD: KIO-529)
@@ -170,12 +174,9 @@ function ArenaPageContent() {
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value)}
                 placeholder="KIO-529"
-                className="flex-1 rounded-xl border border-white/30 bg-white px-3.5 py-2.5 font-mono text-sm font-extrabold uppercase text-slate-900 focus:outline-none"
+                className="flex-1 rounded-xl border border-white/30 bg-white px-3.5 py-2.5 font-mono text-sm font-extrabold uppercase text-slate-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-300"
               />
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
-              >
+              <button type="submit" className="kio-btn-amber shrink-0 px-4">
                 <span>Vào trận</span>
                 <ArrowRight className="h-4 w-4" />
               </button>

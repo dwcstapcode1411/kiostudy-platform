@@ -202,7 +202,7 @@ function AvatarCustomizerContent() {
       : 'Lưu vào hồ sơ';
 
   return (
-    <main className="mx-auto max-w-6xl space-y-6 px-4 pb-28 pt-6 sm:px-6 lg:pb-12">
+    <main className="mx-auto max-w-6xl space-y-6 px-4 pb-44 pt-6 sm:px-6 lg:pb-12">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Link
@@ -212,24 +212,28 @@ function AvatarCustomizerContent() {
             <ArrowLeft className="h-3.5 w-3.5" />
             Quay lại Bảng điều khiển
           </Link>
-          <h1 className="mt-1 flex items-center gap-2 text-2xl font-extrabold text-slate-900">
+          <h1 className="mt-1 flex items-center gap-2 text-2xl font-extrabold tracking-tight text-slate-900">
             <Palette className="h-6 w-6 text-indigo-600" />
             Cửa hàng &amp; Tùy biến Avatar
           </h1>
         </div>
 
-        <div className="inline-flex items-center gap-2 rounded-full bg-amber-100 px-4 py-2 text-xs font-extrabold text-amber-900 ring-1 ring-amber-200">
+        <div className="kio-num inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-amber-100 to-orange-100 px-4 py-2 text-xs font-extrabold text-amber-950 shadow-sm ring-1 ring-amber-300/70">
           <Trophy className="h-4 w-4 text-amber-600" />
-          <span>Điểm XP hiện có: {xpPoints} XP</span>
+          <span>Điểm XP hiện có: {xpPoints.toLocaleString('vi-VN')} XP</span>
         </div>
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-12">
-        {/* Live Preview */}
-        <div className="flex flex-col items-center justify-between rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 lg:col-span-4">
-          <div className="w-full text-center">
-            <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold text-indigo-700">
-              <Sparkles className="h-3.5 w-3.5" /> Mặc thử trực tiếp
+      <div className="grid gap-7 lg:grid-cols-12">
+        {/* Live Preview Spotlight Stage */}
+        <div className="kio-card relative flex flex-col items-center justify-between overflow-hidden bg-gradient-to-b from-indigo-50/70 via-white to-sky-50/50 p-6 sm:p-8 lg:col-span-4">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-14 h-48 w-48 rounded-full bg-indigo-400/15 blur-3xl"
+          />
+          <div className="relative w-full text-center">
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-3 py-1 text-xs font-extrabold text-indigo-700 shadow-sm ring-1 ring-indigo-100">
+              <Sparkles className="h-3.5 w-3.5 text-amber-500" /> Sân khấu mặc thử trực tiếp
             </span>
             <div
               className={`mt-6 flex justify-center transition-transform duration-300 ${
@@ -246,10 +250,10 @@ function AvatarCustomizerContent() {
             {/* Checkout Summary Box (Desktop & Tablet) */}
             {unownedSelected.length > 0 && (
               <div
-                className={`mt-5 rounded-2xl border p-4 text-left text-xs ${
+                className={`kio-num mt-5 rounded-2xl border p-4 text-left text-xs ${
                   insufficientXp || premiumBlockedItems.length > 0
                     ? 'border-rose-200 bg-rose-50 text-rose-800'
-                    : 'border-amber-200 bg-amber-50 text-amber-950'
+                    : 'border-amber-200 bg-amber-50/90 text-amber-950'
                 }`}
               >
                 <div className="flex items-center justify-between font-extrabold">
@@ -281,7 +285,7 @@ function AvatarCustomizerContent() {
             type="button"
             disabled={saving || insufficientXp || premiumBlockedItems.length > 0}
             onClick={handleSaveClick}
-            className="mt-6 hidden w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3.5 text-sm font-extrabold text-white shadow-md transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 lg:flex"
+            className="kio-btn-primary mt-6 hidden w-full py-3.5 text-sm lg:inline-flex"
           >
             <Save className="h-4 w-4" />
             <span>{ctaLabel}</span>
@@ -289,16 +293,16 @@ function AvatarCustomizerContent() {
         </div>
 
         {/* Slot Tabs & Items */}
-        <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 lg:col-span-8">
-          <div className="flex gap-2 overflow-x-auto border-b border-slate-100 pb-4">
+        <div className="kio-card p-5 sm:p-6 lg:col-span-8">
+          <div className="no-scrollbar flex gap-2 overflow-x-auto border-b border-slate-100 pb-4">
             {SLOTS.map((s) => (
               <button
                 key={s.slot}
                 type="button"
                 onClick={() => setActiveSlot(s.slot)}
-                className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                className={`shrink-0 rounded-2xl px-4 py-2 text-xs font-extrabold transition ${
                   activeSlot === s.slot
-                    ? 'bg-indigo-600 text-white shadow-sm'
+                    ? 'bg-gradient-to-r from-[#4338CA] to-[#4F46E5] text-white shadow-sm'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
@@ -318,10 +322,10 @@ function AvatarCustomizerContent() {
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectItem(activeSlotMeta.field, item.id)}
-                  className={`relative flex flex-col items-center rounded-2xl border p-4 text-center transition active:scale-[0.98] ${
+                  className={`relative flex flex-col items-center rounded-2xl border p-4 text-center transition-all duration-150 active:scale-[0.98] ${
                     selected
-                      ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600/20'
-                      : 'border-slate-200 bg-slate-50/70 hover:-translate-y-0.5 hover:border-indigo-300 hover:bg-white'
+                      ? 'border-indigo-500 bg-indigo-50/75 shadow-kio-sm ring-2 ring-indigo-500/25'
+                      : 'border-slate-200/80 bg-slate-50/60 hover:-translate-y-0.5 hover:border-indigo-300 hover:bg-white hover:shadow-kio-sm'
                   }`}
                 >
                   {selected && (
@@ -331,7 +335,7 @@ function AvatarCustomizerContent() {
                   <AvatarItemThumbnail item={item} />
 
                   <div className="mt-3 text-xs font-extrabold text-slate-900">{item.name}</div>
-                  <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1">
+                  <div className="kio-num mt-1.5 flex flex-wrap items-center justify-center gap-1">
                     {isFree ? (
                       <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
                         Miễn phí
@@ -358,13 +362,12 @@ function AvatarCustomizerContent() {
         </div>
       </div>
 
-      {/* Sticky Mobile Checkout Bar (iPhone Safari Safe Area) */}
+      {/* Sticky Mobile Checkout Bar — xếp gọn phía trên MobileBottomNav (< md) & sát đáy (md..lg) */}
       <div
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 pt-3 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] backdrop-blur-md lg:hidden"
-        style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}
+        className="fixed inset-x-0 bottom-[62px] z-30 border-t border-slate-200/90 bg-white/95 px-4 py-3 shadow-[0_-6px_24px_rgba(15,23,42,0.1)] backdrop-blur-xl md:bottom-0 lg:hidden"
       >
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-          <div className="min-w-0 text-xs">
+          <div className="kio-num min-w-0 text-xs">
             {totalXpCost > 0 ? (
               <>
                 <div className="font-extrabold text-slate-900">
@@ -393,7 +396,7 @@ function AvatarCustomizerContent() {
             type="button"
             disabled={saving || insufficientXp || premiumBlockedItems.length > 0}
             onClick={handleSaveClick}
-            className="shrink-0 inline-flex items-center gap-1.5 rounded-2xl bg-indigo-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition active:scale-95 disabled:opacity-50"
+            className="kio-btn-primary shrink-0 px-4 py-2.5"
           >
             <Save className="h-3.5 w-3.5" />
             <span>{ctaLabel}</span>

@@ -159,8 +159,12 @@ function MentorPortalContent() {
     <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
       {/* Header + Wallet */}
       <section className="grid gap-6 lg:grid-cols-12">
-        <div className="rounded-3xl bg-gradient-to-br from-[#4F46E5] via-indigo-600 to-emerald-600 p-6 text-white shadow-lg sm:p-8 lg:col-span-8">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold">
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#059669] p-6 text-white shadow-kio-hover sm:p-8 lg:col-span-8">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-emerald-300/20 blur-3xl"
+          />
+          <span className="relative inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold ring-1 ring-white/20 backdrop-blur">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" /> CỔNG CỐ VẤN KIOSTUDY
           </span>
           <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">

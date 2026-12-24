@@ -163,16 +163,20 @@ function CurriculumContent() {
   return (
     <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
       {/* Header */}
-      <section className="rounded-3xl bg-gradient-to-r from-[#4F46E5] to-[#0EA5E9] p-6 text-white shadow-md sm:p-8">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#0284C7] p-6 text-white shadow-kio-hover sm:p-8">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-20 -top-20 h-60 w-60 rounded-full bg-sky-300/20 blur-3xl"
+        />
+        <div className="relative flex flex-wrap items-start justify-between gap-4">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-bold">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold ring-1 ring-white/20 backdrop-blur">
               <Sparkles className="h-3.5 w-3.5 text-amber-300" /> CHƯƠNG TRÌNH GDPT 2018 · LỚP 6–12
             </span>
-            <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
+            <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
               Kho Học Liệu &amp; Phòng Luyện Thi Chuẩn
             </h1>
-            <p className="mt-1 max-w-2xl text-xs text-indigo-100 sm:text-sm">
+            <p className="mt-1 max-w-2xl text-xs text-indigo-100/95 sm:text-sm">
               Bài giảng hiển thị công thức toán – khoa học chuẩn xác cùng ngân hàng đề luyện thi đủ 3
               dạng Trắc nghiệm, Đúng/Sai và Trả lời ngắn.
             </p>
@@ -183,7 +187,7 @@ function CurriculumContent() {
               <button
                 type="button"
                 onClick={() => setScannerOpen(true)}
-                className="inline-flex items-center gap-2 rounded-2xl bg-amber-400 px-4 py-2.5 text-xs font-extrabold text-slate-950 shadow-md transition hover:bg-amber-300"
+                className="kio-btn-amber"
               >
                 <ScanLine className="h-4 w-4" />
                 <span>AI Quét đề thi của bạn</span>
@@ -191,10 +195,10 @@ function CurriculumContent() {
               <button
                 type="button"
                 onClick={() => setOnlyMyExams((v) => !v)}
-                className={`rounded-2xl px-3.5 py-2.5 text-xs font-extrabold transition ${
+                className={`rounded-2xl px-4 py-2.5 text-xs font-extrabold transition ${
                   onlyMyExams
                     ? 'bg-white text-indigo-700 shadow-sm'
-                    : 'bg-white/15 text-white hover:bg-white/25'
+                    : 'bg-white/15 text-white ring-1 ring-white/20 hover:bg-white/25'
                 }`}
               >
                 {onlyMyExams ? 'Đang xem: Đề của tôi' : 'Đề cá nhân của tôi'}
@@ -204,45 +208,61 @@ function CurriculumContent() {
         </div>
       </section>
 
-      {/* Filter Bar */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-3 flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
-          <Filter className="h-4 w-4 text-indigo-600" />
-          <span>Tìm kiếm &amp; Bộ lọc</span>
+      {/* Filter Bar + Horizontal Grade Chips (6-12) */}
+      <section className="kio-card space-y-4 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
+            <Filter className="h-4 w-4 text-indigo-600" />
+            <span>Chọn nhanh khối lớp</span>
+          </div>
+          <div className="no-scrollbar flex flex-1 items-center gap-1.5 overflow-x-auto pb-0.5 sm:justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                setGradeFilter('ALL');
+                setSubjectFilter('ALL');
+              }}
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                gradeFilter === 'ALL'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              Tất cả (6–12)
+            </button>
+            {[6, 7, 8, 9, 10, 11, 12].map((g) => (
+              <button
+                key={g}
+                type="button"
+                onClick={() => {
+                  setGradeFilter(String(g));
+                  setSubjectFilter('ALL');
+                }}
+                className={`kio-num shrink-0 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                  gradeFilter === String(g)
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                Lớp {g}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-4">
+        <div className="grid gap-3 md:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-xs font-bold text-slate-700">Từ khóa chuyên đề</label>
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={queryText}
                 onChange={(e) => setQueryText(e.target.value)}
                 placeholder="VD: Parabol, Nguyên tử..."
-                className="w-full rounded-xl border border-slate-300 py-2.5 pl-9 pr-3 text-sm focus:border-indigo-500 focus:outline-none"
+                className="kio-input pl-10"
               />
             </div>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-slate-700">Khối lớp (6–12)</label>
-            <select
-              value={gradeFilter}
-              onChange={(e) => {
-                setGradeFilter(e.target.value);
-                setSubjectFilter('ALL');
-              }}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold focus:border-indigo-500 focus:outline-none"
-            >
-              <option value="ALL">Tất cả các khối (6–12)</option>
-              {[6, 7, 8, 9, 10, 11, 12].map((g) => (
-                <option key={g} value={String(g)}>
-                  Lớp {g}
-                </option>
-              ))}
-            </select>
           </div>
 
           <div>
@@ -250,7 +270,7 @@ function CurriculumContent() {
             <select
               value={subjectFilter}
               onChange={(e) => setSubjectFilter(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold focus:border-indigo-500 focus:outline-none"
+              className="kio-input font-semibold"
             >
               <option value="ALL">Tất cả môn học</option>
               {uniqueSubjects.map(([code, name]) => (

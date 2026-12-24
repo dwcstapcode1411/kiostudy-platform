@@ -22,8 +22,8 @@ export default function EmptyState({
   onAction,
 }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center shadow-sm">
-      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+    <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-300/90 bg-white/90 px-6 py-12 text-center shadow-kio-sm">
+      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-50 via-sky-50 to-indigo-100 text-indigo-600 ring-1 ring-indigo-200/70">
         <Icon className="h-7 w-7" />
       </div>
       <h3 className="mt-4 text-base font-extrabold text-slate-900">{title}</h3>
@@ -32,21 +32,14 @@ export default function EmptyState({
       </p>
 
       {actionLabel && actionHref && (
-        <Link
-          href={actionHref}
-          className="mt-5 inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-indigo-700"
-        >
+        <Link href={actionHref} className="kio-btn-primary mt-5">
           <span>{actionLabel}</span>
           <ArrowRight className="h-4 w-4" />
         </Link>
       )}
 
       {actionLabel && !actionHref && onAction && (
-        <button
-          type="button"
-          onClick={onAction}
-          className="mt-5 inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-indigo-700"
-        >
+        <button type="button" onClick={onAction} className="kio-btn-primary mt-5">
           <span>{actionLabel}</span>
           <ArrowRight className="h-4 w-4" />
         </button>

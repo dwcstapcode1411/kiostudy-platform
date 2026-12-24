@@ -148,7 +148,7 @@ export default function NotificationsPage() {
         </div>
       </div>
 
-      <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+      <section className="kio-card overflow-hidden">
         {items.length === 0 ? (
           <div className="py-16 text-center text-sm text-slate-500">
             {filter === 'UNREAD'

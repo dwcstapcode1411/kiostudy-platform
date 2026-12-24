@@ -174,31 +174,32 @@ export default function MentorsPage() {
 
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-gradient-to-r from-[#4F46E5] via-indigo-600 to-emerald-600 p-6 text-white shadow-md sm:p-8">
-        <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold">
+      <section className="relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#059669] p-6 text-white shadow-kio-hover sm:p-8">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full bg-emerald-300/20 blur-3xl"
+        />
+        <div className="relative">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold ring-1 ring-white/20 backdrop-blur">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" /> KIỂM DUYỆT 3 BƯỚC · HỢP ĐỒNG 3 BÊN
           </span>
-          <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
+          <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
             Đội ngũ Cố vấn Học tập KIOSTUDY
           </h1>
-          <p className="mt-1 max-w-2xl text-xs text-indigo-100 sm:text-sm">
+          <p className="mt-1 max-w-2xl text-xs text-indigo-100/95 sm:text-sm">
             100% Cố vấn đã qua xác minh danh tính, học lực và Ban chuyên môn duyệt. Đặt 01 buổi học
             thử trước khi đồng hành chính thức.
           </p>
         </div>
 
-        <Link
-          href="/contracts"
-          className="inline-flex items-center gap-2 rounded-2xl bg-amber-400 px-5 py-3 text-xs font-extrabold text-slate-950 shadow-sm hover:bg-amber-300"
-        >
+        <Link href="/contracts" className="kio-btn-amber relative">
           <FileSignature className="h-4 w-4" />
           <span>Hợp đồng 3 bên của tôi</span>
         </Link>
       </section>
 
       {/* Filter & Sort Bar */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+      <section className="kio-card p-5">
         <div className="mb-3 flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
           <Filter className="h-4 w-4 text-indigo-600" />
           <span>Tìm kiếm &amp; Lọc Cố vấn</span>

@@ -139,20 +139,19 @@ export default function ContractsIndexPage() {
 
   return (
     <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="kio-card flex flex-wrap items-center justify-between gap-4 p-6">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-extrabold text-slate-900">
-            <FileSignature className="h-6 w-6 text-indigo-600" />
-            Hợp đồng cam kết 3 bên (PH – HS – Cố vấn)
+          <h1 className="flex items-center gap-2.5 text-2xl font-extrabold tracking-tight text-slate-900">
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100">
+              <FileSignature className="h-5 w-5" />
+            </span>
+            <span>Hợp đồng cam kết 3 bên (PH – HS – Cố vấn)</span>
           </h1>
-          <p className="text-xs text-slate-500">
-            Quản lý buổi học thử, ký điện tử 3 bên, ký quỹ Escrow và giải ngân qua Bằng chứng ngược.
+          <p className="mt-1 text-xs text-slate-500">
+            Quản lý buổi học thử, ký điện tử 3 bên, ký quỹ Escrow và giải ngân qua Kiểm tra thử.
           </p>
         </div>
-        <Link
-          href="/mentors"
-          className="rounded-xl bg-indigo-50 px-4 py-2 text-xs font-extrabold text-indigo-700 hover:bg-indigo-100"
-        >
+        <Link href="/mentors" className="kio-btn-primary">
           + Tìm thêm Cố vấn xác thực 3 bước
         </Link>
       </div>

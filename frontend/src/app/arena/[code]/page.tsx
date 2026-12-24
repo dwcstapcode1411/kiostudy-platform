@@ -69,10 +69,10 @@ interface QuestionSummaryPayload {
 }
 
 const OPTION_STYLES = [
-  'bg-indigo-600 hover:bg-indigo-700 text-white',
-  'bg-sky-500 hover:bg-sky-600 text-white',
-  'bg-amber-500 hover:bg-amber-600 text-slate-950',
-  'bg-emerald-600 hover:bg-emerald-700 text-white',
+  'bg-gradient-to-br from-indigo-600 to-indigo-700 hover:brightness-105 text-white ring-1 ring-inset ring-white/20 active:scale-[0.98]',
+  'bg-gradient-to-br from-sky-500 to-cyan-600 hover:brightness-105 text-white ring-1 ring-inset ring-white/20 active:scale-[0.98]',
+  'bg-gradient-to-br from-amber-400 to-amber-500 hover:brightness-105 text-slate-950 ring-1 ring-inset ring-white/35 active:scale-[0.98]',
+  'bg-gradient-to-br from-emerald-500 to-teal-600 hover:brightness-105 text-white ring-1 ring-inset ring-white/20 active:scale-[0.98]',
 ];
 
 export default function ArenaRoomPage() {

@@ -339,8 +339,12 @@ function ParentPortalContent() {
   return (
     <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
       {/* Header + Link Child */}
-      <section className="no-print grid gap-6 rounded-3xl bg-gradient-to-r from-[#4F46E5] via-indigo-600 to-[#0EA5E9] p-6 text-white shadow-lg sm:p-8 lg:grid-cols-12">
-        <div className="lg:col-span-7">
+      <section className="no-print relative grid gap-6 overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#0284C7] p-6 text-white shadow-kio-hover sm:p-8 lg:grid-cols-12">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full bg-sky-300/20 blur-3xl"
+        />
+        <div className="relative lg:col-span-7">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold">
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" /> CỔNG PHỤ HUYNH ĐỒNG HÀNH
           </span>

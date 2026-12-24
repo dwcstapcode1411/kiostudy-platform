@@ -399,8 +399,12 @@ export default function StudyRoomPage() {
 
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Left: Circular SVG Pomodoro Clock */}
-        <section className="flex flex-col items-center justify-between rounded-3xl bg-gradient-to-br from-[#4F46E5] via-indigo-600 to-[#0EA5E9] p-8 text-center text-white shadow-lg lg:col-span-5">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider">
+        <section className="relative flex flex-col items-center justify-between overflow-hidden rounded-3xl bg-gradient-to-br from-[#1E1B4B] via-[#3730A3] to-[#0284C7] p-8 text-center text-white shadow-kio-hover lg:col-span-5">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-16 h-56 w-56 rounded-full bg-sky-300/20 blur-3xl"
+          />
+          <span className="relative inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider ring-1 ring-white/20 backdrop-blur">
             {phase === 'WORK' ? (
               <>
                 <Clock className="h-3.5 w-3.5 text-amber-300" /> Pha Tập trung ({workMinutes} phút)
@@ -413,9 +417,9 @@ export default function StudyRoomPage() {
           </span>
 
           {/* Circular SVG Progress Ring */}
-          <div className="relative my-6 flex h-52 w-52 items-center justify-center">
-            <svg viewBox="0 0 200 200" className="h-full w-full -rotate-90">
-              <circle cx="100" cy="100" r={ringR} fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="12" />
+          <div className="relative my-6 flex h-56 w-56 items-center justify-center">
+            <svg viewBox="0 0 200 200" className="h-full w-full -rotate-90 drop-shadow-md">
+              <circle cx="100" cy="100" r={ringR} fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="12" />
               <circle
                 cx="100"
                 cy="100"
@@ -430,10 +434,10 @@ export default function StudyRoomPage() {
               />
             </svg>
             <div className="absolute text-center">
-              <div className="font-mono text-5xl font-extrabold tracking-tight">
+              <div className="kio-num font-mono text-5xl font-extrabold tracking-tight">
                 {formatClock(secondsLeft)}
               </div>
-              <div className="mt-1 text-xs font-semibold text-indigo-100">
+              <div className="mt-1 text-xs font-semibold text-sky-100">
                 {isRunning ? 'Đang đồng bộ cả phòng' : 'Đang tạm dừng'}
               </div>
             </div>

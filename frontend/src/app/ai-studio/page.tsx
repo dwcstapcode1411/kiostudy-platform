@@ -616,28 +616,34 @@ function AiStudioContent() {
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
       {/* Header + Quota Bar */}
-      <section className="rounded-3xl bg-gradient-to-r from-[#4F46E5] via-indigo-600 to-[#0EA5E9] p-6 text-white shadow-md">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#0284C7] p-6 text-white shadow-kio-hover sm:p-7">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-sky-300/20 blur-3xl"
+        />
+        <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-bold">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold ring-1 ring-white/20 backdrop-blur">
               <Sparkles className="h-3.5 w-3.5 text-amber-300" /> TRỢ LÝ AI SƯ PHẠM · ĐỊNH HƯỚNG TƯ DUY
             </span>
-            <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
+            <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
               Trung tâm Trợ lý AI KIOSTUDY
             </h1>
           </div>
 
           {quota && (
-            <div className="min-w-[260px] rounded-2xl bg-white/15 p-3.5 backdrop-blur-sm">
-              <div className="flex items-center justify-between gap-2 text-xs font-bold">
+            <div className="kio-num min-w-[260px] rounded-2xl border border-white/20 bg-white/12 p-3.5 backdrop-blur-md">
+              <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
                 <span>
-                  Đã dùng {quota.used_today} / {quota.daily_limit} lượt AI hôm nay (Gói{' '}
-                  {quota.plan_code})
+                  {quota.used_today} / {quota.daily_limit} lượt AI hôm nay
+                </span>
+                <span className="rounded-full bg-amber-400/25 px-2 py-0.5 text-[10px] text-amber-100">
+                  {quota.plan_code}
                 </span>
               </div>
-              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/25">
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/20">
                 <div
-                  className="h-full rounded-full bg-amber-400 transition-all"
+                  className="h-full rounded-full bg-gradient-to-r from-amber-300 to-amber-500 transition-all duration-300"
                   style={{ width: `${quotaPct}%` }}
                 />
               </div>
@@ -645,8 +651,8 @@ function AiStudioContent() {
           )}
         </div>
 
-        {/* 3 Tabs */}
-        <div className="mt-6 flex flex-wrap gap-2">
+        {/* 3 Segmented Pill Tabs */}
+        <div className="relative mt-6 inline-flex flex-wrap gap-1.5 rounded-2xl bg-slate-950/20 p-1.5 ring-1 ring-white/15 backdrop-blur">
           {[
             { key: 'diagnose' as const, label: '1. Chẩn đoán 3 trục lỗi', icon: BrainCircuit },
             { key: 'review' as const, label: '2. Flashcard 3D & Luyện nhanh', icon: Layers },
@@ -661,10 +667,10 @@ function AiStudioContent() {
                   setActiveTab(t.key);
                   setQuotaWarning(null);
                 }}
-                className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-extrabold transition ${
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
                   activeTab === t.key
                     ? 'bg-white text-indigo-700 shadow-sm'
-                    : 'bg-white/15 text-white hover:bg-white/25'
+                    : 'text-white/90 hover:bg-white/15 hover:text-white'
                 }`}
               >
                 <Icon className="h-4 w-4" />

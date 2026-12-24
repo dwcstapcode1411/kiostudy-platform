@@ -4,19 +4,105 @@
 
 :root {
   color-scheme: light;
+  --kio-surface: #f6f8fc;
+  --kio-indigo: #4f46e5;
+  --kio-sky: #0ea5e9;
+  --kio-amber: #f59e0b;
+  --kio-emerald: #10b981;
+}
+
+html {
+  scroll-behavior: smooth;
+  overflow-x: clip;
 }
 
 body {
   font-family: var(--font-be-vietnam), system-ui, -apple-system, sans-serif;
-  background-color: #ecf8ff;
+  background-color: #f6f8fc;
+  color: #0f172a;
+  overflow-x: clip;
+}
+
+/* Nền sáng ấm tinh tế với 2 điểm ánh sáng Indigo & Cyan rất nhẹ ở đầu trang */
+.kio-app-bg {
+  background-color: #f6f8fc;
+  background-image:
+    radial-gradient(ellipse 75% 42% at 14% 0%, rgba(79, 70, 229, 0.08), transparent 62%),
+    radial-gradient(ellipse 68% 38% at 86% 2%, rgba(14, 165, 233, 0.08), transparent 60%);
+  background-attachment: fixed;
 }
 
 /* Nền bầu trời xanh pastel & sao 4 cánh đồng bộ với logo chú voi KIOSTUDY */
 .bg-kio-sparkles {
-  background-color: #d5f0ff;
-  background-image: url('/bg-sparkles.svg');
-  background-size: 420px 420px;
-  background-repeat: repeat;
+  background-color: #eaf6ff;
+  background-image:
+    radial-gradient(ellipse 65% 50% at 15% 10%, rgba(79, 70, 229, 0.1), transparent 60%),
+    radial-gradient(ellipse 60% 50% at 88% 12%, rgba(14, 165, 233, 0.14), transparent 58%),
+    url('/bg-sparkles.svg');
+  background-size: cover, cover, 420px 420px;
+  background-repeat: no-repeat, no-repeat, repeat;
+}
+
+/* Thanh cuộn tinh gọn hiện đại */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.28);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(79, 70, 229, 0.45);
+}
+
+/* Ẩn thanh cuộn phụ trên thanh tab cuộn ngang mobile */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@layer components {
+  .kio-card {
+    @apply rounded-3xl border border-slate-200/80 bg-white shadow-kio-card;
+  }
+
+  .kio-card-hover {
+    @apply rounded-3xl border border-slate-200/80 bg-white shadow-kio-card transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-200/90 hover:shadow-kio-hover;
+  }
+
+  .kio-glass {
+    @apply border border-white/70 bg-white/85 backdrop-blur-xl shadow-kio-sm;
+  }
+
+  .kio-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#4338CA] via-[#4F46E5] to-[#6366F1] px-5 py-2.5 text-xs font-extrabold text-white shadow-kio-indigo ring-1 ring-inset ring-white/20 transition-all duration-150 hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-55;
+  }
+
+  .kio-btn-amber {
+    @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#F59E0B] to-[#FBBF24] px-5 py-2.5 text-xs font-extrabold text-slate-950 shadow-kio-amber ring-1 ring-inset ring-white/40 transition-all duration-150 hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-55;
+  }
+
+  .kio-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-200/90 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-sm transition-all duration-150 hover:border-indigo-200 hover:bg-indigo-50/40 hover:text-indigo-700 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-55;
+  }
+
+  .kio-input {
+    @apply w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-indigo-500 focus:outline-none focus:ring-4 focus:ring-indigo-500/15;
+  }
+
+  .kio-num {
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 /* Chống tràn ngang trên điện thoại cho khối công thức KaTeX dài */
@@ -27,6 +113,7 @@ body {
   padding-bottom: 0.25rem;
   max-width: 100%;
 }
+
 .rich-content .katex {
   font-size: 1.03em;
 }
@@ -47,6 +134,22 @@ body {
 
 .rotate-y-180 {
   transform: rotateY(180deg);
+}
+
+/* Safe-area cho thanh điều hướng đáy iPhone Safari */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @media print {

@@ -5,7 +5,7 @@ import React from 'react';
 export function Skeleton({ className = '' }: { className?: string }) {
   return (
     <div
-      className={`animate-pulse rounded-xl bg-slate-200/80 ${className}`}
+      className={`animate-pulse rounded-2xl bg-gradient-to-r from-slate-200/80 via-slate-100 to-slate-200/80 ${className}`}
       aria-hidden="true"
     />
   );
@@ -13,7 +13,7 @@ export function Skeleton({ className = '' }: { className?: string }) {
 
 export function CardSkeleton({ lines = 3 }: { lines?: number }) {
   return (
-    <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+    <div className="kio-card p-6">
       <Skeleton className="h-5 w-1/3" />
       <div className="mt-4 space-y-2.5">
         {Array.from({ length: lines }).map((_, idx) => (
@@ -30,7 +30,7 @@ export function CardSkeleton({ lines = 3 }: { lines?: number }) {
 export function PageSkeleton() {
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-      <Skeleton className="h-40 w-full rounded-3xl" />
+      <Skeleton className="h-44 w-full rounded-3xl" />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <CardSkeleton lines={2} />
         <CardSkeleton lines={2} />

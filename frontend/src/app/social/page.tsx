@@ -221,34 +221,40 @@ export default function SocialPage() {
 
   return (
     <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
-      <section className="rounded-3xl bg-gradient-to-r from-[#4F46E5] via-indigo-600 to-[#0EA5E9] p-6 text-white shadow-md sm:p-8">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-bold">
-          <Sparkles className="h-3.5 w-3.5 text-amber-300" /> MATCHING 1:1 &amp; POMODORO REALTIME
-        </span>
-        <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
-          Học tập Xã hội – Ghép bạn bù trừ lỗ hổng 3 trục
-        </h1>
-        <p className="mt-1 max-w-2xl text-xs text-indigo-100 sm:text-sm">
-          Thuật toán ghép cặp thông minh tìm bạn học cùng khối lớp có điểm mạnh bù trừ chính xác cho
-          3 trục Khái niệm – Thao tác – Đọc hiểu của bạn.
-        </p>
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#0284C7] p-6 text-white shadow-kio-hover sm:p-8">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full bg-sky-300/20 blur-3xl"
+        />
+        <div className="relative">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold ring-1 ring-white/20 backdrop-blur">
+            <Sparkles className="h-3.5 w-3.5 text-amber-300" /> MATCHING 1:1 &amp; POMODORO REALTIME
+          </span>
+          <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
+            Học tập Xã hội – Ghép bạn bù trừ lỗ hổng 3 trục
+          </h1>
+          <p className="mt-1 max-w-2xl text-xs text-indigo-100/95 sm:text-sm">
+            Thuật toán ghép cặp thông minh tìm bạn học cùng khối lớp có điểm mạnh bù trừ chính xác cho
+            3 trục Khái niệm – Thao tác – Đọc hiểu của bạn.
+          </p>
+        </div>
       </section>
 
       {notice && (
-        <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700">
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700">
           {notice}
         </div>
       )}
 
       {/* Matching 1:1 Section */}
-      <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+      <section className="kio-card p-6">
         <form onSubmit={(e) => void handleFindMatches(e)} className="grid gap-4 md:grid-cols-4">
           <div>
             <label className="mb-1.5 block text-xs font-bold text-slate-700">Khối lớp (6–12)</label>
             <select
               value={gradeLevel}
               onChange={(e) => setGradeLevel(Number(e.target.value))}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold"
+              className="kio-input font-semibold"
             >
               {[6, 7, 8, 9, 10, 11, 12].map((g) => (
                 <option key={g} value={g}>
@@ -263,7 +269,7 @@ export default function SocialPage() {
             <select
               value={subjectGradeId}
               onChange={(e) => setSubjectGradeId(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold"
+              className="kio-input font-semibold"
             >
               {subjects.map((s) => (
                 <option key={s.id} value={String(s.id)}>
@@ -278,7 +284,7 @@ export default function SocialPage() {
             <select
               value={targetExam}
               onChange={(e) => setTargetExam(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold"
+              className="kio-input font-semibold"
             >
               <option value="MIDTERM">Thi Giữa kỳ</option>
               <option value="FINAL">Thi Cuối kỳ</option>
@@ -292,7 +298,7 @@ export default function SocialPage() {
             <button
               type="submit"
               disabled={matchLoading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
+              className="kio-btn-primary w-full py-3 text-sm"
             >
               <Search className="h-4 w-4" />
               <span>{matchLoading ? 'Đang quét bạn học...' : 'Tìm bạn học 1:1'}</span>

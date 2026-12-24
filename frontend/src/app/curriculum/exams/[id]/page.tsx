@@ -294,6 +294,9 @@ export default function ExamRoomPage() {
   }
 
   const isLowTime = secondsLeft > 0 && secondsLeft <= 120;
+  const isWarnTime = secondsLeft > 120 && secondsLeft <= 300;
+  const examProgressPct =
+    questions.length > 0 ? Math.round((answeredCount / questions.length) * 100) : 0;
 
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
@@ -551,35 +554,56 @@ export default function ExamRoomPage() {
 
           {/* Right Column: Sticky Timer + Question Navigator */}
           <aside className="lg:col-span-4">
-            <div className="sticky top-20 space-y-5 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="kio-card sticky top-20 space-y-5 p-5">
               {/* Countdown Timer */}
               <div
-                className={`rounded-2xl p-4 text-center ${
+                className={`rounded-2xl p-4 text-center shadow-sm ${
                   isLowTime
-                    ? 'animate-pulse bg-rose-600 text-white'
-                    : 'bg-indigo-600 text-white'
+                    ? 'animate-pulse bg-gradient-to-r from-rose-600 to-rose-500 text-white'
+                    : isWarnTime
+                      ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950'
+                      : 'bg-gradient-to-r from-[#4338CA] to-[#4F46E5] text-white'
                 }`}
               >
                 <div className="flex items-center justify-center gap-1.5 text-xs font-bold opacity-90">
-                  {isLowTime ? (
-                    <AlertTriangle className="h-4 w-4 text-amber-300" />
+                  {isLowTime || isWarnTime ? (
+                    <AlertTriangle className="h-4 w-4" />
                   ) : (
                     <Clock className="h-4 w-4 text-amber-300" />
                   )}
-                  <span>{isLowTime ? 'Sắp hết thời gian!' : 'Thời gian còn lại'}</span>
+                  <span>
+                    {isLowTime
+                      ? 'Sắp hết thời gian!'
+                      : isWarnTime
+                        ? 'Còn dưới 5 phút'
+                        : 'Thời gian còn lại'}
+                  </span>
                 </div>
-                <div className="mt-1 font-mono text-3xl font-extrabold tracking-tight">
+                <div className="kio-num mt-1 font-mono text-3xl font-extrabold tracking-tight">
                   {formatTimer(secondsLeft)}
+                </div>
+              </div>
+
+              {/* Completion Progress Bar */}
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-xs font-extrabold text-slate-700">
+                  <span>Tiến độ hoàn thành</span>
+                  <span className="kio-num text-indigo-600">
+                    {answeredCount}/{questions.length} ({examProgressPct}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-indigo-600 to-emerald-500 transition-all duration-300"
+                    style={{ width: `${examProgressPct}%` }}
+                  />
                 </div>
               </div>
 
               {/* Navigator Grid */}
               <div>
-                <div className="mb-3 flex items-center justify-between text-xs font-extrabold text-slate-700">
-                  <span>Bảng điều hướng câu hỏi</span>
-                  <span className="text-indigo-600">
-                    {answeredCount}/{questions.length} đã làm
-                  </span>
+                <div className="mb-2.5 text-xs font-extrabold text-slate-700">
+                  Bảng điều hướng câu hỏi
                 </div>
 
                 <div className="grid grid-cols-5 gap-2">
@@ -591,7 +615,7 @@ export default function ExamRoomPage() {
                     if (isFlag) {
                       pill = 'border-amber-400 bg-amber-100 text-amber-900';
                     } else if (isDone) {
-                      pill = 'border-emerald-500 bg-emerald-500 text-white';
+                      pill = 'border-emerald-500 bg-emerald-500 text-white shadow-sm';
                     }
 
                     return (
@@ -599,7 +623,7 @@ export default function ExamRoomPage() {
                         key={q.id}
                         type="button"
                         onClick={() => scrollToQuestion(q.id)}
-                        className={`flex h-10 items-center justify-center rounded-xl border text-xs font-extrabold transition ${pill}`}
+                        className={`kio-num flex h-10 items-center justify-center rounded-xl border text-xs font-extrabold transition active:scale-95 ${pill}`}
                       >
                         {idx + 1}
                       </button>
@@ -624,7 +648,7 @@ export default function ExamRoomPage() {
                 type="button"
                 disabled={submitting}
                 onClick={handleRequestSubmit}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3.5 text-sm font-extrabold text-white shadow-md transition hover:bg-indigo-700 disabled:opacity-60"
+                className="kio-btn-primary w-full py-3.5 text-sm"
               >
                 <Send className="h-4 w-4" />
                 <span>{submitting ? 'Đang chấm điểm...' : 'Nộp bài ngay'}</span>

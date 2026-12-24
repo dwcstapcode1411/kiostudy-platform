@@ -41,8 +41,8 @@ export default function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
     const homePath = getRoleHomePath(user.role);
     return (
       <main className="mx-auto flex min-h-[70vh] max-w-xl items-center justify-center px-4 py-12">
-        <div className="w-full rounded-3xl border border-rose-100 bg-white p-8 text-center shadow-sm">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+        <div className="kio-card w-full border-rose-100 p-8 text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-500 to-rose-600 text-white shadow-md shadow-rose-500/25">
             <ShieldAlert className="h-7 w-7" />
           </div>
           <h1 className="mt-4 text-xl font-extrabold text-slate-900">
@@ -56,14 +56,14 @@ export default function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <Link
               href={homePath}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-extrabold text-white transition hover:bg-indigo-700"
+              className="kio-btn-primary px-5 py-2.5 text-sm"
             >
               <ArrowLeft className="h-4 w-4" />
               Quay về không gian của bạn
             </Link>
             <Link
               href="/"
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50"
+              className="kio-btn-secondary px-4 py-2.5 text-sm"
             >
               Về trang chủ
             </Link>

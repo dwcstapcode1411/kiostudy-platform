@@ -313,39 +313,45 @@ function SchoolPortalContent() {
 
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-      <section className="rounded-3xl bg-gradient-to-r from-[#4F46E5] via-indigo-600 to-emerald-600 p-6 text-white shadow-md sm:p-8">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold">
-          <Building2 className="h-3.5 w-3.5 text-amber-300" /> CỔNG NHÀ TRƯỜNG &amp; BAN CHUYÊN MÔN
-        </span>
-        <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">{user?.full_name}</h1>
-        <p className="mt-1 text-xs text-indigo-100 sm:text-sm">
-          Kiểm duyệt Cố vấn giáo viên bước 3, chuẩn hóa ngân hàng đề GDPT 2018 và tổ chức giải đấu
-          học thuật cấp trường.
-        </p>
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#059669] p-6 text-white shadow-kio-hover sm:p-8">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full bg-emerald-300/20 blur-3xl"
+        />
+        <div className="relative">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold ring-1 ring-white/20 backdrop-blur">
+            <Building2 className="h-3.5 w-3.5 text-amber-300" /> CỔNG NHÀ TRƯỜNG &amp; BAN CHUYÊN MÔN
+          </span>
+          <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">{user?.full_name}</h1>
+          <p className="mt-1 text-xs text-indigo-100/95 sm:text-sm">
+            Kiểm duyệt Cố vấn giáo viên bước 3, chuẩn hóa ngân hàng đề GDPT 2018 và tổ chức giải đấu
+            học thuật cấp trường.
+          </p>
 
-        <div className="mt-5 flex flex-wrap gap-2">
-          {[
-            { key: 'mentors' as const, label: '1. Kiểm duyệt Cố vấn (Bước 3)', icon: Award },
-            { key: 'curriculum' as const, label: '2. Ngân hàng Học liệu & Đề thi', icon: BookOpen },
-            { key: 'arena' as const, label: '3. Giải đấu Học thuật Trường / CLB', icon: Swords },
-          ].map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setActiveTab(t.key)}
-                className={`inline-flex items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-extrabold transition ${
-                  activeTab === t.key
-                    ? 'bg-white text-indigo-700 shadow-sm'
-                    : 'bg-white/15 text-white hover:bg-white/25'
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
+          <div className="mt-5 inline-flex flex-wrap gap-1.5 rounded-2xl bg-slate-950/20 p-1.5 ring-1 ring-white/15 backdrop-blur">
+            {[
+              { key: 'mentors' as const, label: '1. Kiểm duyệt Cố vấn (Bước 3)', icon: Award },
+              { key: 'curriculum' as const, label: '2. Ngân hàng Học liệu & Đề thi', icon: BookOpen },
+              { key: 'arena' as const, label: '3. Giải đấu Học thuật Trường / CLB', icon: Swords },
+            ].map((t) => {
+              const Icon = t.icon;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setActiveTab(t.key)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+                    activeTab === t.key
+                      ? 'bg-white text-indigo-700 shadow-sm'
+                      : 'text-white/90 hover:bg-white/15 hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  <span>{t.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
 

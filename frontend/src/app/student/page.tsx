@@ -150,28 +150,45 @@ function StudentDashboardContent() {
   const latestDiag = summary?.recent_diagnoses?.[0] || null;
   const sub = summary?.subscription;
 
+  const greetingByHour = (() => {
+    const h = new Date().getHours();
+    if (h < 12) return 'Chào buổi sáng';
+    if (h < 18) return 'Chào buổi chiều';
+    return 'Chào buổi tối';
+  })();
+
   return (
-    <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
+    <main className="mx-auto max-w-7xl space-y-7 px-4 py-7 sm:px-6 sm:py-8">
       {error && (
-        <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700">
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700">
           {error}
         </div>
       )}
 
-      {/* Top Profile Banner */}
+      {/* Top Profile Banner — Bento Indigo Hero */}
       <section className="grid gap-6 lg:grid-cols-12">
-        <div className="flex flex-col justify-between rounded-3xl bg-gradient-to-br from-[#4F46E5] via-indigo-600 to-[#0EA5E9] p-6 text-white shadow-lg sm:p-8 lg:col-span-8">
-          <div className="flex flex-wrap items-center gap-5">
+        <div className="relative flex flex-col justify-between overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#0284C7] p-6 text-white shadow-kio-hover sm:p-8 lg:col-span-8">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full bg-sky-300/20 blur-3xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-20 left-1/3 h-48 w-48 rounded-full bg-amber-300/15 blur-3xl"
+          />
+
+          <div className="relative flex flex-wrap items-center gap-5">
             <div className="relative">
-              <AvatarSvg
-                avatarJson={summary?.student_profile?.avatar_json || user.student_profile?.avatar_json}
-                items={avatarItems}
-                size="lg"
-                className="ring-4 ring-white/40"
-              />
+              <div className="rounded-full p-1 ring-4 ring-white/30 shadow-xl">
+                <AvatarSvg
+                  avatarJson={summary?.student_profile?.avatar_json || user.student_profile?.avatar_json}
+                  items={avatarItems}
+                  size="lg"
+                />
+              </div>
               <Link
                 href="/student/avatar"
-                className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-md transition hover:bg-amber-300"
+                className="absolute -bottom-1 -right-1 flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-amber-300 to-amber-500 text-slate-950 shadow-lg ring-2 ring-white transition hover:scale-105"
                 title="Tùy biến Avatar Gen Z"
               >
                 <Palette className="h-4 w-4" />
@@ -180,7 +197,7 @@ function StudentDashboardContent() {
 
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-white/15 px-3 py-0.5 text-xs font-bold backdrop-blur">
+                <span className="rounded-full bg-white/15 px-3 py-0.5 text-xs font-extrabold backdrop-blur ring-1 ring-white/20">
                   Khối lớp {summary?.student_profile?.grade_level || user.student_profile?.grade_level || 10}
                 </span>
                 {(summary?.arena_rank || user.student_profile?.arena_rank) && (
@@ -192,7 +209,7 @@ function StudentDashboardContent() {
                   </Link>
                 )}
                 {sub && (
-                  <span className="rounded-full bg-amber-400/25 px-3 py-0.5 text-xs font-extrabold text-amber-200">
+                  <span className="rounded-full bg-amber-400/25 px-3 py-0.5 text-xs font-extrabold text-amber-100 ring-1 ring-amber-300/30">
                     {sub.source === 'COMBO'
                       ? `${sub.effective_tier || 'PLUS'} (Combo nhóm)`
                       : sub.plan_name}
@@ -203,46 +220,50 @@ function StudentDashboardContent() {
                 )}
               </div>
 
-              <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
-                Chào {user.full_name}!
+              <h1 className="mt-2.5 text-2xl font-extrabold tracking-tight sm:text-3xl">
+                {greetingByHour}, {user.full_name}!
               </h1>
-              <p className="mt-1 text-xs text-indigo-100 sm:text-sm">
+              <p className="mt-1 text-xs text-indigo-100/95 sm:text-sm">
                 {user.school_name || 'THPT Phan Huy Chú – Đống Đa'} · Học tập có khó, có bạn đây!
               </p>
             </div>
           </div>
 
-          {/* Gamification Counters */}
-          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-2xl bg-white/15 p-3.5 backdrop-blur-sm">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+          {/* 4 Frosted Gamification Counters */}
+          <div className="relative mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-2xl border border-white/15 bg-white/12 p-3.5 backdrop-blur-md">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-300">
                 <Flame className="h-4 w-4" /> Streak
               </div>
-              <div className="mt-1 text-2xl font-extrabold">{summary?.streak_days ?? 0} ngày</div>
+              <div className="kio-num mt-1 text-2xl font-extrabold">{summary?.streak_days ?? 0} ngày</div>
             </div>
-            <div className="rounded-2xl bg-white/15 p-3.5 backdrop-blur-sm">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-sky-200">
+            <div className="rounded-2xl border border-white/15 bg-white/12 p-3.5 backdrop-blur-md">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-sky-200">
                 <Trophy className="h-4 w-4" /> Điểm XP
               </div>
-              <div className="mt-1 text-2xl font-extrabold">{summary?.xp_points ?? 0}</div>
-            </div>
-            <div className="rounded-2xl bg-white/15 p-3.5 backdrop-blur-sm">
-              <div className="text-xs font-bold text-indigo-100">Đề đã làm</div>
-              <div className="mt-1 text-2xl font-extrabold">
-                {summary?.study_stats.exams_completed ?? 0}
+              <div className="kio-num mt-1 text-2xl font-extrabold">
+                {(summary?.xp_points ?? 0).toLocaleString('vi-VN')}
               </div>
             </div>
-            <div className="rounded-2xl bg-white/15 p-3.5 backdrop-blur-sm">
-              <div className="text-xs font-bold text-indigo-100">Phút tập trung</div>
-              <div className="mt-1 text-2xl font-extrabold">
+            <div className="rounded-2xl border border-white/15 bg-white/12 p-3.5 backdrop-blur-md">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-200">
+                <Swords className="h-4 w-4" /> Đấu trường
+              </div>
+              <div className="kio-num mt-1 text-2xl font-extrabold">
+                {(summary?.arena_points ?? user.student_profile?.arena_points ?? 0).toLocaleString('vi-VN')}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-white/15 bg-white/12 p-3.5 backdrop-blur-md">
+              <div className="text-[11px] font-bold text-indigo-100">Phút tập trung</div>
+              <div className="kio-num mt-1 text-2xl font-extrabold">
                 {summary?.study_stats.focused_minutes ?? 0}p
               </div>
             </div>
           </div>
         </div>
 
-        {/* Right Side: Parent Invite Code + Avatar Link */}
-        <div className="flex flex-col justify-between gap-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-4">
+        {/* Right Side: Parent Invite Code + Combo & Avatar Quick Cards */}
+        <div className="kio-card flex flex-col justify-between gap-4 p-6 lg:col-span-4">
           <div>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700">
               <Sparkles className="h-3.5 w-3.5" /> LIÊN KẾT PHỤ HUYNH

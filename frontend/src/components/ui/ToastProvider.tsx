@@ -23,27 +23,36 @@ const ToastContext = createContext<ToastContextValue | undefined>(undefined);
 
 const VARIANT_STYLES: Record<
   ToastVariant,
-  { container: string; icon: React.ComponentType<{ className?: string }>; iconColor: string }
+  {
+    container: string;
+    icon: React.ComponentType<{ className?: string }>;
+    iconWrap: string;
+    accent: string;
+  }
 > = {
   success: {
-    container: 'border-emerald-200 bg-white text-slate-900 shadow-lg shadow-emerald-900/5',
+    container: 'border-emerald-200/80 bg-white/95 shadow-kio-hover',
     icon: CheckCircle2,
-    iconColor: 'text-emerald-600',
+    iconWrap: 'bg-emerald-100 text-emerald-700',
+    accent: 'bg-emerald-500',
   },
   error: {
-    container: 'border-rose-200 bg-white text-slate-900 shadow-lg shadow-rose-900/5',
+    container: 'border-rose-200/80 bg-white/95 shadow-kio-hover',
     icon: XCircle,
-    iconColor: 'text-rose-600',
+    iconWrap: 'bg-rose-100 text-rose-700',
+    accent: 'bg-rose-500',
   },
   warning: {
-    container: 'border-amber-200 bg-white text-slate-900 shadow-lg shadow-amber-900/5',
+    container: 'border-amber-200/80 bg-white/95 shadow-kio-hover',
     icon: AlertTriangle,
-    iconColor: 'text-amber-500',
+    iconWrap: 'bg-amber-100 text-amber-700',
+    accent: 'bg-amber-500',
   },
   info: {
-    container: 'border-sky-200 bg-white text-slate-900 shadow-lg shadow-sky-900/5',
+    container: 'border-sky-200/80 bg-white/95 shadow-kio-hover',
     icon: Info,
-    iconColor: 'text-sky-600',
+    iconWrap: 'bg-sky-100 text-sky-700',
+    accent: 'bg-sky-500',
   },
 };
 
@@ -81,7 +90,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="no-print pointer-events-none fixed right-4 top-20 z-[100] flex w-full max-w-sm flex-col gap-2.5"
+        className="no-print pointer-events-none fixed right-3 top-20 z-[100] flex w-[calc(100%-1.5rem)] max-w-sm flex-col gap-2.5 sm:right-4"
       >
         {toasts.map((t) => {
           const style = VARIANT_STYLES[t.variant];
@@ -89,16 +98,21 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           return (
             <div
               key={t.id}
-              className={`pointer-events-auto flex items-start gap-3 rounded-2xl border p-3.5 transition-all duration-300 ${style.container}`}
+              className={`pointer-events-auto relative flex items-start gap-3 overflow-hidden rounded-2xl border p-3.5 backdrop-blur-xl animate-fade-in-up ${style.container}`}
             >
-              <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${style.iconColor}`} />
-              <p className="flex-1 text-xs font-semibold leading-relaxed text-slate-800">
+              <span className={`absolute inset-y-0 left-0 w-1 ${style.accent}`} />
+              <div
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${style.iconWrap}`}
+              >
+                <Icon className="h-4 w-4" />
+              </div>
+              <p className="flex-1 pt-0.5 text-xs font-semibold leading-relaxed text-slate-800">
                 {t.message}
               </p>
               <button
                 type="button"
                 onClick={() => dismiss(t.id)}
-                className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
                 aria-label="Đóng thông báo"
               >
                 <X className="h-3.5 w-3.5" />

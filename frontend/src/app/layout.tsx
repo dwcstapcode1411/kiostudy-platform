@@ -5,6 +5,7 @@ import './globals.css';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { ToastProvider } from '@/components/ui/ToastProvider';
 import AppNavbar from '@/components/AppNavbar';
+import MobileBottomNav from '@/components/MobileBottomNav';
 
 const beVietnamPro = Be_Vietnam_Pro({
   subsets: ['latin', 'vietnamese'],
@@ -33,11 +34,12 @@ export default function RootLayout({
       <head>
         <meta charSet="utf-8" />
       </head>
-      <body className="min-h-screen bg-[#ECF8FF] font-sans text-slate-900 antialiased">
+      <body className="kio-app-bg min-h-screen font-sans text-slate-900 antialiased selection:bg-indigo-100 selection:text-indigo-900">
         <AuthProvider>
           <ToastProvider>
             <AppNavbar />
-            {children}
+            <div className="min-h-[calc(100vh-4rem)] pb-24 md:pb-0">{children}</div>
+            <MobileBottomNav />
           </ToastProvider>
         </AuthProvider>
       </body>
