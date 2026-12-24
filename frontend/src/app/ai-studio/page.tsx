@@ -31,9 +31,8 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import {
-  MeadowHeroBackdrop,
+  OceanSectionBackdrop,
   WildlifeMascot,
-  WoodenSignBadge,
 } from '@/components/theme/WildlifeTheme';
 
 interface SubjectOption {
@@ -621,35 +620,35 @@ function AiStudioContent() {
 
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-      {/* Header + Quota Bar — Sky & Meadow với Bạn Voi trợ lý */}
-      <section className="relative overflow-hidden rounded-3xl border-2 border-[#C3E6F8] p-6 pb-12 text-slate-900 shadow-kio-card sm:p-7 sm:pb-14">
-        <MeadowHeroBackdrop compact />
+      {/* Header + Quota Bar — Sinh cảnh Đại dương Tri thức với Bạn Cá voi thông thái */}
+      <section className="relative overflow-hidden rounded-[28px] border-2 border-[#BFE8F7] p-6 pb-12 text-[#1B3142] shadow-kio-ocean sm:p-7 sm:pb-14">
+        <OceanSectionBackdrop compact />
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <WildlifeMascot animal="elephant" size={76} className="hidden sm:block" />
+            <WildlifeMascot animal="whale" size={82} className="hidden sm:block" />
             <div>
-              <WoodenSignBadge icon={<Sparkles className="h-3.5 w-3.5" />}>
-                TRỢ LÝ AI SƯ PHẠM · ĐỊNH HƯỚNG TƯ DUY
-              </WoodenSignBadge>
-              <h1 className="font-display mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+              <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#93E2FA] bg-white/95 px-3.5 py-1 text-xs font-extrabold text-[#1B3142] shadow-kio-sm">
+                <Sparkles className="h-3.5 w-3.5 text-[#0284C7]" /> ĐẠI DƯƠNG TRI THỨC · AI ĐỊNH HƯỚNG TƯ DUY
+              </span>
+              <h1 className="kio-title-sticker-ocean mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
                 Trung tâm Trợ lý AI KIOSTUDY
               </h1>
             </div>
           </div>
 
           {quota && (
-            <div className="kio-num min-w-[260px] rounded-2xl border-2 border-[#C9EAA9] bg-white/95 p-3.5 shadow-kio-sm">
-              <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900">
+            <div className="kio-num min-w-[260px] rounded-2xl border-2 border-[#BFE8F7] bg-white/95 p-3.5 shadow-kio-sm">
+              <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-[#1B3142]">
                 <span>
                   {quota.used_today} / {quota.daily_limit} lượt AI hôm nay
                 </span>
-                <span className="rounded-full bg-[#FFF4D6] px-2.5 py-0.5 text-[10px] font-extrabold text-[#8A5634] ring-1 ring-[#FDE09B]">
+                <span className="rounded-full bg-[#1B3142] px-2.5 py-0.5 text-[10px] font-extrabold text-[#FDB827]">
                   {quota.plan_code}
                 </span>
               </div>
-              <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-meadow-100">
+              <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-ocean-100">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#4F9A1F] via-[#66B821] to-[#FDB827] transition-all duration-300"
+                  className="h-full rounded-full bg-gradient-to-r from-[#0284C7] via-[#468216] to-[#FDB827] transition-all duration-300"
                   style={{ width: `${quotaPct}%` }}
                 />
               </div>
@@ -657,8 +656,8 @@ function AiStudioContent() {
           )}
         </div>
 
-        {/* 3 Segmented Pill Tabs */}
-        <div className="relative mt-6 inline-flex flex-wrap gap-1.5 rounded-2xl border-2 border-[#D4EBF7] bg-white/90 p-1.5 shadow-kio-sm">
+        {/* 3 Segmented Pill Tabs — Navy điểm nhấn */}
+        <div className="relative mt-6 inline-flex flex-wrap gap-1.5 rounded-2xl border-2 border-[#BFE8F7] bg-white/95 p-1.5 shadow-kio-sm">
           {[
             { key: 'diagnose' as const, label: '1. Chẩn đoán 3 trục lỗi', icon: BrainCircuit },
             { key: 'review' as const, label: '2. Flashcard 3D & Luyện nhanh', icon: Layers },
@@ -673,10 +672,10 @@ function AiStudioContent() {
                   setActiveTab(t.key);
                   setQuotaWarning(null);
                 }}
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold transition duration-200 ${
                   activeTab === t.key
-                    ? 'bg-gradient-to-b from-[#4F9A1F] to-[#3F8417] text-white shadow-sm'
-                    : 'text-slate-700 hover:bg-meadow-50 hover:text-meadow-800'
+                    ? 'bg-[#1B3142] text-white shadow-sm'
+                    : 'text-[#1B3142] hover:bg-ocean-100'
                 }`}
               >
                 <Icon className="h-4 w-4" />

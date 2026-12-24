@@ -75,6 +75,16 @@ const config: Config = {
           700: '#6B3E26',
           800: '#522F1C',
         },
+        ocean: {
+          50: '#EFFBFF',
+          100: '#DFF7FF',
+          200: '#C4F1FF',
+          300: '#93E2FA',
+          coral: '#FF80B5',
+          seaweed: '#68B82E',
+          navy: '#1B3142',
+          deep: '#132431',
+        },
         ink: {
           DEFAULT: '#1B2A1E',
           body: '#3F5243',
@@ -84,8 +94,9 @@ const config: Config = {
       },
       boxShadow: {
         'kio-sm': '0 1px 2px rgba(27, 42, 30, 0.05), 0 4px 12px -4px rgba(27, 42, 30, 0.06)',
-        'kio-card': '0 6px 0 rgba(59, 122, 20, 0.07), 0 14px 30px -18px rgba(27, 42, 30, 0.18)',
-        'kio-hover': '0 8px 0 rgba(59, 122, 20, 0.09), 0 22px 40px -18px rgba(27, 42, 30, 0.22)',
+        'kio-card': '0 6px 0 rgba(70, 130, 22, 0.07), 0 14px 30px -18px rgba(27, 42, 30, 0.18)',
+        'kio-hover': '0 8px 0 rgba(70, 130, 22, 0.10), 0 22px 40px -18px rgba(27, 42, 30, 0.22)',
+        'kio-ocean': '0 6px 0 rgba(27, 49, 66, 0.08), 0 14px 30px -18px rgba(27, 49, 66, 0.22)',
         'kio-savanna': '0 6px 0 rgba(107, 62, 38, 0.07), 0 14px 30px -18px rgba(82, 47, 28, 0.18)',
         'kio-indigo': '0 6px 18px -6px rgba(63, 132, 23, 0.45)',
         'kio-amber': '0 6px 18px -6px rgba(245, 158, 11, 0.45)',

@@ -20,6 +20,7 @@ import {
   ScanLine,
   ShieldCheck,
   Sparkles,
+  Star,
   Swords,
   Target,
   TrendingUp,
@@ -32,7 +33,9 @@ import { useToast } from '@/components/ui/ToastProvider';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import {
   MeadowHeroBackdrop,
+  OceanSectionBackdrop,
   SavannaBackdrop,
+  SavannaCommunityBackdrop,
   WildlifeMascot,
   WoodenSignBadge,
 } from '@/components/theme/WildlifeTheme';
@@ -61,6 +64,33 @@ interface CatalogStats {
   exams_count?: number;
   verified_mentors_count?: number;
 }
+
+interface FeaturedMentor {
+  user_id: number;
+  full_name: string;
+  school_name: string | null;
+  mentor_type: 'HSG' | 'UNIVERSITY_STUDENT' | 'TEACHER' | string;
+  bio: string | null;
+  subjects_json: string[] | null;
+  hourly_rate: string | number;
+  rating_avg: string | number;
+}
+
+const MENTOR_TYPE_VI: Record<string, string> = {
+  TEACHER: 'Giáo viên',
+  UNIVERSITY_STUDENT: 'Sinh viên giỏi',
+  HSG: 'Học sinh giỏi / Cựu HSG',
+};
+
+const SUBJECT_TAG_VI: Record<string, string> = {
+  TOAN: 'Toán học',
+  VAT_LI: 'Vật lí',
+  HOA_HOC: 'Hóa học',
+  TIENG_ANH: 'Tiếng Anh',
+  NGU_VAN: 'Ngữ văn',
+  SINH_HOC: 'Sinh học',
+  KHTN: 'KHTN',
+};
 
 const FAQ_ITEMS = [
   {
@@ -93,6 +123,7 @@ export default function LandingPage() {
   const [plans, setPlans] = useState<BillingPlan[]>([]);
   const [comboPlans, setComboPlans] = useState<BillingPlan[]>([]);
   const [stats, setStats] = useState<CatalogStats>({});
+  const [featuredMentors, setFeaturedMentors] = useState<FeaturedMentor[]>([]);
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'semester'>('monthly');
   const [subscribingCode, setSubscribingCode] = useState<string | null>(null);
   const [pendingComboPlan, setPendingComboPlan] = useState<BillingPlan | null>(null);
@@ -101,10 +132,13 @@ export default function LandingPage() {
   useEffect(() => {
     async function loadData() {
       try {
-        const [plansRes, ovRes] = await Promise.all([
+        const [plansRes, ovRes, mentorsRes] = await Promise.all([
           apiFetch<{ plans?: BillingPlan[] }>('/api/billing/plans', { skipAuth: true }),
           apiFetch<{ stats?: CatalogStats }>('/api/catalog/overview', { skipAuth: true }).catch(
             () => ({ stats: {} })
+          ),
+          apiFetch<{ mentors?: FeaturedMentor[] }>('/api/mentors', { skipAuth: true }).catch(
+            () => ({ mentors: [] })
           ),
         ]);
         if (Array.isArray(plansRes.plans)) {
@@ -124,6 +158,9 @@ export default function LandingPage() {
           );
         }
         if (ovRes?.stats) setStats(ovRes.stats);
+        if (Array.isArray(mentorsRes?.mentors)) {
+          setFeaturedMentors(mentorsRes.mentors.slice(0, 3));
+        }
       } catch {
         // Keep graceful fallback UI
       }
@@ -180,9 +217,9 @@ export default function LandingPage() {
                 </WoodenSignBadge>
               </div>
 
-              <h1 className="kio-storybook-title text-4xl font-extrabold leading-[1.1] tracking-[-0.01em] sm:text-5xl lg:text-[58px]">
+              <h1 className="kio-title-sticker text-4xl font-extrabold leading-[1.1] tracking-[-0.01em] sm:text-5xl lg:text-[58px]">
                 <span className="block">Học tập có khó,</span>
-                <span className="block whitespace-nowrap text-[#4A931C]">có bạn đây</span>
+                <span className="block whitespace-nowrap text-[#468216]">có bạn đây</span>
               </h1>
 
               <p className="max-w-[54ch] rounded-2xl bg-white/75 px-4 py-3 text-base leading-relaxed text-slate-800 shadow-kio-sm backdrop-blur-sm sm:text-[17px]">
@@ -256,7 +293,7 @@ export default function LandingPage() {
 
             {/* Right: Storybook Interactive Preview Card (0px đè chữ) + Bạn Voi & Thỏ đồng hành */}
             <div className="lg:col-span-6">
-              <div className="mx-auto max-w-lg rounded-3xl border-2 border-[#C3E6F8] bg-white p-5 shadow-kio-hover sm:p-6">
+              <div className="mx-auto max-w-lg rounded-[28px] border-2 border-[#C3E6F8] bg-white p-5 shadow-kio-hover sm:p-6">
                 <div className="flex items-center justify-between gap-3 border-b-2 border-[#EDF6FB] pb-4">
                   <div className="flex items-center gap-3">
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#4F9A1F] to-[#3B7A14] text-white shadow-sm">
@@ -380,216 +417,467 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ==================== 2. BENTO GRID 6 GIÁ TRỊ LÕI ==================== */}
-      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
-        <div className="mx-auto max-w-2xl text-center">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-extrabold text-indigo-700 ring-1 ring-indigo-200/70">
-            <Sparkles className="h-3.5 w-3.5 text-amber-500" /> HỆ SINH THÁI HỌC TẬP TOÀN DIỆN
-          </span>
-          <h2 className="kio-h2 mt-3">
-            Mọi công cụ học sinh lớp 6–12 cần, gọn trong một nền tảng
-          </h2>
-          <p className="mx-auto mt-2.5 max-w-[54ch] text-base leading-relaxed text-slate-600">
-            Thiết kế khoa học giúp học sinh tự phát hiện chỗ hổng, học cùng bạn đúng mục tiêu và
-            tiến bộ bền vững mỗi tuần.
-          </p>
-        </div>
+      {/* ==================== 2. ĐẠI DƯƠNG TRI THỨC — VÌ SAO HỌC SINH HAY HỔNG KIẾN THỨC? (3.JPG & 4.JPG) ==================== */}
+      <section className="relative overflow-hidden border-b-2 border-[#BFE8F7] py-16 lg:py-20">
+        <OceanSectionBackdrop />
 
-        <div className="mt-10 grid gap-5 lg:grid-cols-12">
-          {/* Card 1: AI X-Quang 3 dạng lỗi (Wide 7-col) */}
-          <div className="kio-card-hover flex flex-col justify-between p-6 lg:col-span-7">
-            <div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#4F9A1F] to-[#3B7A14] text-white shadow-sm">
-                <BrainCircuit className="h-5 w-5" />
-              </div>
-              <h3 className="mt-4 text-lg font-bold text-slate-900">
-                AI X-Quang 3 dạng lỗi &amp; Gợi mở Socratic
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                Chụp ảnh bài làm sai hoặc dán câu hỏi — AI chỉ rõ tỷ lệ lỗ hổng Khái niệm, Thao tác
-                và Đọc hiểu, tự sinh Flashcard 3D ôn tập và dẫn dắt tư duy từng bước thay vì giải hộ.
+        <div className="relative mx-auto max-w-7xl px-4 sm:px-6">
+          <div className="grid items-center gap-10 lg:grid-cols-12">
+            {/* Cột trái: Tiêu đề Ocean + Minh họa Cá voi xanh, Kỳ lân biển & Hải cẩu (0px đè chữ) */}
+            <div className="space-y-5 lg:col-span-5">
+              <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#93E2FA] bg-white/95 px-3.5 py-1 text-xs font-extrabold text-[#1B3142] shadow-kio-sm">
+                <BrainCircuit className="h-3.5 w-3.5 text-[#0284C7]" /> ĐẠI DƯƠNG TRI THỨC · AI X-QUANG
+              </span>
+              <h2 className="kio-title-sticker-ocean text-3xl font-extrabold leading-tight sm:text-4xl">
+                Vì sao học sinh hay hổng kiến thức?
+              </h2>
+              <p className="max-w-[46ch] rounded-2xl bg-white/80 px-4 py-3 text-sm leading-relaxed text-[#1B3142] shadow-kio-sm backdrop-blur-sm sm:text-base">
+                Làm nhiều bài tập nhưng vẫn sai lặp lại vì không biết mình đang đứt gãy ở khâu nào.
+                KIOSTUDY dùng AI Socratic soi rõ gốc rễ thay vì đưa đáp án chép sẵn.
               </p>
-            </div>
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-              <div className="flex flex-wrap gap-2 text-[11px] font-bold">
-                <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-indigo-700">Chẩn đoán 3 trục</span>
-                <span className="rounded-full bg-sky-50 px-2.5 py-1 text-sky-700">Flashcard 3D</span>
-                <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-800">Socratic nhiều lượt</span>
-              </div>
-              <Link href="/ai-studio" className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 hover:text-indigo-800">
-                <span>Mở AI Studio</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </div>
-          </div>
 
-          {/* Card 2: Kho đề & AI Quét đề thi (5-col) */}
-          <div className="kio-card-hover flex flex-col justify-between p-6 lg:col-span-5">
-            <div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-cyan-600 text-white shadow-md shadow-sky-500/25">
-                <ScanLine className="h-5 w-5" />
+              {/* Khu vực minh họa tách biệt hoàn toàn với chữ */}
+              <div className="flex items-end justify-around rounded-[28px] border-2 border-[#BFE8F7] bg-white/75 px-4 py-4 shadow-kio-ocean backdrop-blur-sm">
+                <WildlifeMascot animal="whale" size={108} />
+                <WildlifeMascot animal="narwhal" size={96} />
+                <WildlifeMascot animal="seal" size={72} className="hidden sm:block" />
               </div>
-              <h3 className="mt-4 text-lg font-bold text-slate-900">
-                Kho đề GDPT 2018 &amp; AI Quét đề thi
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                Luyện thi đủ 3 dạng Trắc nghiệm, Đúng/Sai và Trả lời ngắn hiển thị chuẩn công thức
-                Toán KaTeX. Tải ảnh/file đề giấy lên để AI tự bóc tách thành bộ đề luyện tập tức thì.
-              </p>
             </div>
-            <div className="mt-5 border-t border-slate-100 pt-4">
-              <Link href="/curriculum" className="inline-flex items-center gap-1 text-xs font-bold text-sky-700 hover:text-sky-900">
-                <span>Khám phá Kho đề 6–12</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </div>
-          </div>
 
-          {/* Card 3: Đấu trường Quiz 5 bậc (4-col) */}
-          <div className="kio-card-hover flex flex-col justify-between p-6 lg:col-span-4">
-            <div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 shadow-kio-amber">
-                <Swords className="h-5 w-5" />
+            {/* Cột phải: 3 Thẻ Trắng bo lớn + 1 Thẻ Xanh Navy đậm (#1B3142) làm Contrast Anchor */}
+            <div className="grid gap-4 sm:grid-cols-2 lg:col-span-7">
+              <div className="kio-card-ocean flex flex-col justify-between p-6 transition-all duration-200 ease-out hover:-translate-y-0.5">
+                <div>
+                  <span className="inline-flex rounded-full bg-ocean-100 px-3 py-1 text-[11px] font-extrabold text-[#1B3142]">
+                    Trục 01 · Nền tảng
+                  </span>
+                  <h3 className="mt-3 text-base font-extrabold text-[#1B3142]">
+                    Hổng Khái niệm &amp; Định lý
+                  </h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                    Thuộc công thức máy móc nhưng chưa hiểu bản chất và điều kiện áp dụng nên gặp
+                    bài biến đổi nhẹ là khựng lại.
+                  </p>
+                </div>
+                <Link href="/ai-studio" className="mt-4 inline-flex items-center gap-1 text-xs font-extrabold text-[#0284C7] hover:text-[#1B3142]">
+                  <span>Quét lỗ hổng khái niệm</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
               </div>
-              <h3 className="mt-4 text-base font-bold text-slate-900">
-                Đấu trường Quiz 5 bậc hạng
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                Thi đấu tốc độ cùng bạn bè theo thời gian thực, giữ chuỗi Streak, leo Bục Top 1–2–3
-                và thăng hạng từ Đồng lên Kim Cương.
-              </p>
-            </div>
-            <Link href="/arena" className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-amber-700 hover:text-amber-900">
-              <span>Vào Đấu trường</span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
 
-          {/* Card 4: Học nhóm Pomodoro 1:1 (4-col) */}
-          <div className="kio-card-hover flex flex-col justify-between p-6 lg:col-span-4">
-            <div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/25">
-                <Clock className="h-5 w-5" />
+              <div className="kio-card-ocean flex flex-col justify-between p-6 transition-all duration-200 ease-out hover:-translate-y-0.5">
+                <div>
+                  <span className="inline-flex rounded-full bg-sky-100 px-3 py-1 text-[11px] font-extrabold text-sky-900">
+                    Trục 02 · Kỹ năng
+                  </span>
+                  <h3 className="mt-3 text-base font-extrabold text-[#1B3142]">
+                    Lỗi Thao tác &amp; Biến đổi
+                  </h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                    Nhầm dấu, quên điều kiện xác định hoặc biến đổi đại số thiếu bước khiến mất điểm
+                    đáng tiếc trong phòng thi.
+                  </p>
+                </div>
+                <Link href="/curriculum" className="mt-4 inline-flex items-center gap-1 text-xs font-extrabold text-[#0284C7] hover:text-[#1B3142]">
+                  <span>Luyện đề GDPT 2018</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
               </div>
-              <h3 className="mt-4 text-base font-bold text-slate-900">
-                Matching 1:1 &amp; Phòng Pomodoro
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                Ghép đôi bạn học bù trừ lỗ hổng kiến thức, đồng bộ đồng hồ Pomodoro 25/5 và theo
-                dõi chéo mục tiêu hoàn thành bài tập mỗi tối.
-              </p>
-            </div>
-            <Link href="/social" className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-emerald-700 hover:text-emerald-900">
-              <span>Tìm bạn học ngay</span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
 
-          {/* Card 5: Nhật ký trưởng thành bầu trời sao (4-col Night Sky Accent) */}
-          <div className="flex flex-col justify-between rounded-3xl border-2 border-[#3E44BF] bg-gradient-to-br from-[#1b2069] via-[#2a2ea8] to-[#1e40af] p-6 text-white shadow-kio-hover transition-all duration-200 hover:-translate-y-0.5 lg:col-span-4">
-            <div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/15 text-[#ffc93c] ring-1 ring-white/25">
-                <MoonStar className="h-5 w-5" />
+              <div className="kio-card-ocean flex flex-col justify-between p-6 transition-all duration-200 ease-out hover:-translate-y-0.5">
+                <div>
+                  <span className="inline-flex rounded-full bg-[#FFF4D6] px-3 py-1 text-[11px] font-extrabold text-[#8A5634]">
+                    Trục 03 · Tư duy đề
+                  </span>
+                  <h3 className="mt-3 text-base font-extrabold text-[#1B3142]">
+                    Lỗi Đọc hiểu yêu cầu bài toán
+                  </h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                    Bỏ sót dữ kiện ẩn hoặc trả lời lệch trọng tâm với dạng câu hỏi Đúng/Sai và Trả
+                    lời ngắn mới của kỳ thi THPT.
+                  </p>
+                </div>
+                <Link href="/ai-studio?tab=socratic" className="mt-4 inline-flex items-center gap-1 text-xs font-extrabold text-[#0284C7] hover:text-[#1B3142]">
+                  <span>Thử Trợ lý Socratic</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
               </div>
-              <h3 className="mt-4 text-base font-bold">Nhật ký trưởng thành bầu trời sao</h3>
-              <p className="mt-2 text-sm leading-relaxed text-night-100">
-                Không gian phản tư riêng tư, không chấm điểm — mỗi tối 2 phút thắp sáng 1 ngôi sao,
-                gọi tên chỗ hổng và tự gửi thư tuần cho cha mẹ.
-              </p>
-            </div>
-            <Link href="/student/journal" className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#ffc93c] hover:text-amber-200">
-              <span>Khám phá Nhật ký sao</span>
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
 
-          {/* Card 6: Cố vấn 3 bước & Hợp đồng 3 bên (Wide 12-col Highlight) */}
-          <div className="kio-card-hover grid items-center gap-6 bg-gradient-to-r from-white via-emerald-50/40 to-sky-50/50 p-6 sm:p-7 lg:col-span-12 lg:grid-cols-12">
-            <div className="flex items-start gap-4 lg:col-span-8">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 text-white shadow-md shadow-emerald-600/25">
-                <Award className="h-5 w-5" />
+              {/* Thẻ Contrast Anchor Nền Navy Sâu #1B3142 */}
+              <div className="kio-anchor-ocean flex flex-col justify-between p-6 transition-all duration-200 ease-out hover:-translate-y-0.5">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FF80B5]/25 px-3 py-1 text-[11px] font-extrabold text-[#FFD2E6]">
+                    <Sparkles className="h-3.5 w-3.5 text-[#FF80B5]" /> GIẢI PHÁP CỐT LÕI
+                  </span>
+                  <h3 className="mt-3 text-lg font-extrabold text-white">
+                    Chẩn đoán 3 trục lỗi &amp; Kiểm tra thử
+                  </h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-[#CBEAF7]">
+                    Chụp bài làm sai — AI bóc tách chính xác tỷ lệ 3 trục lỗi, sinh Flashcard 3D ôn
+                    tập và xác nhận thực hiểu trước khi chuyển bài mới.
+                  </p>
+                </div>
+                <Link
+                  href="/ai-studio"
+                  className="mt-5 inline-flex items-center gap-1.5 text-xs font-extrabold text-[#FDB827] hover:text-amber-200"
+                >
+                  <span>Mở AI Studio ngay</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
               </div>
-              <div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                  <ShieldCheck className="h-3.5 w-3.5" /> AN TOÀN HỌC ĐƯỜNG &amp; MINH BẠCH
-                </span>
-                <h3 className="mt-1.5 text-lg font-bold text-slate-900">
-                  Cố vấn kiểm duyệt 3 bước, Hợp đồng 3 bên &amp; Ký quỹ an toàn
-                </h3>
-                <p className="mt-1 text-sm leading-relaxed text-slate-600">
-                  Đặt 01 buổi học thử trước khi cam kết. Học phí ký quỹ chỉ giải ngân từng buổi sau
-                  khi học sinh tự chứng minh hiểu bài qua Kiểm tra thử, kèm hệ thống nhắn tin ẩn SĐT
-                  bảo vệ học sinh tuyệt đối.
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2.5 lg:col-span-4 lg:justify-end">
-              <Link href="/mentors" className="kio-btn-primary">
-                <span>Tìm Cố vấn đã xác thực</span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
             </div>
           </div>
         </div>
       </section>
 
-      {/* ==================== 3. QUY TRÌNH 3 BƯỚC KHÉP KÍN — NHỊP WARM SAVANNA ==================== */}
-      <section className="border-y-2 border-[#EFE0C9] bg-gradient-to-b from-[#FDF6EC] to-[#FCEAD2]/75 py-16">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <div className="kio-card-savanna p-6 sm:p-10">
-            <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
-              <WildlifeMascot animal="giraffe" size={76} />
-              <WoodenSignBadge className="mt-2">HÀNH TRÌNH TIẾN BỘ RÕ RÀNG</WoodenSignBadge>
-              <h2 className="kio-h2 mt-3 text-[#522F1C]">Lộ trình tiến bộ 3 bước khép kín</h2>
-              <p className="mx-auto mt-2.5 max-w-[54ch] text-base leading-relaxed text-slate-700">
-                Không học dàn trải — tập trung xử lý đúng lỗ hổng kiến thức và đo lường kết quả thực
-                chất sau từng buổi học.
+      {/* ==================== 3. SA MẠC ẤM ÁP — 4 MÔI TRƯỜNG HỌC TẬP KIOSTUDY (5.JPG & 6.JPG) ==================== */}
+      <section className="relative overflow-hidden border-b-2 border-[#EFC68E] pb-24 pt-16 lg:pb-28">
+        <SavannaCommunityBackdrop />
+
+        <div className="relative mx-auto max-w-7xl px-4 sm:px-6">
+          <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
+            <WoodenSignBadge icon={<Sparkles className="h-3.5 w-3.5" />}>
+              4 MÔI TRƯỜNG HỌC TẬP TOÀN DIỆN
+            </WoodenSignBadge>
+            <h2 className="kio-title-sticker-savanna mt-3 text-3xl font-extrabold sm:text-4xl">
+              Mọi công cụ học sinh lớp 6–12 cần, gọn trong một nơi
+            </h2>
+            <p className="mt-2.5 max-w-[54ch] rounded-2xl bg-white/75 px-4 py-2 text-sm leading-relaxed text-[#522F1C] backdrop-blur-sm sm:text-base">
+              Chuyển đổi mượt mà giữa luyện đề, hỏi AI, thi đấu cùng bạn bè và phản tư buổi tối mà
+              không lo xao nhãng.
+            </p>
+          </div>
+
+          {/* 4 Thẻ Trắng bo lớn kiểu 5.jpg & 6.jpg với khung minh họa aspect-[16/10] ở trên */}
+          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                title: 'Kho đề 6–12 & AI Quét đề',
+                desc: 'Đủ 3 dạng Trắc nghiệm, Đúng/Sai, Trả lời ngắn chuẩn KaTeX và quét ảnh đề giấy tức thì.',
+                href: '/curriculum',
+                cta: 'Mở Kho đề',
+                animal: 'elephant' as const,
+                frameBg: 'from-[#DCF7FF] to-[#EAF9E0]',
+                icon: ScanLine,
+                badgeCls: 'bg-white text-meadow-800',
+              },
+              {
+                title: 'AI Studio & Flashcard 3D',
+                desc: 'Phân tích 3 trục lỗ hổng kiến thức, tạo thẻ lật 3D và trò chuyện gợi mở Socratic.',
+                href: '/ai-studio',
+                cta: 'Vào AI Studio',
+                animal: 'whale' as const,
+                frameBg: 'from-[#C4F1FF] to-[#DFF7FF]',
+                icon: BrainCircuit,
+                badgeCls: 'bg-white text-[#1B3142]',
+              },
+              {
+                title: 'Đấu trường 5 bậc & Pomodoro',
+                desc: 'Thi Quiz tốc độ, leo Bục Top 1–2–3 từ Đồng lên Kim Cương và học nhóm 1:1 tập trung.',
+                href: '/arena',
+                cta: 'Vào Đấu trường',
+                animal: 'tiger' as const,
+                frameBg: 'from-[#FFF4D6] to-[#FCEAD2]',
+                icon: Swords,
+                badgeCls: 'bg-white text-[#8A5634]',
+              },
+              {
+                title: 'Nhật ký bầu trời sao',
+                desc: 'Không gian phản tư riêng tư 2 phút mỗi tối, gọi tên chỗ hổng và tự gửi thư tuần cho cha mẹ.',
+                href: '/student/journal',
+                cta: 'Mở Nhật ký',
+                animal: 'sheep' as const,
+                frameBg: 'from-[#1b2069] via-[#2a2ea8] to-[#1e40af]',
+                icon: MoonStar,
+                badgeCls: 'bg-white/20 text-[#FFC93C]',
+              },
+            ].map((env) => {
+              const Icon = env.icon;
+              return (
+                <Link
+                  key={env.title}
+                  href={env.href}
+                  className="group flex flex-col justify-between rounded-[28px] border-2 border-[#EFE0C9] bg-white p-4 shadow-kio-savanna transition-all duration-200 ease-out hover:-translate-y-1 hover:border-[#D7A262] hover:shadow-kio-hover"
+                >
+                  <div>
+                    <div
+                      className={`relative flex aspect-[16/10] w-full flex-col items-center justify-center overflow-hidden rounded-[20px] bg-gradient-to-br ${env.frameBg} p-3`}
+                    >
+                      <span className={`mb-1 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shadow-sm ${env.badgeCls}`}>
+                        <Icon className="h-3 w-3" /> KIOSTUDY
+                      </span>
+                      <WildlifeMascot
+                        animal={env.animal}
+                        size={84}
+                        className="transition-transform duration-200 group-hover:scale-105"
+                      />
+                    </div>
+                    <h3 className="mt-4 px-1 text-base font-extrabold text-[#522F1C]">
+                      {env.title}
+                    </h3>
+                    <p className="mt-1.5 px-1 text-xs leading-relaxed text-slate-600 sm:text-sm">
+                      {env.desc}
+                    </p>
+                  </div>
+                  <div className="mt-4 flex items-center justify-between border-t border-[#F4EAE0] px-1 pt-3 text-xs font-extrabold text-[#6B3E26] group-hover:text-meadow-700">
+                    <span>{env.cta}</span>
+                    <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* ==================== 4. THẢO NGUYÊN XANH — HÀNH TRÌNH BỨT PHÁ MỖI NGÀY (7.JPG & 8.JPG) ==================== */}
+      <section className="relative overflow-hidden border-b-2 border-[#7AC935]/40 pb-24 pt-16 lg:pb-28">
+        <MeadowHeroBackdrop compact />
+
+        <div className="relative mx-auto max-w-7xl px-4 sm:px-6">
+          <div className="grid items-center gap-10 lg:grid-cols-12">
+            {/* Cột trái: Tiêu đề + Bạn Gấu trúc vẫy tay & Sư tử thân thiện */}
+            <div className="space-y-4 lg:col-span-5">
+              <WoodenSignBadge icon={<TrendingUp className="h-3.5 w-3.5" />}>
+                LỘ TRÌNH CHỦ ĐỘNG 5 BƯỚC
+              </WoodenSignBadge>
+              <h2 className="kio-title-sticker text-3xl font-extrabold leading-tight sm:text-4xl">
+                Hành trình bứt phá mỗi ngày
+              </h2>
+              <p className="max-w-[44ch] rounded-2xl bg-white/80 px-4 py-3 text-sm leading-relaxed text-slate-800 shadow-kio-sm backdrop-blur-sm sm:text-base">
+                Chỉ cần duy trì 30–45 phút học tập có phương pháp mỗi tối — học sinh tự làm chủ
+                kiến thức và phụ huynh thấy rõ sự tiến bộ từng tuần.
               </p>
+
+              <div className="flex items-end justify-center gap-4 pt-2 sm:justify-start">
+                <WildlifeMascot animal="lion" size={112} />
+                <WildlifeMascot animal="panda" size={116} />
+              </div>
             </div>
 
-            <div className="mt-9 grid gap-5 md:grid-cols-3">
+            {/* Cột phải: 5 Thẻ Pill bo tròn xếp bậc thang nhẹ xen kẽ Trắng & Xanh lá đậm (#468216) */}
+            <div className="space-y-3 lg:col-span-7">
               {[
                 {
                   step: '01',
-                  title: 'Chẩn đoán 3 trục lỗi',
-                  desc: 'Làm đề luyện tập hoặc chụp bài làm sai để AI xác định rõ lỗ hổng Khái niệm, Thao tác hay Đọc hiểu.',
-                  icon: Target,
-                  bg: 'from-[#4F9A1F] to-[#3B7A14]',
+                  title: 'Tự học & Làm đề chuẩn GDPT 2018',
+                  desc: 'Chọn đúng khối lớp 6–12 hoặc tải ảnh đề giấy lên để AI tạo phòng luyện thi ngay.',
+                  dark: false,
+                  offset: 'lg:ml-0 lg:mr-10',
+                  icon: BookOpen,
                 },
                 {
                   step: '02',
-                  title: 'Tự học nhóm / Cố vấn 1-1',
-                  desc: 'Ghép đôi bạn học cùng lớp trên phòng Pomodoro hoặc học thử 1 buổi cùng Cố vấn đã xác thực 3 bước.',
-                  icon: Users,
-                  bg: 'from-sky-500 to-cyan-600',
+                  title: 'Hỏi AI X-Quang & Gợi mở Socratic',
+                  desc: 'Phát hiện chính xác lỗi Khái niệm, Thao tác hay Đọc hiểu mà không bị ỷ lại đáp án sẵn.',
+                  dark: true,
+                  offset: 'lg:ml-6 lg:mr-4',
+                  icon: BrainCircuit,
                 },
                 {
                   step: '03',
-                  title: 'Kiểm tra thử & Báo cáo Phụ huynh',
-                  desc: 'Học sinh tự giải thích lại kiến thức để xác nhận đã thực hiểu, tự động gửi báo cáo tiến bộ về Cổng Phụ huynh.',
-                  icon: TrendingUp,
-                  bg: 'from-[#F59E0B] to-[#D97706]',
+                  title: 'Ghép bạn Pomodoro 1:1 & Gỡ chỗ hổng',
+                  desc: 'Ngồi học tập trung 25/5 cùng bạn bù trừ kiến thức, tick chéo mục tiêu và lật Flashcard 3D.',
+                  dark: false,
+                  offset: 'lg:ml-12 lg:mr-0',
+                  icon: Clock,
+                },
+                {
+                  step: '04',
+                  title: 'Đấu trường 5 bậc & Đồng hành Cố vấn',
+                  desc: 'Thi tốc độ thăng hạng Đồng → Kim Cương hoặc đặt 01 buổi học thử với Cố vấn 3 bước.',
+                  dark: true,
+                  offset: 'lg:ml-6 lg:mr-4',
+                  icon: Trophy,
+                },
+                {
+                  step: '05',
+                  title: 'Kiểm tra thử, Thắp sao & Báo cáo Phụ huynh',
+                  desc: 'Tự giải thích lại kiến thức để xác nhận đã thực hiểu, đồng bộ tiến độ minh bạch về Phụ huynh.',
+                  dark: false,
+                  offset: 'lg:ml-0 lg:mr-10',
+                  icon: Target,
                 },
               ].map((item) => {
                 const Icon = item.icon;
                 return (
                   <div
                     key={item.step}
-                    className="flex flex-col items-center rounded-3xl border-2 border-[#EFE0C9] bg-[#FDF9F3] p-6 text-center"
+                    className={`flex items-center gap-4 rounded-full border-2 px-5 py-3.5 transition-all duration-200 ease-out hover:-translate-y-0.5 ${item.offset} ${
+                      item.dark
+                        ? 'border-[#356610] bg-[#468216] text-white shadow-kio-card'
+                        : 'border-[#C3E6F8] bg-white text-[#468216] shadow-kio-card'
+                    }`}
                   >
-                    <WoodenSignBadge className="kio-num">Bước {item.step}</WoodenSignBadge>
                     <div
-                      className={`mt-3.5 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br ${item.bg} text-white shadow-md`}
+                      className={`kio-num flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
+                        item.dark
+                          ? 'bg-[#FDB827] text-[#3B2408]'
+                          : 'bg-[#EAF8DF] text-[#356F12]'
+                      }`}
                     >
-                      <Icon className="h-5 w-5" />
+                      <Icon className="h-4 w-4" />
                     </div>
-                    <h3 className="mt-4 text-base font-extrabold text-slate-900">{item.title}</h3>
-                    <p className="mt-2 text-sm leading-relaxed text-slate-600">{item.desc}</p>
+                    <div className="min-w-0 flex-1">
+                      <div className={`text-sm font-extrabold sm:text-base ${item.dark ? 'text-white' : 'text-[#356F12]'}`}>
+                        <span className="kio-num mr-1.5 opacity-80">{item.step}.</span>
+                        {item.title}
+                      </div>
+                      <p className={`mt-0.5 text-xs leading-snug ${item.dark ? 'text-meadow-100' : 'text-slate-600'}`}>
+                        {item.desc}
+                      </p>
+                    </div>
                   </div>
                 );
               })}
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* ==================== 5. ĐẠI DƯƠNG — CỐ VẤN TIÊU BIỂU ĐÃ XÁC THỰC 3 BƯỚC (9.JPG "WILDLIFE HEROES") ==================== */}
+      <section className="relative overflow-hidden border-b-2 border-[#BFE8F7] py-16 lg:py-20">
+        <OceanSectionBackdrop />
+
+        <div className="relative mx-auto max-w-7xl px-4 sm:px-6">
+          <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
+            <div className="flex items-center gap-3">
+              <WildlifeMascot animal="whale" size={64} className="hidden sm:block" />
+              <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#93E2FA] bg-white/95 px-4 py-1.5 text-xs font-extrabold text-[#1B3142] shadow-kio-sm">
+                <ShieldCheck className="h-4 w-4 text-meadow-600" /> KIỂM DUYỆT 3 BƯỚC · HỢP ĐỒNG 3 BÊN
+              </span>
+              <WildlifeMascot animal="narwhal" size={64} className="hidden sm:block" />
+            </div>
+            <h2 className="kio-title-sticker-ocean mt-3 text-3xl font-extrabold sm:text-4xl">
+              Cố vấn Tiêu biểu đã xác thực 3 bước
+            </h2>
+            <p className="mt-2.5 max-w-[56ch] rounded-2xl bg-white/80 px-4 py-2 text-sm leading-relaxed text-[#1B3142] backdrop-blur-sm sm:text-base">
+              100% Cố vấn đã xác minh danh tính, chứng chỉ học lực và được Nhà trường phê duyệt.
+              Đặt 01 buổi học thử và ký quỹ an toàn từng buổi.
+            </p>
+          </div>
+
+          {featuredMentors.length > 0 ? (
+            <div
+              className={`mx-auto mt-10 grid max-w-5xl gap-6 ${
+                featuredMentors.length === 1
+                  ? 'max-w-sm grid-cols-1'
+                  : featuredMentors.length === 2
+                    ? 'max-w-3xl sm:grid-cols-2'
+                    : 'md:grid-cols-3'
+              }`}
+            >
+              {featuredMentors.map((mentor, idx) => {
+                const portraitThemes = [
+                  { bg: 'from-[#DFF7FF] to-[#EBF9FF]', animal: 'orca' as const },
+                  { bg: 'from-[#EAF8DF] to-[#F4FCEE]', animal: 'whale' as const },
+                  { bg: 'from-[#FCEAD2] to-[#FFF4D6]', animal: 'seal' as const },
+                ];
+                const theme = portraitThemes[idx % portraitThemes.length];
+                const initials = mentor.full_name
+                  .split(' ')
+                  .slice(-2)
+                  .map((w) => w[0])
+                  .join('')
+                  .toUpperCase();
+                const subjList = Array.isArray(mentor.subjects_json)
+                  ? mentor.subjects_json.slice(0, 3)
+                  : [];
+
+                return (
+                  <div
+                    key={mentor.user_id}
+                    className="flex flex-col justify-between rounded-[28px] border-2 border-[#BFE8F7] bg-white p-5 shadow-kio-ocean transition-all duration-200 ease-out hover:-translate-y-1 hover:shadow-kio-hover"
+                  >
+                    <div>
+                      {/* Khung đầu thẻ chân dung kiểu 9.jpg */}
+                      <div
+                        className={`flex aspect-[16/10] w-full flex-col items-center justify-center rounded-[20px] bg-gradient-to-br ${theme.bg} p-4`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#1B3142] font-display text-xl font-extrabold text-white shadow-md ring-4 ring-white">
+                            {initials}
+                          </div>
+                          <WildlifeMascot animal={theme.animal} size={62} />
+                        </div>
+                        <span className="mt-2.5 inline-flex items-center gap-1 rounded-full bg-white px-3 py-0.5 text-[11px] font-extrabold text-meadow-800 shadow-sm ring-1 ring-meadow-200">
+                          <ShieldCheck className="h-3.5 w-3.5 text-meadow-600" /> Đã xác thực 3 bước
+                        </span>
+                      </div>
+
+                      <div className="mt-4 text-center">
+                        <h3 className="text-lg font-extrabold text-[#1B3142]">{mentor.full_name}</h3>
+                        <p className="mt-0.5 text-xs font-bold text-[#0284C7]">
+                          {MENTOR_TYPE_VI[mentor.mentor_type] || mentor.mentor_type}
+                          {mentor.school_name ? ` · ${mentor.school_name}` : ''}
+                        </p>
+
+                        <div className="mt-2 flex items-center justify-center gap-3 text-xs font-extrabold">
+                          <span className="kio-num inline-flex items-center gap-1 text-[#B45309]">
+                            <Star className="h-3.5 w-3.5 fill-[#FDB827] text-[#F59E0B]" />
+                            {mentor.rating_avg}
+                          </span>
+                          <span className="kio-num text-meadow-800">
+                            {formatVnd(mentor.hourly_rate)}/buổi
+                          </span>
+                        </div>
+
+                        {subjList.length > 0 && (
+                          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+                            {subjList.map((code) => (
+                              <span
+                                key={code}
+                                className="rounded-full bg-[#EFFBFF] px-2.5 py-0.5 text-[11px] font-bold text-[#1B3142] ring-1 ring-[#BFE8F7]"
+                              >
+                                {SUBJECT_TAG_VI[code] || code}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <Link href="/mentors" className="kio-btn-primary mt-5 w-full text-xs">
+                      <span>Xem hồ sơ &amp; Đặt học thử</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="mx-auto mt-10 max-w-3xl rounded-[28px] border-2 border-[#BFE8F7] bg-white/95 p-6 text-center shadow-kio-ocean sm:p-8">
+              <div className="flex flex-wrap items-center justify-center gap-4">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1B3142] text-white">
+                  <Award className="h-6 w-6 text-[#FDB827]" />
+                </div>
+                <div className="text-left">
+                  <div className="text-base font-extrabold text-[#1B3142]">
+                    Đội ngũ Giáo viên, Sinh viên giỏi &amp; Cựu HSG đã qua kiểm duyệt 3 bước
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-600 sm:text-sm">
+                    Học thử 1 buổi trước khi ký Hợp đồng 3 bên, trò chuyện ẩn SĐT và bảo vệ học phí
+                    ký quỹ minh bạch.
+                  </p>
+                </div>
+              </div>
+              <div className="mt-5">
+                <Link href="/mentors" className="kio-btn-navy">
+                  <span>Khám phá danh sách Cố vấn</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              </div>
+            </div>
+          )}
+
+          {featuredMentors.length > 0 && (
+            <div className="mt-8 text-center">
+              <Link href="/mentors" className="kio-btn-navy">
+                <span>Xem toàn bộ đội ngũ Cố vấn đã xác thực</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+          )}
         </div>
       </section>
 
@@ -951,10 +1239,11 @@ export default function LandingPage() {
         <SavannaBackdrop />
 
         <div className="relative mx-auto max-w-7xl px-4 pb-16 pt-12 sm:px-6">
-          {/* Dải chào ấm áp với bạn Lạc đà & Hươu sao (hoàn toàn không che chữ) */}
-          <div className="mb-10 flex flex-col items-center justify-between gap-4 rounded-3xl border-2 border-[#EFE0C9] bg-white/90 px-6 py-5 shadow-kio-savanna backdrop-blur-sm sm:flex-row">
+          {/* Dải chào ấm áp với bạn Rái cá, Lạc đà & Hươu sao (11.jpg & 12.jpg — hoàn toàn không che chữ) */}
+          <div className="mb-10 flex flex-col items-center justify-between gap-4 rounded-[28px] border-2 border-[#EFE0C9] bg-white/95 px-6 py-5 shadow-kio-savanna backdrop-blur-sm sm:flex-row">
             <div className="flex items-center gap-3.5">
-              <WildlifeMascot animal="camel" size={66} />
+              <WildlifeMascot animal="otter" size={68} />
+              <WildlifeMascot animal="camel" size={66} className="hidden sm:block" />
               <div>
                 <div className="font-display text-lg font-extrabold text-[#522F1C] sm:text-xl">
                   Đồng hành bền bỉ trên hành trình tri thức lớp 6–12

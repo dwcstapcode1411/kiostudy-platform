@@ -374,75 +374,105 @@ function StudentDashboardContent() {
         </div>
       </section>
 
-      {/* 4 Lối tắt nhanh */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* 4 Lối tắt nhanh — Phong cách thẻ ngang có ô icon vuông bên trái kiểu 10.jpg, cực dễ bấm trên iPhone */}
+      <section className="grid gap-3.5 sm:grid-cols-2">
         <Link
           href="/curriculum"
-          className="group rounded-3xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-indigo-400 hover:shadow-md"
+          className="kio-card-hover group flex items-center gap-4 p-4"
         >
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600">
-            <BookOpen className="h-5 w-5" />
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#4F9A1F] to-[#468216] text-white shadow-sm">
+            <BookOpen className="h-6 w-6" />
           </div>
-          <h3 className="mt-3 text-sm font-extrabold text-slate-900 group-hover:text-indigo-700">
-            Kho đề GDPT 2018 (6–12)
-          </h3>
-          <p className="mt-1 text-xs text-slate-500">
-            Bài giảng Markdown &amp; đề luyện thi 3 dạng câu hỏi.
-          </p>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm font-extrabold text-slate-900 group-hover:text-meadow-700">
+              Kho đề GDPT 2018 (6–12)
+            </h3>
+            <p className="mt-0.5 text-xs leading-snug text-slate-600">
+              Bài giảng chuẩn KaTeX &amp; đề luyện thi đủ 3 dạng câu hỏi.
+            </p>
+          </div>
+          <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-meadow-700" />
         </Link>
 
         <Link
           href="/ai-studio"
-          className="group rounded-3xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-sky-400 hover:shadow-md"
+          className="kio-card-hover group flex items-center gap-4 p-4"
         >
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-100 text-sky-600">
-            <BrainCircuit className="h-5 w-5" />
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#1B3142] to-[#0284C7] text-white shadow-sm">
+            <BrainCircuit className="h-6 w-6" />
           </div>
-          <h3 className="mt-3 text-sm font-extrabold text-slate-900 group-hover:text-sky-700">
-            AI Studio Chẩn đoán 3 lỗi
-          </h3>
-          <p className="mt-1 text-xs text-slate-500">
-            X-Quang bài làm, Flashcard 3D &amp; gợi mở Socratic.
-          </p>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm font-extrabold text-slate-900 group-hover:text-[#0284C7]">
+              AI Studio Chẩn đoán 3 lỗi
+            </h3>
+            <p className="mt-0.5 text-xs leading-snug text-slate-600">
+              X-Quang bài làm, Flashcard 3D &amp; gợi mở tư duy Socratic.
+            </p>
+          </div>
+          <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#0284C7]" />
         </Link>
 
         <Link
           href="/social"
-          className="group rounded-3xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-emerald-400 hover:shadow-md"
+          className="kio-card-hover group flex items-center gap-4 p-4"
         >
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-600">
-            <Users className="h-5 w-5" />
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm">
+            <Users className="h-6 w-6" />
           </div>
-          <h3 className="mt-3 text-sm font-extrabold text-slate-900 group-hover:text-emerald-700">
-            Học nhóm Pomodoro &amp; 1:1
-          </h3>
-          <p className="mt-1 text-xs text-slate-500">
-            Ghép đôi bạn học cùng lớp &amp; đồng hồ tập trung 25/5.
-          </p>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm font-extrabold text-slate-900 group-hover:text-emerald-700">
+              Học nhóm Pomodoro &amp; 1:1
+            </h3>
+            <p className="mt-0.5 text-xs leading-snug text-slate-600">
+              Ghép đôi bạn học cùng lớp &amp; đồng hồ tập trung 25/5.
+            </p>
+          </div>
+          <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-emerald-700" />
         </Link>
 
         <Link
           href="/arena?tab=leaderboard"
-          className="group rounded-3xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-amber-400 hover:shadow-md"
+          className="kio-card-hover group flex items-center gap-4 p-4"
         >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
-              <Swords className="h-5 w-5" />
-            </div>
-            {(summary?.arena_rank || user.student_profile?.arena_rank) && (
-              <RankBadge
-                tierCode={(summary?.arena_rank || user.student_profile?.arena_rank)!.tier.code}
-                size="sm"
-              />
-            )}
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#FDB827] to-[#F59E0B] text-[#3B2408] shadow-sm">
+            <Swords className="h-6 w-6" />
           </div>
-          <h3 className="mt-3 text-sm font-extrabold text-slate-900 group-hover:text-amber-700">
-            Đấu trường &amp; Bảng xếp hạng
-          </h3>
-          <p className="mt-1 text-xs text-slate-500">
-            {(summary?.arena_points ?? user.student_profile?.arena_points ?? 0).toLocaleString('vi-VN')} điểm Đấu trường · Thi tốc độ leo Top 3.
-          </p>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-extrabold text-slate-900 group-hover:text-[#B45309]">
+                Đấu trường &amp; Bảng xếp hạng
+              </h3>
+              {(summary?.arena_rank || user.student_profile?.arena_rank) && (
+                <RankBadge
+                  tierCode={(summary?.arena_rank || user.student_profile?.arena_rank)!.tier.code}
+                  size="sm"
+                />
+              )}
+            </div>
+            <p className="kio-num mt-0.5 text-xs leading-snug text-slate-600">
+              {(summary?.arena_points ?? user.student_profile?.arena_points ?? 0).toLocaleString('vi-VN')} điểm Đấu trường · Thi tốc độ leo Top 3.
+            </p>
+          </div>
+          <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#B45309]" />
         </Link>
+      </section>
+
+      {/* Dải cổ vũ nhẹ nhàng với bạn Rái cá & Thỏ */}
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-[28px] border-2 border-[#D4EBF7] bg-white px-5 py-3.5 shadow-kio-sm">
+        <div className="flex items-center gap-3">
+          <WildlifeMascot animal="otter" size={56} />
+          <div>
+            <div className="text-xs font-extrabold text-meadow-800 sm:text-sm">
+              {(summary?.streak_days ?? 0) > 0
+                ? `Tuyệt lắm! Bạn đang giữ chuỗi ${summary?.streak_days} ngày học liên tiếp.`
+                : 'Bắt đầu chỉ với 1 phiên Pomodoro 25 phút hoặc 1 đề ngắn hôm nay nhé!'}
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Hoàn thành bài tập, lật Flashcard hoặc viết 2 phút Nhật ký để cộng thêm XP mở khóa Avatar.
+            </p>
+          </div>
+        </div>
+        <WildlifeMascot animal="bunny" size={48} className="hidden sm:block" />
       </section>
 
       {/* Biểu đồ 3 trục đứt gãy nhận thức gần nhất */}

@@ -3,12 +3,13 @@
 import React from 'react';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
-import { WildlifeMascot } from '@/components/theme/WildlifeTheme';
+import { WildlifeMascot, type MascotAnimal } from '@/components/theme/WildlifeTheme';
 
 interface EmptyStateProps {
   icon: React.ComponentType<{ className?: string }>;
   title: string;
   description: string;
+  mascot?: MascotAnimal;
   actionLabel?: string;
   actionHref?: string;
   onAction?: () => void;
@@ -18,14 +19,15 @@ export default function EmptyState({
   icon: Icon,
   title,
   description,
+  mascot = 'otter',
   actionLabel,
   actionHref,
   onAction,
 }: EmptyStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#CBE5F4] bg-white/95 px-6 py-10 text-center shadow-kio-sm">
+    <div className="flex flex-col items-center justify-center rounded-[28px] border-2 border-dashed border-[#BFE8F7] bg-white/95 px-6 py-10 text-center shadow-kio-sm">
       <div className="flex items-center justify-center gap-3">
-        <WildlifeMascot animal="sheep" size={76} />
+        <WildlifeMascot animal={mascot} size={80} />
         <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-meadow-50 text-meadow-700 ring-2 ring-meadow-200/80">
           <Icon className="h-6 w-6" />
         </div>

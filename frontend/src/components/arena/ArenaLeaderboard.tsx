@@ -15,6 +15,7 @@ import { apiFetch } from '@/lib/api';
 import { useAuth, type AvatarConfig } from '@/contexts/AuthContext';
 import AvatarSvg from '@/components/AvatarSvg';
 import RankBadge, { type ArenaTierCode, type ArenaTierInfo } from './RankBadge';
+import { WildlifeMascot } from '@/components/theme/WildlifeTheme';
 
 export interface LeaderboardEntry {
   rank: number;
@@ -171,10 +172,10 @@ export default function ArenaLeaderboard() {
             <button
               type="button"
               onClick={() => setTierFilter('ALL')}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+              className={`rounded-full border-2 px-4 py-1.5 text-xs font-extrabold transition duration-200 ${
                 tierFilter === 'ALL'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  ? 'border-[#356610] bg-[#468216] text-white shadow-sm'
+                  : 'border-[#D4EBF7] bg-white text-slate-700 hover:bg-meadow-50'
               }`}
             >
               Tất cả ({data?.tiers?.reduce((acc, t) => acc + (t.student_count || 0), 0) ?? 0})
@@ -185,15 +186,19 @@ export default function ArenaLeaderboard() {
                 key={t.code}
                 type="button"
                 onClick={() => setTierFilter(t.code)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-extrabold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-full border-2 px-3.5 py-1.5 text-xs font-extrabold transition duration-200 ${
                   tierFilter === t.code
-                    ? 'border-indigo-600 bg-indigo-50 text-indigo-900 shadow-sm'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    ? 'border-[#132431] bg-[#1B3142] text-white shadow-sm'
+                    : 'border-[#D4EBF7] bg-white text-slate-700 hover:bg-meadow-50'
                 }`}
               >
                 <RankBadge tierCode={t.code} size="sm" showLabel={false} />
                 <span>{t.name}</span>
-                <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
+                <span
+                  className={`kio-num rounded-full px-1.5 py-0.5 text-[10px] ${
+                    tierFilter === t.code ? 'bg-white/20 text-[#FDB827]' : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
                   {t.student_count ?? 0}
                 </span>
               </button>
@@ -249,13 +254,14 @@ export default function ArenaLeaderboard() {
         </div>
       </section>
 
-      {/* 3. BỤC VINH DANH TOP 1 - 2 - 3 */}
-      <section className="rounded-3xl border border-amber-200/80 bg-gradient-to-b from-amber-50/70 via-white to-white p-5 shadow-sm sm:p-8">
-        <div className="mb-6 text-center">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3.5 py-1 text-xs font-extrabold text-amber-900">
-            <Trophy className="h-3.5 w-3.5 text-amber-600" /> BỤC VINH DANH TOP 3 ĐẤU TRƯỜNG
+      {/* 3. BỤC VINH DANH TOP 1 - 2 - 3 (Viền sáng kim loại Đồng / Bạc / Vàng) */}
+      <section className="rounded-[28px] border-2 border-[#FDE09B] bg-gradient-to-b from-[#FFF9EB] via-white to-white p-5 shadow-kio-card sm:p-8">
+        <div className="mb-6 flex flex-col items-center text-center">
+          <WildlifeMascot animal="lion" size={68} />
+          <span className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-[#FFF4D6] px-3.5 py-1 text-xs font-extrabold text-[#6B3E26] ring-1 ring-[#FDE09B]">
+            <Trophy className="h-3.5 w-3.5 text-[#D97706]" /> BỤC VINH DANH TOP 3 ĐẤU TRƯỜNG
           </span>
-          <h2 className="mt-2 text-xl font-extrabold text-slate-900 sm:text-2xl">
+          <h2 className="font-display mt-2 text-xl font-extrabold text-slate-900 sm:text-2xl">
             Những gương mặt dẫn đầu tốc độ &amp; bản lĩnh
           </h2>
         </div>
@@ -268,10 +274,10 @@ export default function ArenaLeaderboard() {
           </div>
         ) : data && data.top3.length > 0 ? (
           <div className="mx-auto grid max-w-4xl grid-cols-3 items-end gap-2 sm:gap-5">
-            {/* HẠNG 2 - TRÁI */}
+            {/* HẠNG 2 - TRÁI (BẠC KIM LOẠI) */}
             <div className="flex flex-col items-center">
               {top2 ? (
-                <div className="flex w-full flex-col items-center rounded-3xl border border-slate-300 bg-gradient-to-b from-slate-50 to-slate-100/90 px-2 pb-4 pt-4 text-center shadow-sm sm:px-4 sm:pb-6 sm:pt-5">
+                <div className="flex w-full flex-col items-center rounded-[28px] border-2 border-slate-300 bg-gradient-to-b from-slate-50 via-white to-slate-100/90 px-2 pb-4 pt-4 text-center shadow-md ring-2 ring-slate-200/80 sm:px-4 sm:pb-6 sm:pt-5">
                   <div className="mb-2 inline-flex items-center gap-1 rounded-full bg-slate-700 px-2.5 py-0.5 text-[11px] font-extrabold text-white">
                     <Medal className="h-3 w-3 text-slate-200" /> #2
                   </div>
@@ -305,10 +311,10 @@ export default function ArenaLeaderboard() {
               <div className="mt-1.5 h-3 w-4/5 rounded-b-xl bg-slate-300/70" />
             </div>
 
-            {/* HẠNG 1 - GIỮA (CAO NHẤT + VƯƠNG MIỆN) */}
+            {/* HẠNG 1 - GIỮA (VÀNG KIM LOẠI + VƯƠNG MIỆN) */}
             <div className="flex flex-col items-center">
               {top1 ? (
-                <div className="flex w-full flex-col items-center rounded-2xl border-2 border-amber-400 bg-gradient-to-b from-amber-50 via-yellow-50/80 to-amber-100/70 px-2 pb-6 pt-4 text-center shadow-lg sm:px-5 sm:pb-8 sm:pt-5">
+                <div className="flex w-full flex-col items-center rounded-[28px] border-2 border-[#FDB827] bg-gradient-to-b from-[#FFF7DF] via-white to-[#FEF3C7] px-2 pb-6 pt-4 text-center shadow-xl ring-4 ring-[#FDB827]/25 sm:px-5 sm:pb-8 sm:pt-5">
                   <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-3 py-1 text-xs font-extrabold text-white shadow-sm">
                     <Crown className="h-3.5 w-3.5" /> Hạng #1
                   </div>
@@ -343,10 +349,10 @@ export default function ArenaLeaderboard() {
               <div className="mt-1.5 h-5 w-4/5 rounded-b-xl bg-amber-300/80" />
             </div>
 
-            {/* HẠNG 3 - PHẢI */}
+            {/* HẠNG 3 - PHẢI (ĐỒNG KIM LOẠI) */}
             <div className="flex flex-col items-center">
               {top3 ? (
-                <div className="flex w-full flex-col items-center rounded-3xl border border-orange-300/80 bg-gradient-to-b from-orange-50/80 to-amber-50/70 px-2 pb-3 pt-4 text-center shadow-sm sm:px-4 sm:pb-5 sm:pt-5">
+                <div className="flex w-full flex-col items-center rounded-[28px] border-2 border-[#E3B272] bg-gradient-to-b from-[#FDF6EC] via-white to-[#FCEAD2]/80 px-2 pb-3 pt-4 text-center shadow-md ring-2 ring-[#EFC68E]/60 sm:px-4 sm:pb-5 sm:pt-5">
                   <div className="mb-2 inline-flex items-center gap-1 rounded-full bg-amber-800 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-50">
                     <Award className="h-3 w-3 text-amber-300" /> #3
                   </div>

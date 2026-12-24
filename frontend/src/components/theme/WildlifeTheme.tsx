@@ -9,7 +9,15 @@ export type MascotAnimal =
   | 'sheep'
   | 'bunny'
   | 'deer'
-  | 'camel';
+  | 'camel'
+  | 'whale'
+  | 'orca'
+  | 'narwhal'
+  | 'seal'
+  | 'panda'
+  | 'lion'
+  | 'bear'
+  | 'otter';
 
 /* ============================================================================
    1. BỘ NHÂN VẬT BẠN ĐỒNG HÀNH FLAT-VECTOR (SẠCH 100%, KHÔNG CHỮ THỪA)
@@ -329,6 +337,257 @@ export function WildlifeMascot({
           <path d="M44 39 Q47 42 49 38" stroke="#522F1C" strokeWidth="1.8" strokeLinecap="round" fill="none" />
         </g>
       )}
+
+      {animal === 'whale' && (
+        <g>
+          {/* Đuôi cá voi mềm mại */}
+          <path
+            d="M34 74 C16 74, 14 54, 6 48 C18 46, 26 52, 29 58 C31 46, 40 40, 46 38 C46 50, 40 60, 42 66 Z"
+            fill="#2B4D64"
+          />
+          {/* Vây bụng nhỏ */}
+          <ellipse cx="56" cy="95" rx="11" ry="5.5" fill="#1E384B" transform="rotate(-14 56 95)" />
+          {/* Thân cá voi bầu bĩnh */}
+          <path
+            d="M32 70 C36 42, 64 32, 88 38 C104 42, 110 56, 108 68 C106 86, 86 96, 62 94 C44 92, 30 82, 32 70 Z"
+            fill="#2B4D64"
+          />
+          {/* Bụng kem sọc mềm */}
+          <path
+            d="M54 93 C74 96, 102 88, 107 66 C94 58, 76 62, 62 74 C55 80, 52 87, 54 93 Z"
+            fill="#F3EFE7"
+          />
+          <path d="M68 72 Q76 80 72 92 M80 65 Q88 76 84 89 M92 63 Q98 73 95 84" stroke="#DED6C8" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+          {/* Đốm trán nhẹ */}
+          <circle cx="76" cy="44" r="3" fill="#213D50" />
+          <circle cx="85" cy="43" r="2.2" fill="#213D50" />
+          <circle cx="82" cy="49" r="2" fill="#213D50" />
+          {/* Vây bên */}
+          <ellipse cx="48" cy="84" rx="14" ry="6.5" fill="#2B4D64" transform="rotate(-16 48 84)" />
+          {/* Mắt to sáng */}
+          <circle cx="62" cy="65" r="7" fill="#FFFFFF" />
+          <circle cx="63" cy="65" r="5" fill="#1B3142" />
+          <circle cx="64.8" cy="63.3" r="1.7" fill="#FFFFFF" />
+        </g>
+      )}
+
+      {animal === 'orca' && (
+        <g>
+          {/* Vây lưng & đuôi */}
+          <path d="M56 44 C58 26, 72 22, 74 38 C76 42, 76 46, 76 48 Z" fill="#252A30" />
+          <path
+            d="M84 56 C96 50, 106 34, 112 24 C114 36, 108 46, 102 52 C110 56, 116 62, 112 66 C102 66, 92 64, 84 64 Z"
+            fill="#252A30"
+          />
+          {/* Thân cá voi sát thủ */}
+          <path
+            d="M16 68 C16 46, 40 36, 68 42 C86 46, 94 56, 92 68 C88 84, 62 90, 36 86 C22 84, 16 78, 16 68 Z"
+            fill="#252A30"
+          />
+          {/* Mảng trắng đặc trưng cạnh mắt & bụng kem */}
+          <ellipse cx="52" cy="57" rx="10" ry="5.5" fill="#FFFFFF" transform="rotate(-14 52 57)" />
+          <path d="M18 74 C28 84, 52 88, 72 82 C62 76, 44 74, 18 74 Z" fill="#F5F2EC" />
+          {/* Vây bên */}
+          <ellipse cx="56" cy="84" rx="13" ry="6" fill="#252A30" transform="rotate(18 56 84)" />
+          {/* Mắt sáng & nụ cười */}
+          <circle cx="35" cy="66" r="6" fill="#FFFFFF" />
+          <circle cx="34.5" cy="66" r="4.3" fill="#1B2A1E" />
+          <circle cx="36" cy="64.5" r="1.4" fill="#FFFFFF" />
+          <path d="M23 73 Q27 77 31 73" stroke="#5B636E" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        </g>
+      )}
+
+      {animal === 'narwhal' && (
+        <g>
+          {/* Sừng kỳ lân biển sọc xám */}
+          <path d="M78 44 L108 26 L83 51 Z" fill="#858E97" />
+          <path d="M86 40 L90 45 M94 35 L97 39 M101 31 L103 34" stroke="#68707A" strokeWidth="1.8" strokeLinecap="round" />
+          {/* Đuôi uốn cong */}
+          <path
+            d="M72 90 C80 96, 94 98, 98 106 C86 108, 76 102, 72 98 C66 106, 56 108, 52 104 C56 96, 62 92, 66 88 Z"
+            fill="#B6BDC4"
+          />
+          {/* Thân cong đáng yêu */}
+          <path
+            d="M30 62 C30 34, 58 26, 78 38 C90 46, 90 64, 78 76 C68 86, 64 94, 72 96 C54 96, 30 84, 30 62 Z"
+            fill="#B6BDC4"
+          />
+          {/* Bụng sáng */}
+          <path d="M44 76 C44 56, 64 52, 76 64 C72 78, 62 88, 52 90 C46 86, 44 82, 44 76 Z" fill="#D9DFE5" />
+          {/* Đốm chấm bi trên lưng */}
+          <circle cx="48" cy="40" r="3.5" fill="#9AA2AB" />
+          <circle cx="39" cy="50" r="3" fill="#9AA2AB" />
+          <circle cx="38" cy="64" r="3.2" fill="#9AA2AB" />
+          <circle cx="44" cy="76" r="2.6" fill="#9AA2AB" />
+          <circle cx="60" cy="36" r="2.8" fill="#9AA2AB" />
+          {/* Vây */}
+          <ellipse cx="32" cy="64" rx="11" ry="5.2" fill="#B6BDC4" stroke="#9AA2AB" strokeWidth="1.2" transform="rotate(-10 32 64)" />
+          <ellipse cx="76" cy="72" rx="9" ry="4.5" fill="#7D8690" transform="rotate(28 76 72)" />
+          {/* Mắt sáng & nụ cười */}
+          <circle cx="62" cy="49" r="6.5" fill="#FFFFFF" />
+          <circle cx="61.2" cy="49" r="4.8" fill="#1B3142" />
+          <circle cx="63" cy="47.4" r="1.5" fill="#FFFFFF" />
+          <path d="M74 58 Q79 64 85 60" stroke="#7D8690" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        </g>
+      )}
+
+      {animal === 'seal' && (
+        <g>
+          {/* Đuôi nâng lên */}
+          <path d="M84 82 C96 76, 104 62, 108 58 C108 70, 102 82, 92 88 C98 92, 102 96, 98 98 C88 96, 80 90, 80 86 Z" fill="#DCD4CA" />
+          {/* Thân hải cẩu mềm mại */}
+          <path
+            d="M28 66 C28 46, 48 38, 62 48 C72 56, 74 72, 88 78 C96 82, 94 94, 78 96 L44 96 C30 94, 28 80, 28 66 Z"
+            fill="#DCD4CA"
+          />
+          {/* Ngực kem */}
+          <path d="M32 68 C32 82, 42 94, 58 94 C54 80, 48 68, 32 68 Z" fill="#F5F1EC" />
+          {/* Đốm chấm bi nhẹ */}
+          <circle cx="56" cy="54" r="2.6" fill="#C0B7AC" />
+          <circle cx="64" cy="64" r="3" fill="#C0B7AC" />
+          <circle cx="72" cy="76" r="2.8" fill="#C0B7AC" />
+          <circle cx="62" cy="78" r="2.2" fill="#C0B7AC" />
+          {/* Vây trước */}
+          <ellipse cx="40" cy="96" rx="11" ry="4.5" fill="#D0C7BC" transform="rotate(-18 40 96)" />
+          <ellipse cx="64" cy="94" rx="10" ry="4.2" fill="#DCD4CA" stroke="#B6ADA2" strokeWidth="1" transform="rotate(14 64 94)" />
+          {/* Mắt, mũi & nụ cười */}
+          <circle cx="46" cy="56" r="5.5" fill="#FFFFFF" />
+          <circle cx="45.3" cy="56" r="4" fill="#1B3142" />
+          <circle cx="46.8" cy="54.6" r="1.3" fill="#FFFFFF" />
+          <circle cx="31" cy="64" r="3" fill="#2A2624" />
+          <path d="M31 67 Q36 72 42 66" stroke="#6B625B" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        </g>
+      )}
+
+      {animal === 'panda' && (
+        <g>
+          {/* Chân gấu trúc */}
+          <rect x="42" y="88" width="14" height="20" rx="7" fill="#24282E" />
+          <rect x="64" y="88" width="14" height="20" rx="7" fill="#24282E" />
+          {/* Tay trái thả & Tay phải giơ vẫy chào! */}
+          <ellipse cx="32" cy="80" rx="7.5" ry="15" fill="#24282E" transform="rotate(18 32 80)" />
+          <ellipse cx="90" cy="64" rx="7.5" ry="17" fill="#24282E" transform="rotate(24 90 64)" />
+          {/* Thân tròn */}
+          <ellipse cx="60" cy="80" rx="26" ry="22" fill="#F8F6F1" stroke="#E5E0D8" strokeWidth="1.4" />
+          {/* Vai đen */}
+          <path d="M35 72 Q60 62 85 72 Q80 60 60 58 Q40 60 35 72 Z" fill="#24282E" />
+          {/* Tai đen */}
+          <circle cx="35" cy="36" r="9.5" fill="#24282E" />
+          <circle cx="85" cy="34" r="9.5" fill="#24282E" />
+          {/* Đầu tròn */}
+          <ellipse cx="60" cy="48" rx="28" ry="22" fill="#F8F6F1" stroke="#E5E0D8" strokeWidth="1.2" />
+          {/* Quầng mắt gấu trúc */}
+          <ellipse cx="47" cy="49" rx="9" ry="10.5" fill="#24282E" transform="rotate(-14 47 49)" />
+          <ellipse cx="73" cy="48" rx="9" ry="10.5" fill="#24282E" transform="rotate(14 73 48)" />
+          {/* Mắt sáng */}
+          <circle cx="48" cy="48" r="5" fill="#FFFFFF" />
+          <circle cx="48.5" cy="48" r="3.6" fill="#1B2A1E" />
+          <circle cx="49.8" cy="46.6" r="1.3" fill="#FFFFFF" />
+          <circle cx="72" cy="47" r="5" fill="#FFFFFF" />
+          <circle cx="71.5" cy="47" r="3.6" fill="#1B2A1E" />
+          <circle cx="72.8" cy="45.6" r="1.3" fill="#FFFFFF" />
+          {/* Mũi & nụ cười */}
+          <ellipse cx="60" cy="54" rx="3.8" ry="2.6" fill="#24282E" />
+          <path d="M55 58 Q60 62 65 58" stroke="#24282E" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        </g>
+      )}
+
+      {animal === 'lion' && (
+        <g>
+          {/* Đuôi uốn cong */}
+          <path d="M32 96 C20 96, 18 82, 26 78 C32 75, 36 82, 32 88" stroke="#DDA672" strokeWidth="5.5" strokeLinecap="round" fill="none" />
+          {/* Thân ngồi */}
+          <ellipse cx="56" cy="86" rx="26" ry="20" fill="#DDA672" />
+          <circle cx="38" cy="78" r="2.4" fill="#C48B57" />
+          <circle cx="44" cy="73" r="2" fill="#C48B57" />
+          {/* Chân trước */}
+          <rect x="48" y="84" width="11" height="23" rx="5.5" fill="#C9925E" />
+          <rect x="63" y="84" width="11" height="23" rx="5.5" fill="#DDA672" />
+          {/* Bờm sư tử bồng bềnh nâu ấm */}
+          <circle cx="62" cy="52" r="30" fill="#764628" />
+          <circle cx="40" cy="44" r="14" fill="#764628" />
+          <circle cx="84" cy="44" r="14" fill="#764628" />
+          <circle cx="42" cy="64" r="14" fill="#764628" />
+          <circle cx="82" cy="64" r="14" fill="#764628" />
+          <circle cx="62" cy="29" r="14" fill="#764628" />
+          {/* Tai nhỏ */}
+          <circle cx="43" cy="37" r="7" fill="#DDA672" />
+          <circle cx="43" cy="37" r="3.8" fill="#F5DFC9" />
+          <circle cx="81" cy="37" r="7" fill="#DDA672" />
+          <circle cx="81" cy="37" r="3.8" fill="#F5DFC9" />
+          {/* Khuôn mặt sư tử */}
+          <ellipse cx="62" cy="54" rx="21" ry="18" fill="#DDA672" />
+          {/* Mắt sáng */}
+          <circle cx="52" cy="52" r="5.5" fill="#FFFFFF" />
+          <circle cx="52.6" cy="52" r="3.9" fill="#1B2A1E" />
+          <circle cx="53.9" cy="50.7" r="1.3" fill="#FFFFFF" />
+          <circle cx="72" cy="52" r="5.5" fill="#FFFFFF" />
+          <circle cx="71.4" cy="52" r="3.9" fill="#1B2A1E" />
+          <circle cx="72.7" cy="50.7" r="1.3" fill="#FFFFFF" />
+          {/* Mũi & nụ cười */}
+          <path d="M58 57 Q62 54 66 57 L62 62 Z" fill="#3B2408" />
+          <path d="M62 62 Q58 66 54 63 M62 62 Q66 66 70 63" stroke="#3B2408" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        </g>
+      )}
+
+      {animal === 'bear' && (
+        <g>
+          {/* Đuôi tròn */}
+          <circle cx="34" cy="96" r="6" fill="#523B2F" />
+          {/* Thân gấu ngồi */}
+          <ellipse cx="56" cy="82" rx="25" ry="26" fill="#6A4E3F" />
+          <circle cx="42" cy="70" r="2.8" fill="#563D30" />
+          <circle cx="37" cy="78" r="2.2" fill="#563D30" />
+          {/* Chân gấu */}
+          <ellipse cx="76" cy="99" rx="16" ry="8.5" fill="#6A4E3F" />
+          <ellipse cx="68" cy="102" rx="15" ry="7.5" fill="#523B2F" />
+          {/* Tai tròn */}
+          <circle cx="44" cy="32" r="9.5" fill="#523B2F" />
+          <circle cx="72" cy="31" r="9" fill="#6A4E3F" />
+          {/* Đầu & mõm */}
+          <ellipse cx="60" cy="48" rx="22" ry="19" fill="#6A4E3F" />
+          <ellipse cx="79" cy="52" rx="11" ry="8.5" fill="#6A4E3F" />
+          <circle cx="89" cy="50" r="3.6" fill="#2A1F18" />
+          {/* Mắt sáng & cười */}
+          <circle cx="64" cy="47" r="5.8" fill="#FFFFFF" />
+          <circle cx="63.4" cy="47" r="4.2" fill="#1B2A1E" />
+          <circle cx="64.8" cy="45.6" r="1.4" fill="#FFFFFF" />
+          <path d="M77 56 Q81 60 85 56" stroke="#2A1F18" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+        </g>
+      )}
+
+      {animal === 'otter' && (
+        <g>
+          {/* Đuôi cong & thân rái cá nằm ngửa vui vẻ */}
+          <path
+            d="M22 44 C18 70, 26 98, 56 102 C82 104, 96 86, 94 64 C92 50, 82 40, 68 42 C56 44, 54 62, 54 72 C42 74, 34 62, 32 48 C30 58, 28 66, 26 70 C24 58, 25 48, 22 44 Z"
+            fill="#6D5242"
+          />
+          {/* Bụng kem mềm */}
+          <ellipse cx="56" cy="85" rx="18" ry="12" fill="#E8DFD6" transform="rotate(-10 56 85)" />
+          {/* Hai chân nhỏ vắt lên & hai tay áp ngực */}
+          <ellipse cx="44" cy="69" rx="6" ry="10" fill="#5B4234" transform="rotate(-24 44 69)" />
+          <ellipse cx="60" cy="76" rx="9" ry="5.5" fill="#6D5242" stroke="#523A2D" strokeWidth="1.2" transform="rotate(14 60 76)" />
+          <ellipse cx="74" cy="78" rx="9" ry="5.5" fill="#6D5242" stroke="#523A2D" strokeWidth="1.2" transform="rotate(-14 74 78)" />
+          {/* Tai nhỏ */}
+          <circle cx="60" cy="36" r="6" fill="#523A2D" />
+          <circle cx="94" cy="45" r="6" fill="#523A2D" />
+          {/* Đầu rái cá */}
+          <ellipse cx="76" cy="50" rx="20" ry="16" fill="#6D5242" />
+          {/* Má kem */}
+          <ellipse cx="74" cy="57" rx="14" ry="9" fill="#E8DFD6" />
+          {/* Mắt sáng */}
+          <circle cx="66" cy="47" r="5.2" fill="#FFFFFF" />
+          <circle cx="66.6" cy="47" r="3.7" fill="#1B2A1E" />
+          <circle cx="67.8" cy="45.8" r="1.2" fill="#FFFFFF" />
+          <circle cx="84" cy="50" r="5.2" fill="#FFFFFF" />
+          <circle cx="83.4" cy="50" r="3.7" fill="#1B2A1E" />
+          <circle cx="84.6" cy="48.8" r="1.2" fill="#FFFFFF" />
+          {/* Mũi & miệng */}
+          <ellipse cx="74" cy="53" rx="3.4" ry="2.4" fill="#2A1F18" />
+          <path d="M74 55 Q70 59 67 57 M74 55 Q78 59 81 57" stroke="#2A1F18" strokeWidth="1.7" strokeLinecap="round" fill="none" />
+        </g>
+      )}
     </svg>
   );
 }
@@ -501,7 +760,181 @@ export function SavannaBackdrop({
 }
 
 /* ============================================================================
-   4. BIỂN GỖ NHỎ XINH (WOODEN SIGN BADGE — CẢM HỨNG CỘT GỖ 1.JPG)
+   4. CẢNH NỀN ĐẠI DƯƠNG TRI THỨC (OCEAN SECTION BACKDROP — 3.JPG, 4.JPG, 9.JPG)
+   Nền biển sáng #C4F1FF -> #EFFBFF, bong bóng tròn mờ, rong biển #68B82E &
+   san hô hồng #FF80B5 đặt gọn sát 2 góc dưới xa vùng chữ.
+   ============================================================================ */
+
+export function OceanSectionBackdrop({
+  compact = false,
+  className = '',
+}: {
+  compact?: boolean;
+  className?: string;
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none absolute inset-0 overflow-hidden ${className}`}
+    >
+      <div className="absolute inset-0 bg-gradient-to-b from-[#C4F1FF] via-[#DCF7FF] to-[#EFFBFF]" />
+
+      {/* Bong bóng nước tròn dịu nhẹ */}
+      <svg
+        viewBox="0 0 1440 320"
+        preserveAspectRatio="xMidYMin slice"
+        className="absolute inset-x-0 top-0 h-full w-full"
+        fill="none"
+      >
+        <circle cx="140" cy="76" r="16" fill="#FFFFFF" fillOpacity="0.45" />
+        <circle cx="176" cy="112" r="8" fill="#FFFFFF" fillOpacity="0.4" />
+        <circle cx="710" cy="54" r="14" fill="#FFFFFF" fillOpacity="0.4" />
+        <circle cx="1290" cy="84" r="18" fill="#FFFFFF" fillOpacity="0.45" />
+        <circle cx="1248" cy="118" r="9" fill="#FFFFFF" fillOpacity="0.38" />
+        <circle cx="1340" cy="144" r="11" fill="#FFFFFF" fillOpacity="0.35" />
+
+        {/* Sao biển hồng nhỏ xinh góc trên phải */}
+        {!compact && (
+          <g transform="translate(1335 46) rotate(14)">
+            <path
+              d="M16 0 L20 11 L32 11 L22 18 L26 30 L16 23 L6 30 L10 18 L0 11 L12 11 Z"
+              fill="#FF80B5"
+              fillOpacity="0.82"
+            />
+            <circle cx="16" cy="15" r="1.5" fill="#FFFFFF" />
+            <circle cx="16" cy="9" r="1.2" fill="#FFFFFF" />
+            <circle cx="21" cy="15" r="1.2" fill="#FFFFFF" />
+            <circle cx="11" cy="15" r="1.2" fill="#FFFFFF" />
+          </g>
+        )}
+      </svg>
+
+      {/* Rong biển xanh góc trái & San hô hồng góc phải (sát đáy, không chạm chữ) */}
+      <svg
+        width="108"
+        height="84"
+        viewBox="0 0 108 84"
+        fill="none"
+        className={`absolute bottom-0 left-2 opacity-85 ${compact ? 'h-12 w-16' : 'h-20 w-28'}`}
+      >
+        <path d="M18 84 C12 58, 4 44, 10 24 C20 34, 24 54, 28 84 Z" fill="#68B82E" />
+        <path d="M36 84 C32 50, 44 26, 38 6 C50 22, 54 50, 50 84 Z" fill="#82CC43" />
+        <path d="M56 84 C58 58, 72 42, 82 32 C76 52, 70 68, 68 84 Z" fill="#68B82E" />
+      </svg>
+
+      <svg
+        width="116"
+        height="88"
+        viewBox="0 0 116 88"
+        fill="none"
+        className={`absolute bottom-0 right-2 opacity-85 ${compact ? 'h-12 w-16' : 'h-20 w-28'}`}
+      >
+        <path
+          d="M52 88 C52 64, 34 50, 26 32 C34 30, 40 38, 46 48 C46 30, 54 14, 62 10 C64 22, 60 36, 62 50 C70 38, 82 30, 90 34 C84 46, 74 58, 70 88 Z"
+          fill="#FF80B5"
+        />
+        <path
+          d="M44 88 C38 72, 22 66, 14 58 C24 54, 34 62, 42 72"
+          stroke="#FFA3CB"
+          strokeWidth="6"
+          strokeLinecap="round"
+        />
+        <path
+          d="M72 88 C78 72, 94 64, 102 54"
+          stroke="#FFA3CB"
+          strokeWidth="6"
+          strokeLinecap="round"
+        />
+      </svg>
+    </div>
+  );
+}
+
+/* ============================================================================
+   5. CẢNH NỀN CỘNG ĐỒNG SAVANNA (SAVANNA COMMUNITY BACKDROP — 11.JPG)
+   Nền kem ấm #FCEAD2 -> #FDF8F0, đồi cát #EFC68E kèm 2 xương rồng 2 rìa.
+   ============================================================================ */
+
+export function SavannaCommunityBackdrop({
+  className = '',
+}: {
+  className?: string;
+}) {
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none absolute inset-0 overflow-hidden ${className}`}
+    >
+      <div className="absolute inset-0 bg-gradient-to-b from-[#FCEAD2] via-[#FDF4E6] to-[#FDF8F0]" />
+
+      {/* Mây trắng 2 góc trên */}
+      <svg
+        viewBox="0 0 1440 220"
+        preserveAspectRatio="xMidYMin slice"
+        className="absolute inset-x-0 top-0 h-full w-full"
+        fill="none"
+      >
+        <g fill="#FFFFFF" fillOpacity="0.88">
+          <circle cx="88" cy="64" r="24" />
+          <circle cx="122" cy="54" r="30" />
+          <circle cx="158" cy="66" r="22" />
+          <rect x="82" y="62" width="82" height="24" rx="12" />
+        </g>
+        <g fill="#FFFFFF" fillOpacity="0.86">
+          <circle cx="1276" cy="76" r="24" />
+          <circle cx="1312" cy="66" r="30" />
+          <circle cx="1348" cy="78" r="22" />
+          <rect x="1270" y="74" width="84" height="24" rx="12" />
+        </g>
+      </svg>
+
+      {/* Đồi cát vàng mật ong uốn lượn đáy khung */}
+      <svg
+        viewBox="0 0 1440 96"
+        preserveAspectRatio="none"
+        className="absolute inset-x-0 bottom-0 h-16 w-full sm:h-20"
+        fill="none"
+      >
+        <path
+          d="M0 44 Q720 4 1440 46 L1440 96 L0 96 Z"
+          fill="#EFC68E"
+          fillOpacity="0.85"
+        />
+      </svg>
+
+      {/* 2 bụi xương rồng xanh nhỏ ở 2 rìa trái/phải */}
+      <svg
+        width="46"
+        height="58"
+        viewBox="0 0 54 68"
+        fill="none"
+        className="absolute bottom-3 left-6 hidden opacity-85 lg:block"
+      >
+        <rect x="20" y="10" width="14" height="54" rx="7" fill="#66B821" />
+        <path d="M20 42 H12 C8 42 6 39 6 35 V26 C6 22 9 20 12 20 C15 20 17 22 17 26 V32 H20" fill="#66B821" />
+        <path d="M34 46 H42 C46 46 48 43 48 39 V32 C48 28 45 26 42 26 C39 26 37 28 37 32 V37 H34" fill="#66B821" />
+        <circle cx="25" cy="22" r="1.4" fill="#A6E66D" />
+        <circle cx="29" cy="36" r="1.4" fill="#A6E66D" />
+      </svg>
+      <svg
+        width="46"
+        height="58"
+        viewBox="0 0 54 68"
+        fill="none"
+        className="absolute bottom-3 right-6 hidden opacity-85 lg:block"
+      >
+        <rect x="20" y="10" width="14" height="54" rx="7" fill="#66B821" />
+        <path d="M20 42 H12 C8 42 6 39 6 35 V26 C6 22 9 20 12 20 C15 20 17 22 17 26 V32 H20" fill="#66B821" />
+        <path d="M34 46 H42 C46 46 48 43 48 39 V32 C48 28 45 26 42 26 C39 26 37 28 37 32 V37 H34" fill="#66B821" />
+        <circle cx="25" cy="22" r="1.4" fill="#A6E66D" />
+        <circle cx="29" cy="36" r="1.4" fill="#A6E66D" />
+      </svg>
+    </div>
+  );
+}
+
+/* ============================================================================
+   6. BIỂN GỖ NHỎ XINH (WOODEN SIGN BADGE — CẢM HỨNG CỘT GỖ 1.JPG)
    ============================================================================ */
 
 export function WoodenSignBadge({

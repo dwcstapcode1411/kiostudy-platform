@@ -45,56 +45,63 @@ body {
   background-attachment: fixed;
 }
 
-/* Bề mặt theo vai trò (được gắn tự động bởi RouteSurface) */
+/* Bề mặt 3 Sinh cảnh (được gắn tự động bởi RouteSurface) */
 .kio-surface-meadow {
   --kio-card-border: #d4ebf7;
+}
+
+.kio-surface-ocean {
+  --kio-card-border: #bfe8f7;
+  background-color: #f2fcff;
+  background-image:
+    radial-gradient(ellipse 80% 34% at 50% 0%, rgba(196, 241, 255, 0.78), transparent 70%);
 }
 
 .kio-surface-savanna {
   --kio-card-border: #efe0c9;
   background-color: #fcfbf7;
   background-image:
-    radial-gradient(ellipse 80% 34% at 50% 0%, rgba(252, 234, 210, 0.7), transparent 70%);
+    radial-gradient(ellipse 80% 34% at 50% 0%, rgba(252, 234, 210, 0.72), transparent 70%);
 }
 
-/* Bầu trời pastel dùng cho Banner/Hero */
+/* Bầu trời & biển pastel dùng cho Banner/Hero */
 .bg-kio-sky {
-  background-image: linear-gradient(180deg, #bceaff 0%, #d6f2ff 55%, #e6f7ff 100%);
+  background-image: linear-gradient(180deg, #bceaff 0%, #d8f3ff 55%, #ebf9ff 100%);
+}
+
+.bg-kio-ocean {
+  background-image: linear-gradient(180deg, #c4f1ff 0%, #dcf7ff 58%, #effbff 100%);
 }
 
 .bg-kio-cream {
-  background-image: linear-gradient(180deg, #fdf6ec 0%, #fceAD2 100%);
+  background-image: linear-gradient(180deg, #fcead2 0%, #fdf6ec 55%, #fdf8f0 100%);
 }
 
-/* Tiêu đề phong cách sách minh họa: chữ xanh lá đậm viền trắng sáng mảnh */
+/* Tiêu đề Sticker kiểu Canva: chữ Baloo 2 bo dày, viền trắng sắc nét nhờ paint-order: stroke fill (không nhòe dấu tiếng Việt) */
+.kio-title-sticker,
 .kio-storybook-title {
   font-family: var(--font-baloo), var(--font-be-vietnam), system-ui, sans-serif;
-  color: #3b7a14;
-  text-shadow:
-    2px 0 0 #ffffff,
-    -2px 0 0 #ffffff,
-    0 2px 0 #ffffff,
-    0 -2px 0 #ffffff,
-    1.5px 1.5px 0 #ffffff,
-    -1.5px -1.5px 0 #ffffff,
-    1.5px -1.5px 0 #ffffff,
-    -1.5px 1.5px 0 #ffffff,
-    0 6px 0 rgba(59, 122, 20, 0.16);
+  color: #468216;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 4px #ffffff;
+  text-shadow: 0 5px 0 rgba(70, 130, 22, 0.14);
 }
 
+.kio-title-sticker-ocean {
+  font-family: var(--font-baloo), var(--font-be-vietnam), system-ui, sans-serif;
+  color: #1b3142;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 3.5px #ffffff;
+  text-shadow: 0 5px 0 rgba(27, 49, 66, 0.14);
+}
+
+.kio-title-sticker-savanna,
 .kio-storybook-title-wood {
   font-family: var(--font-baloo), var(--font-be-vietnam), system-ui, sans-serif;
   color: #6b3e26;
-  text-shadow:
-    2px 0 0 #ffffff,
-    -2px 0 0 #ffffff,
-    0 2px 0 #ffffff,
-    0 -2px 0 #ffffff,
-    1.5px 1.5px 0 #ffffff,
-    -1.5px -1.5px 0 #ffffff,
-    1.5px -1.5px 0 #ffffff,
-    -1.5px 1.5px 0 #ffffff,
-    0 6px 0 rgba(107, 62, 38, 0.14);
+  paint-order: stroke fill;
+  -webkit-text-stroke: 3.5px #ffffff;
+  text-shadow: 0 5px 0 rgba(107, 62, 38, 0.14);
 }
 
 /* Thanh cuộn tinh gọn */
@@ -148,8 +155,25 @@ body {
     border-color: var(--kio-card-border);
   }
 
+  .kio-card-ocean {
+    @apply rounded-[28px] border-2 border-[#BFE8F7] bg-white shadow-kio-ocean;
+  }
+
   .kio-card-savanna {
-    @apply rounded-3xl border-2 border-[#EFE0C9] bg-white shadow-kio-savanna;
+    @apply rounded-[28px] border-2 border-[#EFE0C9] bg-white shadow-kio-savanna;
+  }
+
+  /* Thẻ tương phản điểm nhấn (Contrast Anchor) theo từng sinh cảnh */
+  .kio-anchor-ocean {
+    @apply rounded-[28px] border-2 border-[#132431] bg-[#1B3142] text-white shadow-kio-ocean;
+  }
+
+  .kio-anchor-meadow {
+    @apply rounded-[28px] border-2 border-[#356610] bg-[#468216] text-white shadow-kio-card;
+  }
+
+  .kio-anchor-savanna {
+    @apply rounded-[28px] border-2 border-[#522F1C] bg-[#6B3E26] text-white shadow-kio-savanna;
   }
 
   .kio-glass {
@@ -158,7 +182,11 @@ body {
 
   /* Nút tactile kiểu Duolingo/Canva: bóng đáy đậm 3px, nhấn xuống mượt */
   .kio-btn-primary {
-    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border-b-[3px] border-[#2E620E] bg-gradient-to-b from-[#4F9A1F] to-[#3F8417] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-100 hover:brightness-105 active:translate-y-[1px] active:border-b-2 disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border-b-[3px] border-[#2E620E] bg-gradient-to-b from-[#549E1F] to-[#468216] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-200 ease-out hover:brightness-105 active:translate-y-[1px] active:border-b-2 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .kio-btn-navy {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border-b-[3px] border-[#0E1D29] bg-gradient-to-b from-[#233E54] to-[#1B3142] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-200 ease-out hover:brightness-110 active:translate-y-[1px] active:border-b-2 disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .kio-btn-amber {
@@ -256,6 +284,7 @@ body {
     display: none !important;
   }
   body,
+  .kio-surface-ocean,
   .kio-surface-savanna,
   .kio-surface-meadow {
     background: #ffffff !important;
