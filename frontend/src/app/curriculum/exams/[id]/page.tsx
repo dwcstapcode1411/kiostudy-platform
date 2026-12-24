@@ -559,7 +559,7 @@ export default function ExamRoomPage() {
               <div
                 className={`rounded-2xl p-4 text-center shadow-sm ${
                   isLowTime
-                    ? 'animate-pulse bg-gradient-to-r from-rose-600 to-rose-500 text-white'
+                    ? 'bg-gradient-to-r from-rose-600 to-rose-500 text-white ring-2 ring-rose-300'
                     : isWarnTime
                       ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950'
                       : 'bg-gradient-to-r from-[#4338CA] to-[#4F46E5] text-white'

@@ -797,51 +797,60 @@ function AdminPortalContent() {
 
           <form
             onSubmit={(e) => void handleCreateUser(e)}
-            className="h-fit space-y-3 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-4"
+            className="kio-card h-fit space-y-3.5 p-6 lg:col-span-4"
           >
-            <h2 className="flex items-center gap-1.5 text-base font-extrabold text-slate-900">
-              <PlusCircle className="h-4 w-4 text-indigo-600" /> Tạo tài khoản mới
+            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+              <PlusCircle className="h-5 w-5 text-indigo-600" /> Tạo tài khoản mới
             </h2>
-            <input
-              type="text"
-              required
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Họ và tên..."
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-            <input
-              type="email"
-              required
-              value={newEmail}
-              onChange={(e) => setNewEmail(e.target.value)}
-              placeholder="Email..."
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-            <input
-              type="password"
-              required
-              minLength={6}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Mật khẩu (tối thiểu 6 ký tự)"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-            <select
-              value={newRole}
-              onChange={(e) => setNewRole(e.target.value as RoleCode)}
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold"
-            >
-              <option value="STUDENT">Học sinh</option>
-              <option value="PARENT">Phụ huynh</option>
-              <option value="MENTOR">Cố vấn</option>
-              <option value="SCHOOL_ADMIN">Nhà trường</option>
-              <option value="SUPER_ADMIN">Quản trị hệ thống</option>
-            </select>
-            <button
-              type="submit"
-              className="w-full rounded-2xl bg-indigo-600 py-2.5 text-xs font-extrabold text-white hover:bg-indigo-700"
-            >
+            <div>
+              <label className="kio-label">Họ và tên</label>
+              <input
+                type="text"
+                required
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Nguyễn Minh Anh"
+                className="kio-input"
+              />
+            </div>
+            <div>
+              <label className="kio-label">Email</label>
+              <input
+                type="email"
+                required
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="email@kiostudy.vn"
+                className="kio-input"
+              />
+            </div>
+            <div>
+              <label className="kio-label">Mật khẩu (tối thiểu 6 ký tự)</label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Nhập mật khẩu"
+                className="kio-input"
+              />
+            </div>
+            <div>
+              <label className="kio-label">Vai trò</label>
+              <select
+                value={newRole}
+                onChange={(e) => setNewRole(e.target.value as RoleCode)}
+                className="kio-input font-semibold"
+              >
+                <option value="STUDENT">Học sinh</option>
+                <option value="PARENT">Phụ huynh</option>
+                <option value="MENTOR">Cố vấn</option>
+                <option value="SCHOOL_ADMIN">Nhà trường</option>
+                <option value="SUPER_ADMIN">Quản trị hệ thống</option>
+              </select>
+            </div>
+            <button type="submit" className="kio-btn-primary w-full">
               Tạo tài khoản ngay
             </button>
           </form>

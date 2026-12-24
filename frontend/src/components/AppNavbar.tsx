@@ -117,17 +117,17 @@ export default function AppNavbar() {
   }
 
   return (
-    <header className="no-print sticky top-0 z-40 border-b border-slate-200/75 bg-white/85 shadow-kio-sm backdrop-blur-xl">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2 sm:px-6">
-        {/* Brand — Giữ nguyên 100% logo KIOSTUDY hiện tại */}
+    <header className="no-print sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 shadow-kio-sm backdrop-blur-xl">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
+        {/* Brand — Giữ nguyên 100% logo KIOSTUDY hiện tại, hiển thị tròn vẹn không cắt mép */}
         <Link href="/" className="group flex shrink-0 items-center gap-2.5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white p-0.5 shadow-sm ring-1 ring-slate-200/90 transition group-hover:ring-indigo-300">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-0.5 shadow-sm ring-1 ring-slate-200/90 transition group-hover:ring-indigo-300">
             <Image
               src="/logo.png"
               alt="KIOSTUDY Logo"
               width={40}
               height={40}
-              className="h-full w-full rounded-xl object-contain"
+              className="h-full w-full object-contain"
               priority
             />
           </div>

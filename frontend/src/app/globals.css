@@ -32,14 +32,14 @@ body {
   background-attachment: fixed;
 }
 
-/* Nền bầu trời xanh pastel & sao 4 cánh đồng bộ với logo chú voi KIOSTUDY */
-.bg-kio-sparkles {
-  background-color: #eaf6ff;
+/* Nền Hero Clean Soft Mesh Gradient + lưới chấm cực mảnh (≤ 4%) chuẩn EdTech hiện đại */
+.bg-kio-hero-mesh {
+  background-color: #f8faff;
   background-image:
-    radial-gradient(ellipse 65% 50% at 15% 10%, rgba(79, 70, 229, 0.1), transparent 60%),
-    radial-gradient(ellipse 60% 50% at 88% 12%, rgba(14, 165, 233, 0.14), transparent 58%),
-    url('/bg-sparkles.svg');
-  background-size: cover, cover, 420px 420px;
+    radial-gradient(ellipse 60% 50% at 8% 12%, rgba(79, 70, 229, 0.09), transparent 62%),
+    radial-gradient(ellipse 56% 48% at 92% 85%, rgba(14, 165, 233, 0.09), transparent 60%),
+    radial-gradient(rgba(15, 23, 42, 0.038) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
   background-repeat: no-repeat, no-repeat, repeat;
 }
 
@@ -72,32 +72,56 @@ body {
 }
 
 @layer components {
+  .kio-h1 {
+    @apply text-4xl font-extrabold leading-[1.12] tracking-[-0.025em] text-slate-900 sm:text-5xl lg:text-[54px];
+  }
+
+  .kio-h2 {
+    @apply text-2xl font-bold tracking-[-0.02em] text-slate-900 sm:text-3xl;
+  }
+
+  .kio-lead {
+    @apply max-w-[54ch] text-base leading-relaxed text-slate-600 sm:text-[17px];
+  }
+
   .kio-card {
-    @apply rounded-3xl border border-slate-200/80 bg-white shadow-kio-card;
+    @apply rounded-2xl border border-slate-200/80 bg-white shadow-kio-card;
   }
 
   .kio-card-hover {
-    @apply rounded-3xl border border-slate-200/80 bg-white shadow-kio-card transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-200/90 hover:shadow-kio-hover;
+    @apply rounded-2xl border border-slate-200/80 bg-white shadow-kio-card transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-200/90 hover:shadow-kio-hover;
   }
 
   .kio-glass {
-    @apply border border-white/70 bg-white/85 backdrop-blur-xl shadow-kio-sm;
+    @apply border border-white/75 bg-white/85 shadow-kio-sm backdrop-blur-xl;
   }
 
   .kio-btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#4338CA] via-[#4F46E5] to-[#6366F1] px-5 py-2.5 text-xs font-extrabold text-white shadow-kio-indigo ring-1 ring-inset ring-white/20 transition-all duration-150 hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-55;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#4F46E5] to-[#4338CA] px-5 py-2.5 text-sm font-bold text-white shadow-kio-indigo ring-1 ring-inset ring-white/20 transition-all duration-150 hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .kio-btn-amber {
-    @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#F59E0B] to-[#FBBF24] px-5 py-2.5 text-xs font-extrabold text-slate-950 shadow-kio-amber ring-1 ring-inset ring-white/40 transition-all duration-150 hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-55;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#FBBF24] px-5 py-2.5 text-sm font-bold text-slate-950 shadow-kio-amber ring-1 ring-inset ring-white/40 transition-all duration-150 hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .kio-btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-200/90 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 shadow-sm transition-all duration-150 hover:border-indigo-200 hover:bg-indigo-50/40 hover:text-indigo-700 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-55;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition-all duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .kio-label {
+    @apply mb-1.5 block text-sm font-semibold text-slate-700;
   }
 
   .kio-input {
-    @apply w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-indigo-500 focus:outline-none focus:ring-4 focus:ring-indigo-500/15;
+    @apply min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500;
+  }
+
+  .kio-textarea {
+    @apply min-h-[96px] w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500;
+  }
+
+  .kio-field-error {
+    @apply mt-1.5 text-xs font-semibold text-rose-600;
   }
 
   .kio-num {

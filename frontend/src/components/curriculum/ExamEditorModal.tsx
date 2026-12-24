@@ -320,18 +320,16 @@ export default function ExamEditorModal({
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
                       placeholder="VD: Đề kiểm tra Giữa kỳ 1 Toán 10 – Chuyên đề Hàm số"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold focus:border-indigo-500 focus:outline-none"
+                      className="kio-input font-semibold"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      Khối lớp &amp; Môn học
-                    </label>
+                    <label className="kio-label">Khối lớp &amp; Môn học</label>
                     <select
                       value={subjectGradeId}
                       onChange={(e) => setSubjectGradeId(Number(e.target.value))}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
+                      className="kio-input font-semibold"
                     >
                       {subjects.map((s) => (
                         <option key={s.id} value={s.id}>
@@ -342,7 +340,7 @@ export default function ExamEditorModal({
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">Kỳ thi</label>
+                    <label className="kio-label">Kỳ thi</label>
                     <select
                       value={examCategory}
                       onChange={(e) =>
@@ -350,7 +348,7 @@ export default function ExamEditorModal({
                           e.target.value as 'MIDTERM' | 'FINAL' | 'GRADE10' | 'THPTQG' | 'HSG'
                         )
                       }
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
+                      className="kio-input font-semibold"
                     >
                       <option value="MIDTERM">Giữa học kỳ</option>
                       <option value="FINAL">Cuối học kỳ</option>
@@ -361,38 +359,34 @@ export default function ExamEditorModal({
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs font-bold text-slate-700">
-                      Thời lượng (phút)
-                    </label>
+                    <label className="kio-label">Thời lượng (phút)</label>
                     <input
                       type="number"
                       min={5}
                       max={180}
                       value={durationMinutes}
                       onChange={(e) => setDurationMinutes(Number(e.target.value))}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
+                      className="kio-input kio-num font-semibold"
                     />
                   </div>
 
                   {isAdminOrSchool && (
                     <div className="flex items-end gap-3">
                       <div className="flex-1">
-                        <label className="mb-1 block text-xs font-bold text-slate-700">
-                          Gói yêu cầu
-                        </label>
+                        <label className="kio-label">Gói yêu cầu</label>
                         <select
                           value={minPlanTier}
                           onChange={(e) =>
                             setMinPlanTier(e.target.value as 'FREE' | 'PLUS' | 'PRO')
                           }
-                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold"
+                          className="kio-input font-semibold"
                         >
                           <option value="FREE">Miễn phí (FREE)</option>
                           <option value="PLUS">Plus</option>
                           <option value="PRO">Pro</option>
                         </select>
                       </div>
-                      <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700">
+                      <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700">
                         <input
                           type="checkbox"
                           checked={isVerified}
@@ -406,12 +400,8 @@ export default function ExamEditorModal({
                 </div>
 
                 <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={savingMeta}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-indigo-700 disabled:opacity-60"
-                  >
-                    <Save className="h-3.5 w-3.5" />
+                  <button type="submit" disabled={savingMeta} className="kio-btn-primary">
+                    <Save className="h-4 w-4" />
                     <span>
                       {savingMeta
                         ? 'Đang lưu...'

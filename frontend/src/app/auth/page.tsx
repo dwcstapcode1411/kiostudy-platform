@@ -9,6 +9,7 @@ import {
   Eye,
   EyeOff,
   GraduationCap,
+  Loader2,
   Lock,
   LogIn,
   Mail,
@@ -51,6 +52,7 @@ function AuthFormContent() {
 
   const [loading, setLoading] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
+  const [inputErrors, setInputErrors] = useState<Record<string, string>>({});
 
   const redirectParam = searchParams.get('redirect');
   const safeRedirect =
@@ -61,15 +63,19 @@ function AuthFormContent() {
   async function handleLoginSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFieldError(null);
+    const errs: Record<string, string> = {};
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setFieldError('Vui lòng nhập địa chỉ email hợp lệ.');
-      return;
+      errs.loginEmail = 'Vui lòng nhập địa chỉ email hợp lệ.';
     }
     if (password.length < 6) {
-      setFieldError('Mật khẩu cần tối thiểu 6 ký tự.');
+      errs.loginPassword = 'Mật khẩu cần tối thiểu 6 ký tự.';
+    }
+    if (Object.keys(errs).length > 0) {
+      setInputErrors(errs);
       return;
     }
+    setInputErrors({});
 
     setLoading(true);
     try {
@@ -86,19 +92,22 @@ function AuthFormContent() {
   async function handleRegisterSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFieldError(null);
+    const errs: Record<string, string> = {};
 
     if (fullName.trim().length < 2) {
-      setFieldError('Vui lòng nhập họ và tên đầy đủ.');
-      return;
+      errs.fullName = 'Vui lòng nhập họ và tên đầy đủ (tối thiểu 2 ký tự).';
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(regEmail.trim())) {
-      setFieldError('Địa chỉ email không đúng định dạng.');
-      return;
+      errs.regEmail = 'Địa chỉ email không đúng định dạng.';
     }
     if (regPassword.length < 6) {
-      setFieldError('Mật khẩu cần tối thiểu 6 ký tự.');
+      errs.regPassword = 'Mật khẩu cần tối thiểu 6 ký tự.';
+    }
+    if (Object.keys(errs).length > 0) {
+      setInputErrors(errs);
       return;
     }
+    setInputErrors({});
 
     setLoading(true);
     try {
@@ -145,7 +154,7 @@ function AuthFormContent() {
                 alt="KIOSTUDY Logo"
                 width={68}
                 height={68}
-                className="h-16 w-16 rounded-xl object-contain"
+                className="h-full w-full object-contain"
                 priority
               />
             </div>
@@ -222,6 +231,7 @@ function AuthFormContent() {
                 onClick={() => {
                   setTab('login');
                   setFieldError(null);
+                  setInputErrors({});
                 }}
                 className={`rounded-xl px-3.5 py-1.5 transition ${
                   tab === 'login' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'
@@ -234,6 +244,7 @@ function AuthFormContent() {
                 onClick={() => {
                   setTab('register');
                   setFieldError(null);
+                  setInputErrors({});
                 }}
                 className={`rounded-xl px-3.5 py-1.5 transition ${
                   tab === 'register' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-600'
@@ -245,15 +256,15 @@ function AuthFormContent() {
           </div>
 
           {fieldError && (
-            <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-700">
+            <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
               {fieldError}
             </div>
           )}
 
           {tab === 'login' ? (
-            <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-4">
+            <form onSubmit={(e) => void handleLoginSubmit(e)} noValidate className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-bold text-slate-700">Email</label>
+                <label className="kio-label">Email</label>
                 <div className="relative">
                   <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
@@ -261,20 +272,26 @@ function AuthFormContent() {
                     required
                     autoComplete="email"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="kio-input pl-10"
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (inputErrors.loginEmail) setInputErrors((p) => ({ ...p, loginEmail: '' }));
+                    }}
+                    className={`kio-input pl-10 ${inputErrors.loginEmail ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/15' : ''}`}
                     placeholder="nhapemail@domain.com"
                   />
                 </div>
+                {inputErrors.loginEmail && (
+                  <p className="kio-field-error">{inputErrors.loginEmail}</p>
+                )}
               </div>
 
               <div>
                 <div className="mb-1.5 flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-700">Mật khẩu</label>
+                  <label className="text-sm font-semibold text-slate-700">Mật khẩu</label>
                   <button
                     type="button"
                     onClick={handleForgotPassword}
-                    className="text-xs font-bold text-indigo-600 hover:text-indigo-800"
+                    className="text-xs font-semibold text-indigo-600 hover:text-indigo-800"
                   >
                     Quên mật khẩu?
                   </button>
@@ -286,9 +303,12 @@ function AuthFormContent() {
                     required
                     autoComplete="current-password"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (inputErrors.loginPassword) setInputErrors((p) => ({ ...p, loginPassword: '' }));
+                    }}
                     placeholder="Nhập mật khẩu của bạn"
-                    className="kio-input pl-10 pr-10"
+                    className={`kio-input pl-10 pr-10 ${inputErrors.loginPassword ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/15' : ''}`}
                   />
                   <button
                     type="button"
@@ -299,39 +319,44 @@ function AuthFormContent() {
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
+                {inputErrors.loginPassword && (
+                  <p className="kio-field-error">{inputErrors.loginPassword}</p>
+                )}
               </div>
 
               <button
                 type="submit"
                 disabled={loading}
-                className="kio-btn-primary w-full py-3.5 text-sm"
+                className="kio-btn-primary w-full py-3"
               >
-                <LogIn className="h-4 w-4" />
+                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
                 <span>{loading ? 'Đang đăng nhập...' : 'Đăng nhập'}</span>
               </button>
             </form>
           ) : (
-            <form onSubmit={(e) => void handleRegisterSubmit(e)} className="space-y-4">
+            <form onSubmit={(e) => void handleRegisterSubmit(e)} noValidate className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-bold text-slate-700">Họ và tên</label>
+                <label className="kio-label">Họ và tên</label>
                 <div className="relative">
                   <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     required
                     value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
+                    onChange={(e) => {
+                      setFullName(e.target.value);
+                      if (inputErrors.fullName) setInputErrors((p) => ({ ...p, fullName: '' }));
+                    }}
                     placeholder="Nguyễn Minh Anh"
-                    className="kio-input pl-10"
+                    className={`kio-input pl-10 ${inputErrors.fullName ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/15' : ''}`}
                   />
                 </div>
+                {inputErrors.fullName && <p className="kio-field-error">{inputErrors.fullName}</p>}
               </div>
 
               {/* Visual Role Cards */}
               <div>
-                <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                  Bạn tham gia với vai trò
-                </label>
+                <label className="kio-label">Bạn tham gia với vai trò</label>
                 <div className="grid grid-cols-3 gap-2">
                   {(
                     [
@@ -347,9 +372,9 @@ function AuthFormContent() {
                         key={r.code}
                         type="button"
                         onClick={() => setRegRole(r.code)}
-                        className={`flex flex-col items-center justify-center gap-1 rounded-2xl border p-2.5 text-xs font-extrabold transition ${
+                        className={`flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-xl border p-2.5 text-xs font-bold transition ${
                           active
-                            ? 'border-indigo-500 bg-indigo-50 text-indigo-800 ring-2 ring-indigo-500/20'
+                            ? 'border-indigo-500 bg-indigo-50 text-indigo-800 ring-2 ring-indigo-500/15'
                             : 'border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100'
                         }`}
                       >
@@ -363,14 +388,14 @@ function AuthFormContent() {
 
               {regRole === 'STUDENT' && (
                 <div>
-                  <label className="mb-1.5 block text-xs font-bold text-slate-700">Khối lớp</label>
+                  <label className="kio-label">Khối lớp</label>
                   <div className="grid grid-cols-7 gap-1.5">
                     {[6, 7, 8, 9, 10, 11, 12].map((g) => (
                       <button
                         key={g}
                         type="button"
                         onClick={() => setRegGrade(g)}
-                        className={`kio-num rounded-xl border py-2 text-xs font-extrabold transition ${
+                        className={`kio-num min-h-[40px] rounded-xl border py-2 text-xs font-bold transition ${
                           regGrade === g
                             ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
                             : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
@@ -384,7 +409,7 @@ function AuthFormContent() {
               )}
 
               <div>
-                <label className="mb-1.5 block text-xs font-bold text-slate-700">Email</label>
+                <label className="kio-label">Email</label>
                 <div className="relative">
                   <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
@@ -392,17 +417,19 @@ function AuthFormContent() {
                     required
                     autoComplete="email"
                     value={regEmail}
-                    onChange={(e) => setRegEmail(e.target.value)}
+                    onChange={(e) => {
+                      setRegEmail(e.target.value);
+                      if (inputErrors.regEmail) setInputErrors((p) => ({ ...p, regEmail: '' }));
+                    }}
                     placeholder="nhapemail@domain.com"
-                    className="kio-input pl-10"
+                    className={`kio-input pl-10 ${inputErrors.regEmail ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/15' : ''}`}
                   />
                 </div>
+                {inputErrors.regEmail && <p className="kio-field-error">{inputErrors.regEmail}</p>}
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                  Mật khẩu (tối thiểu 6 ký tự)
-                </label>
+                <label className="kio-label">Mật khẩu (tối thiểu 6 ký tự)</label>
                 <div className="relative">
                   <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
@@ -411,9 +438,12 @@ function AuthFormContent() {
                     minLength={6}
                     autoComplete="new-password"
                     value={regPassword}
-                    onChange={(e) => setRegPassword(e.target.value)}
+                    onChange={(e) => {
+                      setRegPassword(e.target.value);
+                      if (inputErrors.regPassword) setInputErrors((p) => ({ ...p, regPassword: '' }));
+                    }}
                     placeholder="Nhập mật khẩu bảo mật"
-                    className="kio-input pl-10 pr-10"
+                    className={`kio-input pl-10 pr-10 ${inputErrors.regPassword ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/15' : ''}`}
                   />
                   <button
                     type="button"
@@ -424,14 +454,17 @@ function AuthFormContent() {
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
+                {inputErrors.regPassword && (
+                  <p className="kio-field-error">{inputErrors.regPassword}</p>
+                )}
               </div>
 
               <button
                 type="submit"
                 disabled={loading}
-                className="kio-btn-primary w-full py-3.5 text-sm"
+                className="kio-btn-primary w-full py-3"
               >
-                <UserPlus className="h-4 w-4" />
+                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
                 <span>{loading ? 'Đang khởi tạo...' : 'Đăng ký miễn phí ngay'}</span>
               </button>
 

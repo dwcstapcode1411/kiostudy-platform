@@ -207,20 +207,20 @@ export default function MentorsPage() {
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={searchQ}
               onChange={(e) => setSearchQ(e.target.value)}
               placeholder="Tên Cố vấn, trường..."
-              className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-xs font-semibold focus:border-indigo-500 focus:outline-none"
+              className="kio-input pl-10"
             />
           </div>
 
           <select
             value={subjectFilter}
             onChange={(e) => setSubjectFilter(e.target.value)}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
+            className="kio-input font-semibold"
           >
             <option value="ALL">Tất cả môn học</option>
             <option value="TOAN">Toán học</option>
@@ -233,7 +233,7 @@ export default function MentorsPage() {
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
+            className="kio-input font-semibold"
           >
             <option value="ALL">Mọi loại Cố vấn</option>
             <option value="TEACHER">Giáo viên</option>
@@ -246,7 +246,7 @@ export default function MentorsPage() {
             onChange={(e) =>
               setFeeFilter(e.target.value as 'ALL' | 'UNDER_150' | '150_250' | 'OVER_250')
             }
-            className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
+            className="kio-input font-semibold"
           >
             <option value="ALL">Mọi mức học phí</option>
             <option value="UNDER_150">Dưới 150.000đ/buổi</option>
@@ -257,7 +257,7 @@ export default function MentorsPage() {
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as 'RATING' | 'PRICE_ASC')}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold"
+            className="kio-input font-semibold"
           >
             <option value="RATING">Sắp xếp: Đánh giá cao nhất</option>
             <option value="PRICE_ASC">Sắp xếp: Học phí thấp → cao</option>
@@ -283,35 +283,35 @@ export default function MentorsPage() {
           {filteredMentors.map((m) => (
             <div
               key={m.user_id}
-              className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-6 shadow-sm transition hover:border-emerald-300 hover:shadow-md"
+              className="kio-card-hover flex flex-col justify-between p-6 hover:border-emerald-300"
             >
               <div>
                 <div className="flex items-start justify-between gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-extrabold text-emerald-800">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-bold text-emerald-800">
                     <ShieldCheck className="h-3.5 w-3.5" /> Đã xác thực 3 bước
                   </span>
-                  <span className="inline-flex items-center gap-1 text-xs font-extrabold text-amber-600">
+                  <span className="kio-num inline-flex items-center gap-1 text-xs font-bold text-amber-600">
                     <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
                     {m.rating_avg}
                   </span>
                 </div>
 
-                <h2 className="mt-3 text-lg font-extrabold text-slate-900">{m.full_name}</h2>
+                <h2 className="mt-3 text-lg font-bold text-slate-900">{m.full_name}</h2>
                 <p className="text-xs font-semibold text-indigo-700">
                   {MENTOR_TYPE_LABEL[m.mentor_type] || m.mentor_type} · {m.school_name}
                 </p>
 
                 <p className="mt-3 line-clamp-3 text-xs leading-relaxed text-slate-600">{m.bio}</p>
 
-                <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-slate-50 p-3 text-center text-[11px]">
+                <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-center text-[11px]">
                   <div>
-                    <div className="font-extrabold text-slate-900">
+                    <div className="kio-num font-bold text-slate-900">
                       {m.verified_sessions_count ?? 1} buổi
                     </div>
                     <div className="text-slate-500">Đã nghiệm thu</div>
                   </div>
                   <div>
-                    <div className="font-extrabold text-emerald-700">
+                    <div className="kio-num font-bold text-emerald-700">
                       {m.reverse_proof_pass_rate ?? 100}%
                     </div>
                     <div className="text-slate-500">Đạt Bằng chứng ngược</div>

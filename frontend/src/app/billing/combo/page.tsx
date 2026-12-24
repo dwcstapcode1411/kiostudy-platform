@@ -564,9 +564,9 @@ function ComboManagementContent() {
             {/* Form thêm học sinh bằng Email */}
             <form
               onSubmit={(e) => void handleAddMember(e, group.id)}
-              className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-4"
+              className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-4"
             >
-              <div className="flex flex-1 items-center gap-2 min-w-[240px]">
+              <div className="flex min-w-[240px] flex-1 items-center gap-2">
                 <UserPlus className="h-4 w-4 shrink-0 text-indigo-600" />
                 <input
                   type="email"
@@ -581,15 +581,15 @@ function ComboManagementContent() {
                       ? `Đã dùng đủ ${group.max_seats}/${group.max_seats} suất — gỡ bớt để thêm mới`
                       : 'Nhập email tài khoản Học sinh muốn cấp suất (VD: banhoc@kiostudy.vn)...'
                   }
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+                  className="kio-input"
                 />
               </div>
               <button
                 type="submit"
                 disabled={isFull || addingGroupId === group.id}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-5 py-2 text-xs font-extrabold text-white hover:bg-indigo-700 disabled:opacity-50"
+                className="kio-btn-primary"
               >
-                <UserPlus className="h-3.5 w-3.5" />
+                <UserPlus className="h-4 w-4" />
                 <span>
                   {addingGroupId === group.id ? 'Đang thêm...' : 'Thêm học sinh vào nhóm'}
                 </span>
@@ -601,14 +601,14 @@ function ComboManagementContent() {
 
       {/* 3. KHUNG THAM GIA NHÓM BẰNG MÃ MỜI (DÀNH CHO HỌC SINH) */}
       {user?.role === 'STUDENT' && (
-        <section className="rounded-3xl border border-sky-200 bg-white p-6 shadow-sm">
+        <section className="kio-card border-sky-200/80 p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
+              <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
                 <KeyRound className="h-5 w-5 text-sky-600" />
                 Tham gia nhóm Combo bằng mã mời
               </h2>
-              <p className="mt-1 text-xs text-slate-600">
+              <p className="mt-1 text-sm text-slate-600">
                 Nếu bố mẹ hoặc trưởng nhóm đã mua Combo 5 tài khoản, hãy nhập mã mời (VD:{' '}
                 <span className="font-mono font-bold text-indigo-700">KIO-5P-XXXX</span>) để nhận
                 quyền Plus/Pro ngay lập tức.
@@ -622,13 +622,9 @@ function ComboManagementContent() {
                 value={joinCodeInput}
                 onChange={(e) => setJoinCodeInput(e.target.value)}
                 placeholder="KIO-5P-XXXX"
-                className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2 font-mono text-xs font-extrabold uppercase sm:w-48"
+                className="kio-input flex-1 font-mono font-bold uppercase sm:w-48"
               />
-              <button
-                type="submit"
-                disabled={joining}
-                className="rounded-xl bg-sky-600 px-5 py-2 text-xs font-extrabold text-white hover:bg-sky-700 disabled:opacity-60"
-              >
+              <button type="submit" disabled={joining} className="kio-btn-primary shrink-0">
                 {joining ? 'Đang tham gia...' : 'Kích hoạt ngay'}
               </button>
             </form>

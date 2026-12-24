@@ -406,7 +406,7 @@ function ParentPortalContent() {
               value={inviteCode}
               onChange={(e) => setInviteCode(e.target.value)}
               placeholder="Nhập mã mời từ trang Học sinh..."
-              className="flex-1 rounded-xl border border-white/30 bg-white px-3.5 py-2 font-mono text-sm font-extrabold uppercase text-slate-900 focus:outline-none"
+              className="kio-input flex-1 border-white/30 font-mono font-bold uppercase"
             />
             <button
               type="submit"

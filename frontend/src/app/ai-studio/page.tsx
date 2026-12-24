@@ -13,6 +13,7 @@ import {
   ImagePlus,
   Layers,
   Lightbulb,
+  Loader2,
   RotateCcw,
   RotateCw,
   Send,
@@ -698,18 +699,16 @@ function AiStudioContent() {
         <section className="grid gap-8 lg:grid-cols-12">
           <form
             onSubmit={(e) => void handleDiagnose(e)}
-            className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5"
+            className="kio-card space-y-4 p-6 lg:col-span-5"
           >
-            <h2 className="text-lg font-extrabold text-slate-900">Gửi bài làm để AI phân tích</h2>
+            <h2 className="text-lg font-bold text-slate-900">Gửi bài làm để AI phân tích</h2>
 
             <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                Chọn môn học &amp; khối lớp
-              </label>
+              <label className="kio-label">Chọn môn học &amp; khối lớp</label>
               <select
                 value={diagSubjectId}
                 onChange={(e) => setDiagSubjectId(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold focus:border-indigo-500 focus:outline-none"
+                className="kio-input font-semibold"
               >
                 {subjects.map((s) => (
                   <option key={s.id} value={String(s.id)}>
@@ -720,51 +719,58 @@ function AiStudioContent() {
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                Nội dung bài làm sai / câu hỏi đang vướng
-              </label>
+              <label className="kio-label">Nội dung bài làm sai / câu hỏi đang vướng</label>
               <textarea
                 rows={4}
                 value={diagText}
                 onChange={(e) => setDiagText(e.target.value)}
                 placeholder="Dán nội dung bài làm hoặc câu hỏi cần phân tích..."
-                className="w-full rounded-xl border border-slate-300 p-3.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                className="kio-textarea"
               />
             </div>
 
-            {/* Drag & Drop + Ctrl+V + Preview + Rotate */}
+            {/* Drag & Drop + Ctrl+V + Preview + Rotate + Replace */}
             <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-700">
+              <label className="kio-label">
                 Tải ảnh bài làm (Kéo-thả, chọn tệp hoặc dán Ctrl+V)
               </label>
 
               {diagPreviewUrl ? (
-                <div className="space-y-2 rounded-2xl border border-indigo-200 bg-indigo-50/40 p-3">
-                  <div className="flex max-h-52 items-center justify-center overflow-hidden rounded-xl bg-white p-2">
+                <div className="space-y-2.5 rounded-2xl border border-indigo-200/90 bg-indigo-50/40 p-3">
+                  <div className="flex aspect-[16/10] w-full items-center justify-center overflow-hidden rounded-xl border border-slate-200/80 bg-white p-2">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={diagPreviewUrl}
                       alt="Xem trước ảnh bài làm"
                       style={{ transform: `rotate(${diagRotation}deg)` }}
-                      className="max-h-44 rounded-lg object-contain transition-transform duration-200"
+                      className="max-h-full max-w-full rounded-lg object-contain transition-transform duration-200"
                     />
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-[11px] font-semibold text-slate-600">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="max-w-[160px] truncate text-xs font-semibold text-slate-600">
                       {diagFile?.name || 'Ảnh đã dán'}
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => setDiagRotation((r) => (r + 90) % 360)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50"
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-white px-2.5 py-1 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200 transition hover:bg-indigo-50"
                       >
-                        <RotateCw className="h-3.5 w-3.5" /> Xoay 90°
+                        <RotateCw className="h-3.5 w-3.5" /> Xoay
                       </button>
+                      <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-xl bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 transition hover:bg-slate-50">
+                        <ImagePlus className="h-3.5 w-3.5 text-indigo-600" /> Đổi ảnh
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => attachImageFile(e.target.files?.[0] || null)}
+                        />
+                      </label>
                       <button
                         type="button"
                         onClick={() => attachImageFile(null)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-rose-600 ring-1 ring-rose-200 hover:bg-rose-50"
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-white px-2.5 py-1 text-xs font-semibold text-rose-600 ring-1 ring-rose-200 transition hover:bg-rose-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" /> Xóa
                       </button>
@@ -790,8 +796,8 @@ function AiStudioContent() {
                       : 'border-slate-300 bg-slate-50 hover:border-indigo-400 hover:bg-indigo-50/40'
                   }`}
                 >
-                  <ImagePlus className="h-6 w-6 text-indigo-600" />
-                  <span className="mt-1.5 text-xs font-bold text-slate-700">
+                  <ImagePlus className="h-5 w-5 text-indigo-600" />
+                  <span className="mt-2 text-xs font-semibold text-slate-700">
                     Kéo thả ảnh vào đây, bấm chọn tệp hoặc nhấn Ctrl+V
                   </span>
                   <input
@@ -803,8 +809,8 @@ function AiStudioContent() {
                 </label>
               )}
 
-              <div className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200">
-                <ShieldCheck className="h-3.5 w-3.5" />
+              <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
                 <span>Ảnh bài làm được bảo mật và tự động xóa sau khi phân tích</span>
               </div>
             </div>
@@ -812,9 +818,13 @@ function AiStudioContent() {
             <button
               type="submit"
               disabled={diagLoading || (!diagText.trim() && !diagFile)}
-              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
+              className="kio-btn-primary w-full py-3"
             >
-              <BrainCircuit className="h-4 w-4" />
+              {diagLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <BrainCircuit className="h-4 w-4" />
+              )}
               <span>{diagLoading ? 'Đang phân tích bài làm...' : 'Chẩn đoán 3 trục lỗi ngay'}</span>
             </button>
           </form>
@@ -953,9 +963,9 @@ function AiStudioContent() {
           <div className="space-y-6 lg:col-span-5">
             <form
               onSubmit={(e) => void handleReviewLecture(e)}
-              className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
+              className="kio-card space-y-4 p-6"
             >
-              <h2 className="text-lg font-extrabold text-slate-900">
+              <h2 className="text-lg font-bold text-slate-900">
                 Tạo bộ Flashcard 3D &amp; Luyện nhanh
               </h2>
 
@@ -972,29 +982,39 @@ function AiStudioContent() {
                 </div>
               ) : (
                 <>
-                  <input
-                    type="text"
-                    value={reviewTitle}
-                    onChange={(e) => setReviewTitle(e.target.value)}
-                    placeholder="Tiêu đề bài học..."
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none"
-                  />
-                  <textarea
-                    rows={5}
-                    value={reviewText}
-                    onChange={(e) => setReviewText(e.target.value)}
-                    placeholder="Dán nội dung bài giảng hoặc ghi chú trên lớp (tối thiểu 20 ký tự)..."
-                    className="w-full rounded-xl border border-slate-300 p-3.5 text-sm focus:border-indigo-500 focus:outline-none"
-                  />
+                  <div>
+                    <label className="kio-label">Tiêu đề bài học</label>
+                    <input
+                      type="text"
+                      value={reviewTitle}
+                      onChange={(e) => setReviewTitle(e.target.value)}
+                      placeholder="VD: Hàm số bậc hai & Parabol..."
+                      className="kio-input"
+                    />
+                  </div>
+                  <div>
+                    <label className="kio-label">Nội dung bài giảng / ghi chú</label>
+                    <textarea
+                      rows={5}
+                      value={reviewText}
+                      onChange={(e) => setReviewText(e.target.value)}
+                      placeholder="Dán nội dung bài giảng hoặc ghi chú trên lớp (tối thiểu 20 ký tự)..."
+                      className="kio-textarea"
+                    />
+                  </div>
                 </>
               )}
 
               <button
                 type="submit"
                 disabled={reviewLoading || (!reviewResourceId && reviewText.trim().length < 20)}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-sky-600 px-5 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-sky-700 disabled:opacity-60"
+                className="kio-btn-primary w-full py-3"
               >
-                <Layers className="h-4 w-4" />
+                {reviewLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Layers className="h-4 w-4" />
+                )}
                 <span>{reviewLoading ? 'Đang tạo bộ thẻ...' : 'Tạo Flashcard 3D ngay'}</span>
               </button>
             </form>
@@ -1258,9 +1278,10 @@ function AiStudioContent() {
                 <p className="mt-3 text-sm font-bold text-slate-700">
                   Nhập câu hỏi hoặc bước giải bạn đang bí bên dưới
                 </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Ví dụ: &ldquo;Tìm giá trị nhỏ nhất của hàm số $y = x^2 - 6x + 14$&rdquo;
-                </p>
+                <div className="mt-1.5 text-xs text-slate-500">
+                  <span>Ví dụ: </span>
+                  <RichContent inline content="Tìm giá trị nhỏ nhất của hàm số $y = x^2 - 6x + 14$" />
+                </div>
               </div>
             ) : (
               socraticMessages.map((msg, idx) => (
@@ -1304,7 +1325,7 @@ function AiStudioContent() {
 
           <form
             onSubmit={(e) => void handleSendSocratic(e)}
-            className="flex gap-2 border-t border-slate-200 bg-white p-4"
+            className="flex gap-2.5 border-t border-slate-200 bg-white p-4"
           >
             <input
               type="text"
@@ -1315,14 +1336,14 @@ function AiStudioContent() {
                   ? 'Nhập bài tập hoặc câu hỏi em đang vướng...'
                   : 'Trả lời gợi ý trên hoặc nhập bước làm tiếp theo của em...'
               }
-              className="flex-1 rounded-2xl border border-slate-300 px-4 py-3 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+              className="kio-input flex-1"
             />
             <button
               type="submit"
               disabled={socraticLoading || !socraticInput.trim()}
-              className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
+              className="kio-btn-primary shrink-0 px-5"
             >
-              <Send className="h-4 w-4" />
+              {socraticLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
               <span>Gửi</span>
             </button>
           </form>

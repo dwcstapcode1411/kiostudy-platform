@@ -9,7 +9,6 @@ import {
   Medal,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
   Trophy,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
@@ -309,12 +308,9 @@ export default function ArenaLeaderboard() {
             {/* HẠNG 1 - GIỮA (CAO NHẤT + VƯƠNG MIỆN) */}
             <div className="flex flex-col items-center">
               {top1 ? (
-                <div className="relative flex w-full flex-col items-center rounded-3xl border-2 border-amber-400 bg-gradient-to-b from-amber-50 via-yellow-50/80 to-amber-100/70 px-2 pb-6 pt-5 text-center shadow-lg sm:px-5 sm:pb-8 sm:pt-7">
-                  <div className="absolute -top-4 flex h-8 w-8 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-md ring-2 ring-white">
-                    <Crown className="h-4 w-4" />
-                  </div>
-                  <div className="mb-2 mt-1 inline-flex items-center gap-1 rounded-full bg-amber-500 px-3 py-0.5 text-xs font-extrabold text-white shadow-sm">
-                    <Sparkles className="h-3 w-3" /> Hạng #1
+                <div className="flex w-full flex-col items-center rounded-2xl border-2 border-amber-400 bg-gradient-to-b from-amber-50 via-yellow-50/80 to-amber-100/70 px-2 pb-6 pt-4 text-center shadow-lg sm:px-5 sm:pb-8 sm:pt-5">
+                  <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-3 py-1 text-xs font-extrabold text-white shadow-sm">
+                    <Crown className="h-3.5 w-3.5" /> Hạng #1
                   </div>
                   <AvatarSvg
                     avatarJson={top1.avatar_json}

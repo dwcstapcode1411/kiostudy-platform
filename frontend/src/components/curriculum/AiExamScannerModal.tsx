@@ -6,7 +6,6 @@ import {
   ArrowRight,
   CheckCircle2,
   FileText,
-  ImagePlus,
   Loader2,
   Plus,
   Sparkles,
@@ -95,11 +94,25 @@ export default function AiExamScannerModal({
 
   // Step 1 state
   const [files, setFiles] = useState<File[]>([]);
+  const [filePreviews, setFilePreviews] = useState<Array<{ file: File; url: string | null }>>([]);
   const [rawText, setRawText] = useState('');
   const [hintGrade, setHintGrade] = useState<number>(10);
   const [hintSubject, setHintSubject] = useState('TOAN');
   const [hintTitle, setHintTitle] = useState('');
   const [scanning, setScanning] = useState(false);
+
+  useEffect(() => {
+    const mapped = files.map((file) => ({
+      file,
+      url: file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
+    }));
+    setFilePreviews(mapped);
+    return () => {
+      mapped.forEach((m) => {
+        if (m.url) URL.revokeObjectURL(m.url);
+      });
+    };
+  }, [files]);
 
   // Step 2 state
   const [title, setTitle] = useState('');
@@ -273,13 +286,13 @@ export default function AiExamScannerModal({
         <div className="flex-1 overflow-y-auto p-6">
           {step === 'UPLOAD' && (
             <form onSubmit={(e) => void handleScan(e)} className="space-y-5">
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3.5 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700">Khối lớp</label>
+                  <label className="kio-label">Khối lớp</label>
                   <select
                     value={hintGrade}
                     onChange={(e) => setHintGrade(Number(e.target.value))}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
+                    className="kio-input font-semibold"
                   >
                     {[6, 7, 8, 9, 10, 11, 12].map((g) => (
                       <option key={g} value={g}>
@@ -289,11 +302,11 @@ export default function AiExamScannerModal({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700">Môn học</label>
+                  <label className="kio-label">Môn học</label>
                   <select
                     value={hintSubject}
                     onChange={(e) => setHintSubject(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
+                    className="kio-input font-semibold"
                   >
                     <option value="TOAN">Toán học</option>
                     <option value="VAN">Ngữ văn</option>
@@ -305,23 +318,21 @@ export default function AiExamScannerModal({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700">
-                    Tên đề (tùy chọn)
-                  </label>
+                  <label className="kio-label">Tên đề (tùy chọn)</label>
                   <input
                     type="text"
                     value={hintTitle}
                     onChange={(e) => setHintTitle(e.target.value)}
                     placeholder="VD: Đề kiểm tra 15p Toán 10"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    className="kio-input"
                   />
                 </div>
               </div>
 
               {/* Dropzone */}
               <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-indigo-200 bg-indigo-50/40 p-6 text-center transition hover:border-indigo-400 hover:bg-indigo-50">
-                <Upload className="h-8 w-8 text-indigo-600" />
-                <div className="mt-2 text-sm font-extrabold text-slate-900">
+                <Upload className="h-6 w-6 text-indigo-600" />
+                <div className="mt-2 text-sm font-bold text-slate-900">
                   Chọn ảnh chụp đề thi (tối đa 5 ảnh) hoặc 1 file PDF
                 </div>
                 <p className="mt-1 text-xs text-slate-500">
@@ -336,33 +347,60 @@ export default function AiExamScannerModal({
                 />
               </label>
 
-              {files.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {files.map((f, idx) => (
-                    <div
-                      key={`${f.name}-${idx}`}
-                      className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700"
+              {filePreviews.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                    <span className="kio-num">Đã chọn {filePreviews.length} / 5 tệp</span>
+                    <button
+                      type="button"
+                      onClick={() => setFiles([])}
+                      className="inline-flex items-center gap-1 font-semibold text-rose-600 hover:text-rose-700"
                     >
-                      {f.type === 'application/pdf' ? (
-                        <FileText className="h-3.5 w-3.5 text-rose-500" />
-                      ) : (
-                        <ImagePlus className="h-3.5 w-3.5 text-indigo-500" />
-                      )}
-                      <span className="max-w-[180px] truncate">{f.name}</span>
-                      <button
-                        type="button"
-                        onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
-                        className="text-slate-400 hover:text-rose-600"
+                      <Trash2 className="h-3.5 w-3.5" /> Xóa tất cả
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {filePreviews.map((item, idx) => (
+                      <div
+                        key={`${item.file.name}-${idx}`}
+                        className="overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-kio-sm"
                       >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
+                        <div className="flex aspect-[4/3] w-full items-center justify-center bg-slate-50 p-2">
+                          {item.url ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={item.url}
+                              alt={item.file.name}
+                              className="max-h-full max-w-full rounded-lg object-contain"
+                            />
+                          ) : (
+                            <div className="flex flex-col items-center gap-1 text-rose-500">
+                              <FileText className="h-7 w-7" />
+                              <span className="text-[10px] font-bold uppercase">PDF</span>
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-2.5 py-2">
+                          <span className="truncate text-[11px] font-semibold text-slate-700">
+                            {item.file.name}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setFiles((prev) => prev.filter((_, i) => i !== idx))}
+                            aria-label="Xóa tệp"
+                            className="shrink-0 rounded-lg p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
+                <label className="kio-label">
                   Hoặc dán trực tiếp văn bản đề thi (Word / PDF)
                 </label>
                 <textarea
@@ -370,23 +408,15 @@ export default function AiExamScannerModal({
                   value={rawText}
                   onChange={(e) => setRawText(e.target.value)}
                   placeholder="Câu 1: Tập xác định của hàm số y = 1/(x-3) là: A. R\{3}  B. R\{-3}  C. R  D. (3; +∞)..."
-                  className="w-full rounded-2xl border border-slate-300 p-3 text-xs focus:border-indigo-500 focus:outline-none"
+                  className="kio-textarea"
                 />
               </div>
 
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600"
-                >
+              <div className="flex justify-end gap-2.5">
+                <button type="button" onClick={onClose} className="kio-btn-secondary">
                   Đóng
                 </button>
-                <button
-                  type="submit"
-                  disabled={scanning}
-                  className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60"
-                >
+                <button type="submit" disabled={scanning} className="kio-btn-primary">
                   {scanning ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
