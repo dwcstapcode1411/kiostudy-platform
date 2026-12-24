@@ -30,6 +30,11 @@ import RichContent from '@/components/RichContent';
 import { useToast } from '@/components/ui/ToastProvider';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
+import {
+  MeadowHeroBackdrop,
+  WildlifeMascot,
+  WoodenSignBadge,
+} from '@/components/theme/WildlifeTheme';
 
 interface SubjectOption {
   id: number;
@@ -176,7 +181,7 @@ function GapDonutChart({
           cy="55"
           r={r}
           fill="none"
-          stroke="#4F46E5"
+          stroke="#4A931C"
           strokeWidth="14"
           strokeDasharray={`${seg1} ${c}`}
           strokeDashoffset="0"
@@ -616,35 +621,35 @@ function AiStudioContent() {
 
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-      {/* Header + Quota Bar */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#0284C7] p-6 text-white shadow-kio-hover sm:p-7">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-sky-300/20 blur-3xl"
-        />
+      {/* Header + Quota Bar — Sky & Meadow với Bạn Voi trợ lý */}
+      <section className="relative overflow-hidden rounded-3xl border-2 border-[#C3E6F8] p-6 pb-12 text-slate-900 shadow-kio-card sm:p-7 sm:pb-14">
+        <MeadowHeroBackdrop compact />
         <div className="relative flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold ring-1 ring-white/20 backdrop-blur">
-              <Sparkles className="h-3.5 w-3.5 text-amber-300" /> TRỢ LÝ AI SƯ PHẠM · ĐỊNH HƯỚNG TƯ DUY
-            </span>
-            <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
-              Trung tâm Trợ lý AI KIOSTUDY
-            </h1>
+          <div className="flex items-center gap-4">
+            <WildlifeMascot animal="elephant" size={76} className="hidden sm:block" />
+            <div>
+              <WoodenSignBadge icon={<Sparkles className="h-3.5 w-3.5" />}>
+                TRỢ LÝ AI SƯ PHẠM · ĐỊNH HƯỚNG TƯ DUY
+              </WoodenSignBadge>
+              <h1 className="font-display mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+                Trung tâm Trợ lý AI KIOSTUDY
+              </h1>
+            </div>
           </div>
 
           {quota && (
-            <div className="kio-num min-w-[260px] rounded-2xl border border-white/20 bg-white/12 p-3.5 backdrop-blur-md">
-              <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
+            <div className="kio-num min-w-[260px] rounded-2xl border-2 border-[#C9EAA9] bg-white/95 p-3.5 shadow-kio-sm">
+              <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-slate-900">
                 <span>
                   {quota.used_today} / {quota.daily_limit} lượt AI hôm nay
                 </span>
-                <span className="rounded-full bg-amber-400/25 px-2 py-0.5 text-[10px] text-amber-100">
+                <span className="rounded-full bg-[#FFF4D6] px-2.5 py-0.5 text-[10px] font-extrabold text-[#8A5634] ring-1 ring-[#FDE09B]">
                   {quota.plan_code}
                 </span>
               </div>
-              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/20">
+              <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-meadow-100">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-amber-300 to-amber-500 transition-all duration-300"
+                  className="h-full rounded-full bg-gradient-to-r from-[#4F9A1F] via-[#66B821] to-[#FDB827] transition-all duration-300"
                   style={{ width: `${quotaPct}%` }}
                 />
               </div>
@@ -653,7 +658,7 @@ function AiStudioContent() {
         </div>
 
         {/* 3 Segmented Pill Tabs */}
-        <div className="relative mt-6 inline-flex flex-wrap gap-1.5 rounded-2xl bg-slate-950/20 p-1.5 ring-1 ring-white/15 backdrop-blur">
+        <div className="relative mt-6 inline-flex flex-wrap gap-1.5 rounded-2xl border-2 border-[#D4EBF7] bg-white/90 p-1.5 shadow-kio-sm">
           {[
             { key: 'diagnose' as const, label: '1. Chẩn đoán 3 trục lỗi', icon: BrainCircuit },
             { key: 'review' as const, label: '2. Flashcard 3D & Luyện nhanh', icon: Layers },
@@ -670,8 +675,8 @@ function AiStudioContent() {
                 }}
                 className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
                   activeTab === t.key
-                    ? 'bg-white text-indigo-700 shadow-sm'
-                    : 'text-white/90 hover:bg-white/15 hover:text-white'
+                    ? 'bg-gradient-to-b from-[#4F9A1F] to-[#3F8417] text-white shadow-sm'
+                    : 'text-slate-700 hover:bg-meadow-50 hover:text-meadow-800'
                 }`}
               >
                 <Icon className="h-4 w-4" />

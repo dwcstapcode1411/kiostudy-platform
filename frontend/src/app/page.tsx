@@ -30,6 +30,12 @@ import { apiFetch, ApiError, formatVnd } from '@/lib/api';
 import { getRoleHomePath, useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/ToastProvider';
 import ConfirmModal from '@/components/ui/ConfirmModal';
+import {
+  MeadowHeroBackdrop,
+  SavannaBackdrop,
+  WildlifeMascot,
+  WoodenSignBadge,
+} from '@/components/theme/WildlifeTheme';
 
 interface BillingPlan {
   id: number;
@@ -156,34 +162,30 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-screen">
-      {/* ==================== 1. HERO SECTION ==================== */}
-      <section className="bg-kio-hero-mesh relative overflow-hidden border-b border-slate-200/80">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -left-32 -top-24 h-80 w-80 rounded-full bg-indigo-500/10 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-28 -right-28 h-80 w-80 rounded-full bg-sky-500/10 blur-3xl"
-        />
+      {/* ==================== 1. HERO SECTION — SKY & MEADOW ==================== */}
+      <section className="relative overflow-hidden border-b-2 border-[#7AC935]/40">
+        <MeadowHeroBackdrop />
 
-        <div className="relative mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:py-20">
+        <div className="relative mx-auto max-w-7xl px-4 pb-24 pt-12 sm:px-6 lg:pb-28 lg:pt-16">
           <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
             {/* Left Copy & CTA */}
-            <div className="space-y-6 lg:col-span-6">
-              <div className="inline-flex items-center gap-2 rounded-full border border-indigo-200/80 bg-white/95 px-3.5 py-1.5 text-xs font-bold text-indigo-700 shadow-kio-sm">
-                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
-                <span>Chuẩn chương trình GDPT 2018 · Lớp 6–12</span>
+            <div className="space-y-5 lg:col-span-6">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center gap-2 rounded-full border-2 border-[#C3E6F8] bg-white/95 px-3.5 py-1.5 text-xs font-extrabold text-meadow-800 shadow-kio-sm">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-meadow-500" />
+                  <span>Chuẩn chương trình GDPT 2018</span>
+                </span>
+                <WoodenSignBadge icon={<GraduationCap className="h-3.5 w-3.5" />}>
+                  Lớp 6–12
+                </WoodenSignBadge>
               </div>
 
-              <h1 className="kio-h1">
+              <h1 className="kio-storybook-title text-4xl font-extrabold leading-[1.1] tracking-[-0.01em] sm:text-5xl lg:text-[58px]">
                 <span className="block">Học tập có khó,</span>
-                <span className="whitespace-nowrap bg-gradient-to-r from-[#4338CA] via-[#4F46E5] to-[#0284C7] bg-clip-text text-transparent">
-                  có bạn đây
-                </span>
+                <span className="block whitespace-nowrap text-[#4A931C]">có bạn đây</span>
               </h1>
 
-              <p className="kio-lead">
+              <p className="max-w-[54ch] rounded-2xl bg-white/75 px-4 py-3 text-base leading-relaxed text-slate-800 shadow-kio-sm backdrop-blur-sm sm:text-[17px]">
                 Nền tảng học tập thông minh kết nối bạn học 1:1, AI chẩn đoán chính xác 3 trục lỗ
                 hổng kiến thức, đấu trường Quiz 5 bậc hạng và Cố vấn kiểm duyệt 3 bước đồng hành
                 cùng Phụ huynh.
@@ -199,52 +201,52 @@ export default function LandingPage() {
                 </Link>
                 <Link
                   href={user?.role === 'PARENT' ? '/parent' : '/auth?role=PARENT'}
-                  className="kio-btn-secondary px-5 py-3"
+                  className="kio-btn-wood px-5 py-3"
                 >
-                  <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-meadow-700" />
                   <span>Dành cho Phụ huynh</span>
                 </Link>
               </div>
 
-              {/* Trust Metrics Strip — 3 thẻ đồng đều chiều cao, có icon nhấn màu riêng */}
+              {/* Trust Metrics Strip — 3 thẻ trắng bo lớn đồng đều */}
               <div className="grid max-w-xl grid-cols-3 gap-3 pt-2">
-                <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-kio-card">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                <div className="flex h-full flex-col justify-between rounded-3xl border-2 border-[#C3E6F8] bg-white/95 p-3.5 shadow-kio-card">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-meadow-50 text-meadow-700 ring-1 ring-meadow-200">
                     <BookOpen className="h-4 w-4" />
                   </div>
                   <div className="mt-2.5">
                     <div className="kio-num text-lg font-extrabold leading-tight text-slate-900 sm:text-xl">
                       {(stats.resources_count || 18) + (stats.exams_count || 12)}+
                     </div>
-                    <div className="mt-0.5 text-[11px] font-medium leading-snug text-slate-600 sm:text-xs">
+                    <div className="mt-0.5 text-[11px] font-semibold leading-snug text-slate-600 sm:text-xs">
                       Học liệu &amp; Đề chuẩn
                     </div>
                   </div>
                 </div>
 
-                <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-kio-card">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                <div className="flex h-full flex-col justify-between rounded-3xl border-2 border-[#C3E6F8] bg-white/95 p-3.5 shadow-kio-card">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200">
                     <ShieldCheck className="h-4 w-4" />
                   </div>
                   <div className="mt-2.5">
                     <div className="kio-num text-lg font-extrabold leading-tight text-slate-900 sm:text-xl">
                       3 bước
                     </div>
-                    <div className="mt-0.5 text-[11px] font-medium leading-snug text-slate-600 sm:text-xs">
+                    <div className="mt-0.5 text-[11px] font-semibold leading-snug text-slate-600 sm:text-xs">
                       Kiểm duyệt Cố vấn
                     </div>
                   </div>
                 </div>
 
-                <div className="flex h-full flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-kio-card">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                <div className="flex h-full flex-col justify-between rounded-3xl border-2 border-[#FDE09B] bg-white/95 p-3.5 shadow-kio-card">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFF4D6] text-[#B45309] ring-1 ring-[#FDE09B]">
                     <GraduationCap className="h-4 w-4" />
                   </div>
                   <div className="mt-2.5">
                     <div className="kio-num text-lg font-extrabold leading-tight text-slate-900 sm:text-xl">
                       Lớp 6–12
                     </div>
-                    <div className="mt-0.5 text-[11px] font-medium leading-snug text-slate-600 sm:text-xs">
+                    <div className="mt-0.5 text-[11px] font-semibold leading-snug text-slate-600 sm:text-xs">
                       Bám sát GDPT 2018
                     </div>
                   </div>
@@ -252,16 +254,16 @@ export default function LandingPage() {
               </div>
             </div>
 
-            {/* Right: Clean Interactive Preview Bento Card (100% in-flow, không chồng đè) */}
+            {/* Right: Storybook Interactive Preview Card (0px đè chữ) + Bạn Voi & Thỏ đồng hành */}
             <div className="lg:col-span-6">
-              <div className="mx-auto max-w-lg rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_14px_38px_-14px_rgba(15,23,42,0.12)] sm:p-6">
-                <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div className="mx-auto max-w-lg rounded-3xl border-2 border-[#C3E6F8] bg-white p-5 shadow-kio-hover sm:p-6">
+                <div className="flex items-center justify-between gap-3 border-b-2 border-[#EDF6FB] pb-4">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-sky-500 text-white shadow-sm">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#4F9A1F] to-[#3B7A14] text-white shadow-sm">
                       <BrainCircuit className="h-5 w-5" />
                     </div>
                     <div>
-                      <div className="text-sm font-bold text-slate-900">
+                      <div className="text-sm font-extrabold text-slate-900">
                         Bản đồ 3 trục lỗ hổng AI
                       </div>
                       <div className="text-xs font-medium text-slate-500">
@@ -269,7 +271,7 @@ export default function LandingPage() {
                       </div>
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200/80">
+                  <span className="shrink-0 rounded-full bg-meadow-50 px-3 py-1 text-[11px] font-extrabold text-meadow-800 ring-1 ring-meadow-200">
                     Socratic AI
                   </span>
                 </div>
@@ -280,31 +282,31 @@ export default function LandingPage() {
                     {
                       label: 'Lỗ hổng Khái niệm / Định lý',
                       pct: 45,
-                      bar: 'from-indigo-600 to-indigo-500',
-                      bg: 'bg-indigo-100/80',
-                      txt: 'text-indigo-700',
+                      bar: 'from-[#4F9A1F] to-[#66B821]',
+                      bg: 'bg-meadow-100',
+                      txt: 'text-meadow-800',
                     },
                     {
                       label: 'Lỗi Thao tác / Biến đổi tính toán',
                       pct: 35,
                       bar: 'from-sky-500 to-cyan-500',
-                      bg: 'bg-sky-100/80',
+                      bg: 'bg-sky-100',
                       txt: 'text-sky-700',
                     },
                     {
                       label: 'Lỗi Đọc hiểu đề / Điều kiện biên',
                       pct: 20,
-                      bar: 'from-amber-500 to-amber-400',
-                      bg: 'bg-amber-100/80',
-                      txt: 'text-amber-700',
+                      bar: 'from-[#F59E0B] to-[#FDB827]',
+                      bg: 'bg-amber-100',
+                      txt: 'text-amber-800',
                     },
                   ].map((axis) => (
                     <div key={axis.label}>
                       <div className="mb-1 flex items-center justify-between gap-2 text-xs font-semibold">
                         <span className="text-slate-700">{axis.label}</span>
-                        <span className={`kio-num font-bold ${axis.txt}`}>{axis.pct}%</span>
+                        <span className={`kio-num font-extrabold ${axis.txt}`}>{axis.pct}%</span>
                       </div>
-                      <div className={`h-2 overflow-hidden rounded-full ${axis.bg}`}>
+                      <div className={`h-2.5 overflow-hidden rounded-full ${axis.bg}`}>
                         <div
                           className={`h-full rounded-full bg-gradient-to-r ${axis.bar}`}
                           style={{ width: `${axis.pct}%` }}
@@ -316,49 +318,61 @@ export default function LandingPage() {
 
                 {/* Bento 3 ô tách biệt sạch sẽ, không chồng đè trên mọi màn hình */}
                 <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl border border-amber-200/80 bg-gradient-to-br from-amber-50 to-orange-50/70 p-3.5">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-amber-800">
-                      <Flame className="h-4 w-4 shrink-0 text-amber-500" />
+                  <div className="rounded-2xl border-2 border-[#FDE09B] bg-[#FFF9EB] p-3.5">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#8A5634]">
+                      <Flame className="h-4 w-4 shrink-0 text-[#F59E0B]" />
                       <span>Pomodoro &amp; Streak</span>
                     </div>
                     <div className="kio-num mt-1.5 text-lg font-extrabold text-slate-900">
                       25:00 · 12 ngày
                     </div>
-                    <div className="mt-0.5 text-[11px] font-medium text-amber-800/90">
+                    <div className="mt-0.5 text-[11px] font-semibold text-[#8A5634]">
                       Đang học cùng 3 bạn lớp 10A5
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50 to-teal-50/70 p-3.5">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800">
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <div className="rounded-2xl border-2 border-[#C9EAA9] bg-[#F4FCEE] p-3.5">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-meadow-800">
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-meadow-600" />
                       <span>Kiểm tra thử</span>
                     </div>
                     <div className="kio-num mt-1.5 text-lg font-extrabold text-slate-900">
                       92 / 100 điểm
                     </div>
-                    <div className="mt-0.5 text-[11px] font-medium text-emerald-800/90">
+                    <div className="mt-0.5 text-[11px] font-semibold text-meadow-800">
                       Đã hiểu bản chất · Chống học vẹt
                     </div>
                   </div>
 
                   {/* Hàng Đấu trường 5 bậc hạng đặt gọn trong luồng thẻ, tách biệt rõ bằng gap-3 */}
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-indigo-200/80 bg-gradient-to-r from-[#1E1B4B] via-[#312E81] to-[#1D4ED8] px-4 py-3 text-white sm:col-span-2">
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border-2 border-[#356F12] bg-gradient-to-r from-[#234A0B] via-[#356F12] to-[#3F8417] px-4 py-3 text-white sm:col-span-2">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-400/20 text-amber-300 ring-1 ring-amber-300/30">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FDB827]/20 text-[#FDB827] ring-1 ring-[#FDB827]/40">
                         <Trophy className="h-4 w-4" />
                       </div>
                       <div className="leading-snug">
-                        <div className="text-xs font-bold text-white">Đấu trường 5 bậc hạng</div>
-                        <div className="text-[11px] font-medium text-indigo-100">
+                        <div className="text-xs font-extrabold text-white">Đấu trường 5 bậc hạng</div>
+                        <div className="text-[11px] font-medium text-meadow-100">
                           Đồng → Bạc → Vàng → Bạch Kim → Kim Cương
                         </div>
                       </div>
                     </div>
-                    <span className="hidden shrink-0 rounded-lg bg-white/15 px-2.5 py-1 text-[11px] font-bold text-amber-200 sm:inline-flex">
+                    <span className="hidden shrink-0 rounded-xl bg-[#FDB827] px-2.5 py-1 text-[11px] font-extrabold text-[#3B2408] sm:inline-flex">
                       Top 1–2–3
                     </span>
                   </div>
+                </div>
+
+                {/* Hàng bạn đồng hành Voi & Thỏ nằm gọn bên dưới, hoàn toàn không che chữ */}
+                <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-[#DCEBF2] bg-[#F4FBFF] px-4 py-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <WildlifeMascot animal="elephant" size={50} />
+                    <div className="text-xs leading-snug text-slate-700">
+                      <div className="font-extrabold text-meadow-800">Cùng bạn học tiến bộ mỗi ngày</div>
+                      <div className="text-[11px] text-slate-600">AI dẫn dắt tư duy · Không giải hộ bài tập</div>
+                    </div>
+                  </div>
+                  <WildlifeMascot animal="bunny" size={44} className="hidden sm:block" />
                 </div>
               </div>
             </div>
@@ -385,7 +399,7 @@ export default function LandingPage() {
           {/* Card 1: AI X-Quang 3 dạng lỗi (Wide 7-col) */}
           <div className="kio-card-hover flex flex-col justify-between p-6 lg:col-span-7">
             <div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-kio-indigo">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#4F9A1F] to-[#3B7A14] text-white shadow-sm">
                 <BrainCircuit className="h-5 w-5" />
               </div>
               <h3 className="mt-4 text-lg font-bold text-slate-900">
@@ -471,14 +485,14 @@ export default function LandingPage() {
             </Link>
           </div>
 
-          {/* Card 5: Nhật ký trưởng thành bầu trời sao (4-col Dark Accent) */}
-          <div className="flex flex-col justify-between rounded-2xl border border-indigo-500/30 bg-gradient-to-br from-[#1b2069] via-[#2a2ea8] to-[#1e40af] p-6 text-white shadow-kio-hover transition-all duration-200 hover:-translate-y-0.5 lg:col-span-4">
+          {/* Card 5: Nhật ký trưởng thành bầu trời sao (4-col Night Sky Accent) */}
+          <div className="flex flex-col justify-between rounded-3xl border-2 border-[#3E44BF] bg-gradient-to-br from-[#1b2069] via-[#2a2ea8] to-[#1e40af] p-6 text-white shadow-kio-hover transition-all duration-200 hover:-translate-y-0.5 lg:col-span-4">
             <div>
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15 text-[#ffc93c] ring-1 ring-white/25">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white/15 text-[#ffc93c] ring-1 ring-white/25">
                 <MoonStar className="h-5 w-5" />
               </div>
               <h3 className="mt-4 text-base font-bold">Nhật ký trưởng thành bầu trời sao</h3>
-              <p className="mt-2 text-sm leading-relaxed text-indigo-100">
+              <p className="mt-2 text-sm leading-relaxed text-night-100">
                 Không gian phản tư riêng tư, không chấm điểm — mỗi tối 2 phút thắp sáng 1 ngôi sao,
                 gọi tên chỗ hổng và tự gửi thư tuần cho cha mẹ.
               </p>
@@ -519,60 +533,62 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ==================== 3. QUY TRÌNH 3 BƯỚC KHÉP KÍN ==================== */}
-      <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6">
-        <div className="kio-card p-6 sm:p-10">
-          <div className="mx-auto max-w-2xl text-center">
-            <h2 className="kio-h2">Lộ trình tiến bộ 3 bước khép kín</h2>
-            <p className="mx-auto mt-2.5 max-w-[54ch] text-base leading-relaxed text-slate-600">
-              Không học dàn trải — tập trung xử lý đúng lỗ hổng kiến thức và đo lường kết quả thực
-              chất sau từng buổi học.
-            </p>
-          </div>
+      {/* ==================== 3. QUY TRÌNH 3 BƯỚC KHÉP KÍN — NHỊP WARM SAVANNA ==================== */}
+      <section className="border-y-2 border-[#EFE0C9] bg-gradient-to-b from-[#FDF6EC] to-[#FCEAD2]/75 py-16">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6">
+          <div className="kio-card-savanna p-6 sm:p-10">
+            <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
+              <WildlifeMascot animal="giraffe" size={76} />
+              <WoodenSignBadge className="mt-2">HÀNH TRÌNH TIẾN BỘ RÕ RÀNG</WoodenSignBadge>
+              <h2 className="kio-h2 mt-3 text-[#522F1C]">Lộ trình tiến bộ 3 bước khép kín</h2>
+              <p className="mx-auto mt-2.5 max-w-[54ch] text-base leading-relaxed text-slate-700">
+                Không học dàn trải — tập trung xử lý đúng lỗ hổng kiến thức và đo lường kết quả thực
+                chất sau từng buổi học.
+              </p>
+            </div>
 
-          <div className="mt-10 grid gap-5 md:grid-cols-3">
-            {[
-              {
-                step: '01',
-                title: 'Chẩn đoán 3 trục lỗi',
-                desc: 'Làm đề luyện tập hoặc chụp bài làm sai để AI xác định rõ lỗ hổng Khái niệm, Thao tác hay Đọc hiểu.',
-                icon: Target,
-                bg: 'from-indigo-600 to-indigo-500',
-              },
-              {
-                step: '02',
-                title: 'Tự học nhóm / Cố vấn 1-1',
-                desc: 'Ghép đôi bạn học cùng lớp trên phòng Pomodoro hoặc học thử 1 buổi cùng Cố vấn đã xác thực 3 bước.',
-                icon: Users,
-                bg: 'from-sky-500 to-cyan-500',
-              },
-              {
-                step: '03',
-                title: 'Kiểm tra thử & Báo cáo Phụ huynh',
-                desc: 'Học sinh tự giải thích lại kiến thức để xác nhận đã thực hiểu, tự động gửi báo cáo tiến bộ về Cổng Phụ huynh.',
-                icon: TrendingUp,
-                bg: 'from-emerald-600 to-teal-500',
-              },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
-                <div
-                  key={item.step}
-                  className="flex flex-col items-center rounded-2xl border border-slate-200/80 bg-slate-50/70 p-6 text-center"
-                >
-                  <span className="kio-num inline-flex items-center rounded-full bg-white px-3 py-1 text-[11px] font-bold text-slate-600 ring-1 ring-slate-200">
-                    Bước {item.step}
-                  </span>
+            <div className="mt-9 grid gap-5 md:grid-cols-3">
+              {[
+                {
+                  step: '01',
+                  title: 'Chẩn đoán 3 trục lỗi',
+                  desc: 'Làm đề luyện tập hoặc chụp bài làm sai để AI xác định rõ lỗ hổng Khái niệm, Thao tác hay Đọc hiểu.',
+                  icon: Target,
+                  bg: 'from-[#4F9A1F] to-[#3B7A14]',
+                },
+                {
+                  step: '02',
+                  title: 'Tự học nhóm / Cố vấn 1-1',
+                  desc: 'Ghép đôi bạn học cùng lớp trên phòng Pomodoro hoặc học thử 1 buổi cùng Cố vấn đã xác thực 3 bước.',
+                  icon: Users,
+                  bg: 'from-sky-500 to-cyan-600',
+                },
+                {
+                  step: '03',
+                  title: 'Kiểm tra thử & Báo cáo Phụ huynh',
+                  desc: 'Học sinh tự giải thích lại kiến thức để xác nhận đã thực hiểu, tự động gửi báo cáo tiến bộ về Cổng Phụ huynh.',
+                  icon: TrendingUp,
+                  bg: 'from-[#F59E0B] to-[#D97706]',
+                },
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
                   <div
-                    className={`mt-3.5 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br ${item.bg} text-white shadow-md`}
+                    key={item.step}
+                    className="flex flex-col items-center rounded-3xl border-2 border-[#EFE0C9] bg-[#FDF9F3] p-6 text-center"
                   >
-                    <Icon className="h-5 w-5" />
+                    <WoodenSignBadge className="kio-num">Bước {item.step}</WoodenSignBadge>
+                    <div
+                      className={`mt-3.5 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br ${item.bg} text-white shadow-md`}
+                    >
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <h3 className="mt-4 text-base font-extrabold text-slate-900">{item.title}</h3>
+                    <p className="mt-2 text-sm leading-relaxed text-slate-600">{item.desc}</p>
                   </div>
-                  <h3 className="mt-4 text-base font-bold text-slate-900">{item.title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-600">{item.desc}</p>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         </div>
       </section>
@@ -610,12 +626,12 @@ export default function LandingPage() {
                 onClick={() => setBillingCycle('semester')}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 transition ${
                   billingCycle === 'semester'
-                    ? 'bg-gradient-to-r from-[#4338CA] to-[#4F46E5] text-white shadow-sm'
+                    ? 'bg-gradient-to-r from-[#4F9A1F] to-[#3B7A14] text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <span>Theo học kỳ</span>
-                <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-extrabold text-slate-950">
+                <span className="rounded-full bg-[#FDB827] px-2 py-0.5 text-[10px] font-extrabold text-[#3B2408]">
                   Tiết kiệm 20%
                 </span>
               </button>
@@ -636,17 +652,17 @@ export default function LandingPage() {
               return (
                 <div
                   key={plan.id}
-                  className={`flex flex-col justify-between rounded-2xl border p-6 transition-all duration-200 hover:-translate-y-0.5 sm:p-7 ${
+                  className={`flex flex-col justify-between rounded-3xl border-2 p-6 transition-all duration-200 hover:-translate-y-0.5 sm:p-7 ${
                     isPlus
-                      ? 'border-indigo-500 bg-gradient-to-b from-indigo-50/70 via-white to-white shadow-kio-hover ring-2 ring-indigo-500/15'
-                      : 'border-slate-200/80 bg-white shadow-kio-card'
+                      ? 'border-meadow-500 bg-gradient-to-b from-meadow-50/90 via-white to-white shadow-kio-hover ring-4 ring-meadow-400/15'
+                      : 'border-[#D4EBF7] bg-white shadow-kio-card'
                   }`}
                 >
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-lg font-bold text-slate-900">{plan.name}</h3>
+                      <h3 className="text-lg font-extrabold text-slate-900">{plan.name}</h3>
                       {isPlus && (
-                        <span className="rounded-full bg-gradient-to-r from-[#4338CA] to-[#4F46E5] px-3 py-1 text-[11px] font-bold text-white shadow-sm">
+                        <span className="rounded-full bg-[#FDB827] px-3 py-1 text-[11px] font-extrabold text-[#3B2408] shadow-sm">
                           {plan.badge_text || 'Phổ biến nhất'}
                         </span>
                       )}
@@ -703,15 +719,15 @@ export default function LandingPage() {
             })}
           </div>
 
-          {/* 2 Gói Combo Kết nối tri thức (5 tài khoản) */}
+          {/* 2 Gói Combo Kết nối tri thức (5 tài khoản) — Khung Kem & Xanh đồng cỏ sang trọng */}
           {comboPlans.length > 0 && (
-            <div className="mt-12 overflow-hidden rounded-[28px] border border-indigo-200/80 bg-gradient-to-br from-indigo-50 via-sky-50/80 to-amber-50/70 p-6 shadow-kio-card sm:p-8">
+            <div className="mt-12 overflow-hidden rounded-[28px] border-2 border-[#EFC68E] bg-gradient-to-br from-[#FDF6EC] via-white to-[#F2FAEA] p-6 shadow-kio-savanna sm:p-8">
               <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
                 <div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#4338CA] to-[#0284C7] px-3.5 py-1 text-[11px] font-extrabold text-white shadow-sm">
-                    <Users className="h-3.5 w-3.5" /> COMBO KẾT NỐI TRI THỨC · 5 TÀI KHOẢN
-                  </span>
-                  <h3 className="mt-2 text-xl font-extrabold text-slate-900 sm:text-2xl">
+                  <WoodenSignBadge icon={<Users className="h-3.5 w-3.5" />}>
+                    COMBO KẾT NỐI TRI THỨC · 5 TÀI KHOẢN
+                  </WoodenSignBadge>
+                  <h3 className="mt-2.5 text-xl font-extrabold text-[#522F1C] sm:text-2xl">
                     Dành cho Gia đình &amp; Nhóm 5 học sinh
                   </h3>
                   <p className="mt-1 text-xs text-slate-600 sm:text-sm">
@@ -719,9 +735,9 @@ export default function LandingPage() {
                     hoạt qua email hoặc mã mời nhóm.
                   </p>
                 </div>
-                <Link href="/billing/combo" className="kio-btn-secondary">
+                <Link href="/billing/combo" className="kio-btn-wood">
                   <span>Quản lý / Nhập mã nhóm</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  <ArrowRight className="h-4 w-4" />
                 </Link>
               </div>
 
@@ -744,10 +760,10 @@ export default function LandingPage() {
                   return (
                     <div
                       key={cPlan.id}
-                      className={`relative flex flex-col justify-between rounded-3xl border p-6 shadow-kio-hover transition-all duration-200 hover:-translate-y-0.5 sm:p-7 ${
+                      className={`relative flex flex-col justify-between rounded-3xl border-2 p-6 shadow-kio-hover transition-all duration-200 hover:-translate-y-0.5 sm:p-7 ${
                         isProCombo
-                          ? 'border-amber-400/80 bg-gradient-to-br from-[#0F172A] via-[#1E1B4B] to-[#0F172A] text-white'
-                          : 'border-indigo-300 bg-white text-slate-900'
+                          ? 'border-[#EFC68E] bg-gradient-to-br from-[#1C3B10] via-[#284E14] to-[#4A2E14] text-white'
+                          : 'border-meadow-300 bg-white text-slate-900'
                       }`}
                     >
                       <div>
@@ -930,13 +946,37 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ==================== 6. COMMERCIAL FOOTER ==================== */}
-      <footer className="border-t border-slate-800 bg-[#0F172A] py-14 text-slate-300">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-4">
+      {/* ==================== 6. SAVANNA COMMERCIAL FOOTER (CẢM HỨNG 12.JPG) ==================== */}
+      <footer className="relative overflow-hidden border-t-2 border-[#EFC68E] text-slate-800">
+        <SavannaBackdrop />
+
+        <div className="relative mx-auto max-w-7xl px-4 pb-16 pt-12 sm:px-6">
+          {/* Dải chào ấm áp với bạn Lạc đà & Hươu sao (hoàn toàn không che chữ) */}
+          <div className="mb-10 flex flex-col items-center justify-between gap-4 rounded-3xl border-2 border-[#EFE0C9] bg-white/90 px-6 py-5 shadow-kio-savanna backdrop-blur-sm sm:flex-row">
+            <div className="flex items-center gap-3.5">
+              <WildlifeMascot animal="camel" size={66} />
+              <div>
+                <div className="font-display text-lg font-extrabold text-[#522F1C] sm:text-xl">
+                  Đồng hành bền bỉ trên hành trình tri thức lớp 6–12
+                </div>
+                <p className="text-xs font-medium text-slate-600 sm:text-sm">
+                  Tự học có bạn, kiểm chứng hiểu bài thực chất và gắn kết chặt chẽ cùng Phụ huynh.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <WildlifeMascot animal="deer" size={62} className="hidden md:block" />
+              <Link href={user ? getRoleHomePath(user.role) : '/auth?tab=register'} className="kio-btn-primary shrink-0">
+                <span>{user ? 'Vào học ngay' : 'Bắt đầu miễn phí'}</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid gap-10 rounded-3xl border-2 border-[#EFE0C9] bg-white/90 p-7 shadow-kio-savanna backdrop-blur-sm sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-3.5">
-              <div className="flex items-center gap-2.5 text-white">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-0.5 shadow-sm">
+              <div className="flex items-center gap-2.5 text-[#522F1C]">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-0.5 shadow-sm ring-2 ring-[#EFC68E]">
                   <Image
                     src="/logo.png"
                     alt="KIOSTUDY Logo"
@@ -945,45 +985,47 @@ export default function LandingPage() {
                     className="h-full w-full object-contain"
                   />
                 </div>
-                <span className="text-lg font-extrabold tracking-tight">KIOSTUDY</span>
+                <span className="font-display text-xl font-extrabold tracking-tight text-meadow-700">
+                  KIOSTUDY
+                </span>
               </div>
-              <p className="text-xs leading-relaxed text-slate-400">
+              <p className="text-xs leading-relaxed text-slate-600">
                 Nền tảng học tập thông minh kết nối bạn học, AI định hướng tư duy và đội ngũ Cố vấn
                 kiểm duyệt 3 bước dành cho học sinh lớp 6–12.
               </p>
-              <div className="flex items-center gap-2 text-xs text-slate-400">
-                <Mail className="h-4 w-4 text-sky-400" />
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#6B3E26]">
+                <Mail className="h-4 w-4 text-meadow-600" />
                 <span>hotro@kiostudy.vn</span>
               </div>
             </div>
 
             <div>
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#522F1C]">
                 Sản phẩm
               </h3>
-              <ul className="mt-3.5 space-y-2.5 text-xs text-slate-400">
+              <ul className="mt-3.5 space-y-2.5 text-xs font-medium text-slate-600">
                 <li>
-                  <Link href="/curriculum" className="transition hover:text-white">
+                  <Link href="/curriculum" className="transition hover:text-meadow-700">
                     Kho đề GDPT 2018 (6–12)
                   </Link>
                 </li>
                 <li>
-                  <Link href="/ai-studio" className="transition hover:text-white">
+                  <Link href="/ai-studio" className="transition hover:text-meadow-700">
                     Trợ lý AI &amp; Flashcard 3D
                   </Link>
                 </li>
                 <li>
-                  <Link href="/arena" className="transition hover:text-white">
+                  <Link href="/arena" className="transition hover:text-meadow-700">
                     Đấu trường Public Quiz 5 bậc
                   </Link>
                 </li>
                 <li>
-                  <Link href="/social" className="transition hover:text-white">
+                  <Link href="/social" className="transition hover:text-meadow-700">
                     Matching 1:1 &amp; Pomodoro
                   </Link>
                 </li>
                 <li>
-                  <Link href="/mentors" className="transition hover:text-white">
+                  <Link href="/mentors" className="transition hover:text-meadow-700">
                     Cố vấn kiểm duyệt 3 bước
                   </Link>
                 </li>
@@ -991,25 +1033,27 @@ export default function LandingPage() {
             </div>
 
             <div>
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">Hỗ trợ</h3>
-              <ul className="mt-3.5 space-y-2.5 text-xs text-slate-400">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#522F1C]">
+                Hỗ trợ
+              </h3>
+              <ul className="mt-3.5 space-y-2.5 text-xs font-medium text-slate-600">
                 <li>
-                  <Link href="/parent" className="transition hover:text-white">
+                  <Link href="/parent" className="transition hover:text-meadow-700">
                     Cổng Phụ huynh đồng hành
                   </Link>
                 </li>
                 <li>
-                  <Link href="/billing/combo" className="transition hover:text-white">
+                  <Link href="/billing/combo" className="transition hover:text-meadow-700">
                     Combo Kết nối tri thức (5 HS)
                   </Link>
                 </li>
                 <li>
-                  <Link href="/mentor-portal" className="transition hover:text-white">
+                  <Link href="/mentor-portal" className="transition hover:text-meadow-700">
                     Trở thành Cố vấn KIOSTUDY
                   </Link>
                 </li>
                 <li>
-                  <Link href="/#pricing" className="transition hover:text-white">
+                  <Link href="/#pricing" className="transition hover:text-meadow-700">
                     Bảng giá &amp; Gói học
                   </Link>
                 </li>
@@ -1017,20 +1061,22 @@ export default function LandingPage() {
             </div>
 
             <div>
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">Pháp lý</h3>
-              <ul className="mt-3.5 space-y-2.5 text-xs text-slate-400">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#522F1C]">
+                Pháp lý
+              </h3>
+              <ul className="mt-3.5 space-y-2.5 text-xs font-medium text-slate-600">
                 <li>
-                  <Link href="/auth" className="transition hover:text-white">
+                  <Link href="/auth" className="transition hover:text-meadow-700">
                     Điều khoản sử dụng
                   </Link>
                 </li>
                 <li>
-                  <Link href="/auth" className="transition hover:text-white">
+                  <Link href="/auth" className="transition hover:text-meadow-700">
                     Chính sách bảo mật
                   </Link>
                 </li>
                 <li>
-                  <Link href="/auth" className="transition hover:text-white">
+                  <Link href="/auth" className="transition hover:text-meadow-700">
                     Quy chuẩn An toàn học đường
                   </Link>
                 </li>
@@ -1038,10 +1084,10 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <div className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t border-slate-800 pt-6 text-xs text-slate-500">
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-white/75 px-5 py-3 text-xs font-semibold text-[#6B3E26] backdrop-blur-sm">
             <span>© 2026 KIOSTUDY. Bản quyền được bảo lưu.</span>
-            <span className="inline-flex items-center gap-1.5 text-slate-400">
-              <BookOpen className="h-3.5 w-3.5 text-indigo-400" />
+            <span className="inline-flex items-center gap-1.5 text-meadow-800">
+              <BookOpen className="h-3.5 w-3.5 text-meadow-600" />
               Học tập có khó, có bạn đây
             </span>
           </div>

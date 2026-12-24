@@ -562,7 +562,7 @@ export default function ExamRoomPage() {
                     ? 'bg-gradient-to-r from-rose-600 to-rose-500 text-white ring-2 ring-rose-300'
                     : isWarnTime
                       ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950'
-                      : 'bg-gradient-to-r from-[#4338CA] to-[#4F46E5] text-white'
+                      : 'bg-gradient-to-r from-[#3B7A14] to-[#4A931C] text-white'
                 }`}
               >
                 <div className="flex items-center justify-center gap-1.5 text-xs font-bold opacity-90">

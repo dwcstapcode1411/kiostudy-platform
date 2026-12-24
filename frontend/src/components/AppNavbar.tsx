@@ -117,11 +117,11 @@ export default function AppNavbar() {
   }
 
   return (
-    <header className="no-print sticky top-0 z-40 border-b border-slate-200/80 bg-white/90 shadow-kio-sm backdrop-blur-xl">
+    <header className="no-print sticky top-0 z-40 border-b-2 border-[#DFF1FA] bg-white/90 shadow-kio-sm backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
         {/* Brand — Giữ nguyên 100% logo KIOSTUDY hiện tại, hiển thị tròn vẹn không cắt mép */}
         <Link href="/" className="group flex shrink-0 items-center gap-2.5">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-0.5 shadow-sm ring-1 ring-slate-200/90 transition group-hover:ring-indigo-300">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-0.5 shadow-sm ring-2 ring-[#D4EBF7] transition group-hover:ring-meadow-300">
             <Image
               src="/logo.png"
               alt="KIOSTUDY Logo"
@@ -132,7 +132,7 @@ export default function AppNavbar() {
             />
           </div>
           <div className="leading-tight">
-            <span className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 bg-clip-text text-base font-extrabold tracking-tight text-transparent">
+            <span className="font-display text-lg font-extrabold tracking-tight text-meadow-700">
               KIOSTUDY
             </span>
             <p className="hidden text-[10px] font-semibold text-slate-500 2xl:block">
@@ -142,7 +142,7 @@ export default function AppNavbar() {
         </Link>
 
         {/* Desktop Nav Pill Container */}
-        <nav className="hidden items-center gap-0.5 rounded-2xl bg-slate-100/80 p-1 ring-1 ring-slate-200/70 md:flex">
+        <nav className="hidden items-center gap-0.5 rounded-2xl bg-[#F2FAFF] p-1 ring-1 ring-[#D4EBF7] md:flex">
           {links.map((item) => {
             const Icon = item.icon;
             const active = isLinkActive(item.href);
@@ -152,11 +152,11 @@ export default function AppNavbar() {
                 href={item.href}
                 className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-bold transition-all lg:px-3 ${
                   active
-                    ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-indigo-200/70'
-                    : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
+                    ? 'bg-[#EAF8DF] text-[#356F12] shadow-sm ring-1 ring-[#C9EAA9]'
+                    : 'text-slate-600 hover:bg-white/80 hover:text-slate-900'
                 }`}
               >
-                <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-indigo-600' : 'text-slate-400'}`} />
+                <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-[#3B7A14]' : 'text-slate-400'}`} />
                 <span>{item.label}</span>
               </Link>
             );
@@ -170,17 +170,17 @@ export default function AppNavbar() {
               {user.role === 'STUDENT' && user.student_profile && (
                 <div className="hidden items-center gap-1.5 xl:flex">
                   <span
-                    className="kio-num inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-50 to-orange-50 px-2.5 py-1 text-[11px] font-extrabold text-amber-800 ring-1 ring-amber-200/80"
+                    className="kio-num inline-flex items-center gap-1 rounded-full bg-[#FFF4D6] px-2.5 py-1 text-[11px] font-extrabold text-[#8A5634] ring-1 ring-[#FDE09B]"
                     title="Chuỗi ngày học liên tiếp"
                   >
-                    <Flame className="h-3.5 w-3.5 text-amber-500" />
+                    <Flame className="h-3.5 w-3.5 text-[#F59E0B]" />
                     {user.student_profile.streak_days}
                   </span>
                   <span
-                    className="kio-num inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-indigo-50 to-sky-50 px-2.5 py-1 text-[11px] font-extrabold text-indigo-700 ring-1 ring-indigo-200/80"
+                    className="kio-num inline-flex items-center gap-1 rounded-full bg-[#FDF6EC] px-2.5 py-1 text-[11px] font-extrabold text-[#6B3E26] ring-1 ring-[#EFC68E]"
                     title="Điểm kinh nghiệm tích lũy"
                   >
-                    <Trophy className="h-3.5 w-3.5 text-indigo-600" />
+                    <Trophy className="h-3.5 w-3.5 text-[#D97706]" />
                     {user.student_profile.xp_points.toLocaleString('vi-VN')} XP
                   </span>
                 </div>

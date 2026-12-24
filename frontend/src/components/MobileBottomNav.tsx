@@ -24,7 +24,7 @@ export default function MobileBottomNav() {
   return (
     <nav
       aria-label="Điều hướng nhanh trên di động"
-      className="no-print pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 bg-white/90 px-2 pt-1.5 shadow-[0_-8px_24px_-8px_rgba(15,23,42,0.12)] backdrop-blur-xl md:hidden"
+      className="no-print pb-safe fixed inset-x-0 bottom-0 z-40 border-t-2 border-[#DFF1FA] bg-white/95 px-2 pt-1.5 shadow-[0_-8px_24px_-8px_rgba(27,42,30,0.12)] backdrop-blur-xl md:hidden"
     >
       <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
         {MOBILE_STUDENT_TABS.map((item) => {
@@ -40,13 +40,13 @@ export default function MobileBottomNav() {
               href={item.href}
               className={`flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[10px] font-extrabold transition ${
                 active
-                  ? 'bg-indigo-50 text-indigo-700'
+                  ? 'bg-[#EAF8DF] text-[#356F12] ring-1 ring-[#C9EAA9]'
                   : 'text-slate-500 hover:text-slate-800'
               }`}
             >
               <Icon
                 className={`h-[18px] w-[18px] transition-transform ${
-                  active ? 'scale-105 text-indigo-600' : 'text-slate-400'
+                  active ? 'scale-105 text-[#3B7A14]' : 'text-slate-400'
                 }`}
               />
               <span className="truncate">{item.label}</span>

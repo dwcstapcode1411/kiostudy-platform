@@ -17,6 +17,11 @@ import RichContent from '@/components/RichContent';
 import RoleGuard from '@/components/RoleGuard';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
+import {
+  SavannaBackdrop,
+  WildlifeMascot,
+  WoodenSignBadge,
+} from '@/components/theme/WildlifeTheme';
 
 interface MentorProfileMe {
   user_id: number;
@@ -157,29 +162,31 @@ function MentorPortalContent() {
 
   return (
     <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
-      {/* Header + Wallet */}
+      {/* Header + Wallet — Nhánh Warm Savanna */}
       <section className="grid gap-6 lg:grid-cols-12">
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#059669] p-6 text-white shadow-kio-hover sm:p-8 lg:col-span-8">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-emerald-300/20 blur-3xl"
-          />
-          <span className="relative inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold ring-1 ring-white/20 backdrop-blur">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" /> CỔNG CỐ VẤN KIOSTUDY
-          </span>
-          <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
-            Xin chào Cố vấn {user.full_name}
-          </h1>
-          <p className="mt-1 text-xs text-indigo-100 sm:text-sm">
-            Trạng thái hồ sơ:{' '}
-            <strong className="text-amber-300">
-              {profile?.verification_status || 'VERIFIED_ACTIVE'}
-            </strong>{' '}
-            (Bước {step}/3)
-          </p>
+        <div className="relative overflow-hidden rounded-3xl border-2 border-[#EFC68E] p-6 pb-12 text-slate-900 shadow-kio-savanna sm:p-8 sm:pb-14 lg:col-span-8">
+          <SavannaBackdrop compact />
+          <div className="relative flex items-start justify-between gap-4">
+            <div>
+              <WoodenSignBadge icon={<ShieldCheck className="h-3.5 w-3.5" />}>
+                CỔNG CỐ VẤN KIOSTUDY
+              </WoodenSignBadge>
+              <h1 className="font-display mt-2 text-2xl font-extrabold text-[#522F1C] sm:text-3xl">
+                Xin chào Cố vấn {user.full_name}
+              </h1>
+              <p className="mt-1 text-xs font-semibold text-slate-700 sm:text-sm">
+                Trạng thái hồ sơ:{' '}
+                <strong className="text-meadow-800">
+                  {profile?.verification_status || 'VERIFIED_ACTIVE'}
+                </strong>{' '}
+                (Bước {step}/3)
+              </p>
+            </div>
+            <WildlifeMascot animal="deer" size={72} className="hidden sm:block" />
+          </div>
 
           {/* 3-Step Verification Progress */}
-          <div className="mt-6 grid grid-cols-3 gap-3">
+          <div className="relative mt-6 grid grid-cols-3 gap-3">
             {[
               { num: 1, title: 'Bước 1: CCCD / Thẻ SV' },
               { num: 2, title: 'Bước 2: Chứng chỉ / HSG' },
@@ -187,13 +194,15 @@ function MentorPortalContent() {
             ].map((s) => (
               <div
                 key={s.num}
-                className={`rounded-2xl p-3 text-xs font-bold ${
-                  step >= s.num ? 'bg-emerald-400/25 text-white' : 'bg-white/10 text-indigo-200'
+                className={`rounded-2xl border-2 p-3 text-xs font-bold ${
+                  step >= s.num
+                    ? 'border-meadow-300 bg-white/95 text-meadow-900 shadow-kio-sm'
+                    : 'border-[#EFE0C9] bg-white/75 text-slate-500'
                 }`}
               >
                 <div className="flex items-center gap-1">
                   <CheckCircle2
-                    className={`h-4 w-4 ${step >= s.num ? 'text-emerald-300' : 'text-white/40'}`}
+                    className={`h-4 w-4 shrink-0 ${step >= s.num ? 'text-meadow-600' : 'text-slate-300'}`}
                   />
                   <span>{s.title}</span>
                 </div>

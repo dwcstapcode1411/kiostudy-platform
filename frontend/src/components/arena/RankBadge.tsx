@@ -84,9 +84,9 @@ const TIER_VISUALS: Record<
     gradStart: '#38BDF8',
     gradEnd: '#4F46E5',
     stroke: '#E0E7FF',
-    pillBg: 'bg-indigo-50',
-    pillText: 'text-indigo-900',
-    pillBorder: 'border-indigo-300',
+    pillBg: 'bg-night-50',
+    pillText: 'text-night-900',
+    pillBorder: 'border-night-300',
     emblem: 'diamond',
   },
 };

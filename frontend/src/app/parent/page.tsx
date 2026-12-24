@@ -28,6 +28,11 @@ import { PageSkeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/ToastProvider';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import EmptyState from '@/components/ui/EmptyState';
+import {
+  SavannaBackdrop,
+  WildlifeMascot,
+  WoodenSignBadge,
+} from '@/components/theme/WildlifeTheme';
 
 interface ChildReportBundle {
   student: {
@@ -338,21 +343,25 @@ function ParentPortalContent() {
 
   return (
     <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
-      {/* Header + Link Child */}
-      <section className="no-print relative grid gap-6 overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#0284C7] p-6 text-white shadow-kio-hover sm:p-8 lg:grid-cols-12">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full bg-sky-300/20 blur-3xl"
-        />
+      {/* Header + Link Child — Nhánh Warm Savanna ấm áp, minh bạch */}
+      <section className="no-print relative grid gap-6 overflow-hidden rounded-3xl border-2 border-[#EFC68E] p-6 pb-12 text-slate-900 shadow-kio-savanna sm:p-8 sm:pb-14 lg:grid-cols-12">
+        <SavannaBackdrop compact />
         <div className="relative lg:col-span-7">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" /> CỔNG PHỤ HUYNH ĐỒNG HÀNH
-          </span>
-          <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">Xin chào {user?.full_name}</h1>
-          <p className="mt-1 text-xs text-indigo-100 sm:text-sm">
-            Theo dõi chuyên cần, xu hướng giảm lỗ hổng 3 trục kiến thức, điểm Bằng chứng ngược và
-            quản lý hợp đồng – biên lai điện tử minh bạch.
-          </p>
+          <div className="flex items-start gap-4">
+            <WildlifeMascot animal="deer" size={76} className="hidden sm:block" />
+            <div>
+              <WoodenSignBadge icon={<ShieldCheck className="h-3.5 w-3.5" />}>
+                CỔNG PHỤ HUYNH ĐỒNG HÀNH
+              </WoodenSignBadge>
+              <h1 className="font-display mt-2 text-2xl font-extrabold text-[#522F1C] sm:text-3xl">
+                Xin chào {user?.full_name}
+              </h1>
+              <p className="mt-1 text-xs font-medium text-slate-700 sm:text-sm">
+                Theo dõi chuyên cần, xu hướng giảm lỗ hổng 3 trục kiến thức, điểm Bằng chứng ngược và
+                quản lý hợp đồng – biên lai điện tử minh bạch.
+              </p>
+            </div>
+          </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
             {children.map((c) => (
@@ -360,32 +369,29 @@ function ParentPortalContent() {
                 key={c.student.student_id}
                 type="button"
                 onClick={() => setSelectedStudentId(c.student.student_id)}
-                className={`rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                className={`rounded-2xl px-3.5 py-2 text-xs font-extrabold transition ${
                   activeChild?.student.student_id === c.student.student_id
-                    ? 'bg-amber-400 text-slate-950 shadow-sm'
-                    : 'bg-white/15 text-white hover:bg-white/25'
+                    ? 'bg-gradient-to-b from-[#4F9A1F] to-[#3F8417] text-white shadow-sm'
+                    : 'border-2 border-[#EFE0C9] bg-white/95 text-[#522F1C] hover:bg-[#FDF6EC]'
                 }`}
               >
                 {c.student.full_name} (Lớp {c.student.grade_level})
               </button>
             ))}
-            <Link
-              href="/billing/combo"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-indigo-700 shadow-sm hover:bg-indigo-50"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+            <Link href="/billing/combo" className="kio-btn-wood py-2 text-xs">
+              <Sparkles className="h-3.5 w-3.5 text-[#D97706]" />
               <span>Combo Kết nối tri thức (5 tài khoản)</span>
             </Link>
           </div>
           {activeChild && (
             <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
               {activeChild.advanced_reports_unlocked ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/25 px-3 py-1 font-extrabold text-emerald-100">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-meadow-100 px-3 py-1 font-extrabold text-meadow-900 ring-1 ring-meadow-300">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-meadow-700" />
                   Báo cáo chuyên sâu: {activeChild.advanced_reports_source || 'Đã mở khóa'}
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 font-bold text-indigo-100">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1 font-bold text-[#6B3E26] ring-1 ring-[#EFC68E]">
                   Báo cáo cơ bản · Nâng cấp Pro hoặc Combo Pro để mở khóa báo cáo chuyên sâu cho từng con
                 </span>
               )}
@@ -395,10 +401,10 @@ function ParentPortalContent() {
 
         <form
           onSubmit={(e) => void handleLinkChild(e)}
-          className="rounded-2xl bg-white/15 p-4 backdrop-blur-md lg:col-span-5"
+          className="relative rounded-3xl border-2 border-[#EFE0C9] bg-white/95 p-4 shadow-kio-savanna lg:col-span-5"
         >
-          <label className="mb-1.5 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-amber-200">
-            <Link2 className="h-4 w-4" /> Liên kết thêm tài khoản con
+          <label className="mb-1.5 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#6B3E26]">
+            <Link2 className="h-4 w-4 text-meadow-700" /> Liên kết thêm tài khoản con
           </label>
           <div className="flex gap-2">
             <input
@@ -406,12 +412,12 @@ function ParentPortalContent() {
               value={inviteCode}
               onChange={(e) => setInviteCode(e.target.value)}
               placeholder="Nhập mã mời từ trang Học sinh..."
-              className="kio-input flex-1 border-white/30 font-mono font-bold uppercase"
+              className="kio-input flex-1 font-mono font-bold uppercase"
             />
             <button
               type="submit"
               disabled={linking || !inviteCode.trim()}
-              className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-300 disabled:opacity-60"
+              className="kio-btn-amber shrink-0 px-4 text-xs"
             >
               {linking ? 'Đang nối...' : 'Liên kết'}
             </button>
@@ -722,7 +728,7 @@ function ParentPortalContent() {
                     return (
                       <div
                         key={dig.id}
-                        className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-5"
+                        className="rounded-3xl border-2 border-[#EFC68E] bg-gradient-to-b from-[#FDF9F3] to-[#FDF6EC] p-5 shadow-kio-savanna"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="font-extrabold text-indigo-800">

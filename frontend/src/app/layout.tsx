@@ -1,16 +1,24 @@
 import type { Metadata } from 'next';
-import { Be_Vietnam_Pro } from 'next/font/google';
+import { Baloo_2, Be_Vietnam_Pro } from 'next/font/google';
 import 'katex/dist/katex.min.css';
 import './globals.css';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { ToastProvider } from '@/components/ui/ToastProvider';
 import AppNavbar from '@/components/AppNavbar';
 import MobileBottomNav from '@/components/MobileBottomNav';
+import RouteSurface from '@/components/theme/RouteSurface';
 
 const beVietnamPro = Be_Vietnam_Pro({
   subsets: ['latin', 'vietnamese'],
   weight: ['400', '500', '600', '700', '800'],
   variable: '--font-be-vietnam',
+  display: 'swap',
+});
+
+const baloo2 = Baloo_2({
+  subsets: ['latin', 'vietnamese'],
+  weight: ['600', '700', '800'],
+  variable: '--font-baloo',
   display: 'swap',
 });
 
@@ -30,15 +38,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="vi" className={beVietnamPro.variable}>
+    <html lang="vi" className={`${beVietnamPro.variable} ${baloo2.variable}`}>
       <head>
         <meta charSet="utf-8" />
       </head>
-      <body className="kio-app-bg min-h-screen font-sans text-slate-900 antialiased selection:bg-indigo-100 selection:text-indigo-900">
+      <body className="kio-app-bg min-h-screen font-sans text-slate-900 antialiased selection:bg-meadow-100 selection:text-meadow-900">
         <AuthProvider>
           <ToastProvider>
             <AppNavbar />
-            <div className="min-h-[calc(100vh-4rem)] pb-24 md:pb-0">{children}</div>
+            <RouteSurface>{children}</RouteSurface>
             <MobileBottomNav />
           </ToastProvider>
         </AuthProvider>

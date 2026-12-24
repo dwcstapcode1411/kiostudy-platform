@@ -15,6 +15,11 @@ import {
 import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth, type AvatarConfig } from '@/contexts/AuthContext';
 import AvatarSvg from '@/components/AvatarSvg';
+import {
+  MeadowHeroBackdrop,
+  WildlifeMascot,
+  WoodenSignBadge,
+} from '@/components/theme/WildlifeTheme';
 
 interface SubjectOption {
   id: number;
@@ -221,22 +226,24 @@ export default function SocialPage() {
 
   return (
     <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#0284C7] p-6 text-white shadow-kio-hover sm:p-8">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full bg-sky-300/20 blur-3xl"
-        />
-        <div className="relative">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold ring-1 ring-white/20 backdrop-blur">
-            <Sparkles className="h-3.5 w-3.5 text-amber-300" /> MATCHING 1:1 &amp; POMODORO REALTIME
-          </span>
-          <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
-            Học tập Xã hội – Ghép bạn bù trừ lỗ hổng 3 trục
-          </h1>
-          <p className="mt-1 max-w-2xl text-xs text-indigo-100/95 sm:text-sm">
-            Thuật toán ghép cặp thông minh tìm bạn học cùng khối lớp có điểm mạnh bù trừ chính xác cho
-            3 trục Khái niệm – Thao tác – Đọc hiểu của bạn.
-          </p>
+      <section className="relative overflow-hidden rounded-3xl border-2 border-[#C3E6F8] p-6 pb-12 text-slate-900 shadow-kio-card sm:p-8 sm:pb-14">
+        <MeadowHeroBackdrop compact />
+        <div className="relative flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <WildlifeMascot animal="giraffe" size={82} className="hidden sm:block" />
+            <div>
+              <WoodenSignBadge icon={<Sparkles className="h-3.5 w-3.5" />}>
+                MATCHING 1:1 &amp; POMODORO REALTIME
+              </WoodenSignBadge>
+              <h1 className="font-display mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+                Học tập Xã hội – Ghép bạn bù trừ lỗ hổng 3 trục
+              </h1>
+              <p className="mt-1 max-w-2xl text-xs font-medium text-slate-700 sm:text-sm">
+                Thuật toán ghép cặp thông minh tìm bạn học cùng khối lớp có điểm mạnh bù trừ chính xác cho
+                3 trục Khái niệm – Thao tác – Đọc hiểu của bạn.
+              </p>
+            </div>
+          </div>
         </div>
       </section>
 

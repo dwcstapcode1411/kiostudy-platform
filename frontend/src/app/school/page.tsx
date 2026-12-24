@@ -28,6 +28,10 @@ import ExamEditorModal from '@/components/curriculum/ExamEditorModal';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/ToastProvider';
 import ConfirmModal from '@/components/ui/ConfirmModal';
+import {
+  SavannaBackdrop,
+  WoodenSignBadge,
+} from '@/components/theme/WildlifeTheme';
 
 interface MentorProfileRow {
   user_id: number;
@@ -313,22 +317,21 @@ function SchoolPortalContent() {
 
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#059669] p-6 text-white shadow-kio-hover sm:p-8">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full bg-emerald-300/20 blur-3xl"
-        />
+      <section className="relative overflow-hidden rounded-3xl border-2 border-[#EFC68E] p-6 pb-12 text-slate-900 shadow-kio-savanna sm:p-8 sm:pb-14">
+        <SavannaBackdrop compact />
         <div className="relative">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold ring-1 ring-white/20 backdrop-blur">
-            <Building2 className="h-3.5 w-3.5 text-amber-300" /> CỔNG NHÀ TRƯỜNG &amp; BAN CHUYÊN MÔN
-          </span>
-          <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">{user?.full_name}</h1>
-          <p className="mt-1 text-xs text-indigo-100/95 sm:text-sm">
+          <WoodenSignBadge icon={<Building2 className="h-3.5 w-3.5" />}>
+            CỔNG NHÀ TRƯỜNG &amp; BAN CHUYÊN MÔN
+          </WoodenSignBadge>
+          <h1 className="font-display mt-2 text-2xl font-extrabold tracking-tight text-[#522F1C] sm:text-3xl">
+            {user?.full_name}
+          </h1>
+          <p className="mt-1 text-xs font-medium text-slate-700 sm:text-sm">
             Kiểm duyệt Cố vấn giáo viên bước 3, chuẩn hóa ngân hàng đề GDPT 2018 và tổ chức giải đấu
             học thuật cấp trường.
           </p>
 
-          <div className="mt-5 inline-flex flex-wrap gap-1.5 rounded-2xl bg-slate-950/20 p-1.5 ring-1 ring-white/15 backdrop-blur">
+          <div className="mt-5 inline-flex flex-wrap gap-1.5 rounded-2xl border-2 border-[#EFE0C9] bg-white/95 p-1.5 shadow-kio-sm">
             {[
               { key: 'mentors' as const, label: '1. Kiểm duyệt Cố vấn (Bước 3)', icon: Award },
               { key: 'curriculum' as const, label: '2. Ngân hàng Học liệu & Đề thi', icon: BookOpen },
@@ -342,8 +345,8 @@ function SchoolPortalContent() {
                   onClick={() => setActiveTab(t.key)}
                   className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition ${
                     activeTab === t.key
-                      ? 'bg-white text-indigo-700 shadow-sm'
-                      : 'text-white/90 hover:bg-white/15 hover:text-white'
+                      ? 'bg-gradient-to-b from-[#4F9A1F] to-[#3F8417] text-white shadow-sm'
+                      : 'text-slate-700 hover:bg-[#FDF6EC] hover:text-[#522F1C]'
                   }`}
                 >
                   <Icon className="h-4 w-4" />

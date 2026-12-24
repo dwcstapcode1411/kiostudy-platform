@@ -2,13 +2,25 @@
 @tailwind components;
 @tailwind utilities;
 
+/* =====================================================================
+   KIOSTUDY "Meadow & Savanna" — Design System toàn cục
+   Nhánh Sky & Meadow: Học sinh, Trang chủ, Đấu trường, Học nhóm
+   Nhánh Warm Savanna: Phụ huynh, Cố vấn, Hợp đồng, Nhà trường, Quản trị
+   ===================================================================== */
+
 :root {
   color-scheme: light;
-  --kio-surface: #f6f8fc;
-  --kio-indigo: #4f46e5;
-  --kio-sky: #0ea5e9;
-  --kio-amber: #f59e0b;
-  --kio-emerald: #10b981;
+  --kio-surface: #f4fbff;
+  --kio-meadow: #4a931c;
+  --kio-meadow-deep: #3b7a14;
+  --kio-grass: #66b821;
+  --kio-sky: #bceaff;
+  --kio-sun: #fdb827;
+  --kio-cream: #fdf6ec;
+  --kio-sand: #efc68e;
+  --kio-wood: #6b3e26;
+  --kio-ink: #1b2a1e;
+  --kio-card-border: #d4ebf7;
 }
 
 html {
@@ -18,35 +30,76 @@ html {
 
 body {
   font-family: var(--font-be-vietnam), system-ui, -apple-system, sans-serif;
-  background-color: #f6f8fc;
-  color: #0f172a;
+  background-color: #f4fbff;
+  color: #1b2a1e;
   overflow-x: clip;
 }
 
-/* Nền sáng ấm tinh tế với 2 điểm ánh sáng Indigo & Cyan rất nhẹ ở đầu trang */
+/* Nền ứng dụng sáng dịu mát mắt — vầng trời pastel rất nhẹ ở đầu trang */
 .kio-app-bg {
-  background-color: #f6f8fc;
+  background-color: #f4fbff;
   background-image:
-    radial-gradient(ellipse 75% 42% at 14% 0%, rgba(79, 70, 229, 0.08), transparent 62%),
-    radial-gradient(ellipse 68% 38% at 86% 2%, rgba(14, 165, 233, 0.08), transparent 60%);
+    radial-gradient(ellipse 80% 38% at 50% 0%, rgba(188, 234, 255, 0.55), transparent 70%),
+    radial-gradient(ellipse 40% 30% at 100% 0%, rgba(253, 184, 39, 0.08), transparent 70%);
   background-attachment: fixed;
 }
 
-/* Nền Hero Clean Soft Mesh Gradient + lưới chấm cực mảnh (≤ 4%) chuẩn EdTech hiện đại */
-.bg-kio-hero-mesh {
-  background-color: #f8faff;
-  background-image:
-    radial-gradient(ellipse 60% 50% at 8% 12%, rgba(79, 70, 229, 0.09), transparent 62%),
-    radial-gradient(ellipse 56% 48% at 92% 85%, rgba(14, 165, 233, 0.09), transparent 60%),
-    radial-gradient(rgba(15, 23, 42, 0.038) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 24px 24px;
-  background-repeat: no-repeat, no-repeat, repeat;
+/* Bề mặt theo vai trò (được gắn tự động bởi RouteSurface) */
+.kio-surface-meadow {
+  --kio-card-border: #d4ebf7;
 }
 
-/* Thanh cuộn tinh gọn hiện đại */
+.kio-surface-savanna {
+  --kio-card-border: #efe0c9;
+  background-color: #fcfbf7;
+  background-image:
+    radial-gradient(ellipse 80% 34% at 50% 0%, rgba(252, 234, 210, 0.7), transparent 70%);
+}
+
+/* Bầu trời pastel dùng cho Banner/Hero */
+.bg-kio-sky {
+  background-image: linear-gradient(180deg, #bceaff 0%, #d6f2ff 55%, #e6f7ff 100%);
+}
+
+.bg-kio-cream {
+  background-image: linear-gradient(180deg, #fdf6ec 0%, #fceAD2 100%);
+}
+
+/* Tiêu đề phong cách sách minh họa: chữ xanh lá đậm viền trắng sáng mảnh */
+.kio-storybook-title {
+  font-family: var(--font-baloo), var(--font-be-vietnam), system-ui, sans-serif;
+  color: #3b7a14;
+  text-shadow:
+    2px 0 0 #ffffff,
+    -2px 0 0 #ffffff,
+    0 2px 0 #ffffff,
+    0 -2px 0 #ffffff,
+    1.5px 1.5px 0 #ffffff,
+    -1.5px -1.5px 0 #ffffff,
+    1.5px -1.5px 0 #ffffff,
+    -1.5px 1.5px 0 #ffffff,
+    0 6px 0 rgba(59, 122, 20, 0.16);
+}
+
+.kio-storybook-title-wood {
+  font-family: var(--font-baloo), var(--font-be-vietnam), system-ui, sans-serif;
+  color: #6b3e26;
+  text-shadow:
+    2px 0 0 #ffffff,
+    -2px 0 0 #ffffff,
+    0 2px 0 #ffffff,
+    0 -2px 0 #ffffff,
+    1.5px 1.5px 0 #ffffff,
+    -1.5px -1.5px 0 #ffffff,
+    1.5px -1.5px 0 #ffffff,
+    -1.5px 1.5px 0 #ffffff,
+    0 6px 0 rgba(107, 62, 38, 0.14);
+}
+
+/* Thanh cuộn tinh gọn */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -54,15 +107,14 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.28);
+  background: rgba(74, 147, 28, 0.28);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(79, 70, 229, 0.45);
+  background: rgba(74, 147, 28, 0.5);
 }
 
-/* Ẩn thanh cuộn phụ trên thanh tab cuộn ngang mobile */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -73,7 +125,7 @@ body {
 
 @layer components {
   .kio-h1 {
-    @apply text-4xl font-extrabold leading-[1.12] tracking-[-0.025em] text-slate-900 sm:text-5xl lg:text-[54px];
+    @apply font-display text-4xl font-extrabold leading-[1.12] tracking-[-0.01em] text-slate-900 sm:text-5xl lg:text-[56px];
   }
 
   .kio-h2 {
@@ -81,31 +133,43 @@ body {
   }
 
   .kio-lead {
-    @apply max-w-[54ch] text-base leading-relaxed text-slate-600 sm:text-[17px];
+    @apply max-w-[54ch] text-base leading-relaxed text-slate-700 sm:text-[17px];
   }
 
+  /* Thẻ bo tròn kiểu sách minh họa hiện đại: viền mảnh + bóng đáy nhẹ */
   .kio-card {
-    @apply rounded-2xl border border-slate-200/80 bg-white shadow-kio-card;
+    @apply rounded-3xl border-2 bg-white shadow-kio-card;
+    border-color: var(--kio-card-border);
   }
 
   .kio-card-hover {
-    @apply rounded-2xl border border-slate-200/80 bg-white shadow-kio-card transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-200/90 hover:shadow-kio-hover;
+    @apply rounded-3xl border-2 bg-white shadow-kio-card transition-all duration-200 hover:-translate-y-0.5 hover:border-meadow-300 hover:shadow-kio-hover;
+    border-color: var(--kio-card-border);
+  }
+
+  .kio-card-savanna {
+    @apply rounded-3xl border-2 border-[#EFE0C9] bg-white shadow-kio-savanna;
   }
 
   .kio-glass {
-    @apply border border-white/75 bg-white/85 shadow-kio-sm backdrop-blur-xl;
+    @apply border-2 border-white/80 bg-white/90 shadow-kio-sm backdrop-blur-xl;
   }
 
+  /* Nút tactile kiểu Duolingo/Canva: bóng đáy đậm 3px, nhấn xuống mượt */
   .kio-btn-primary {
-    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#4F46E5] to-[#4338CA] px-5 py-2.5 text-sm font-bold text-white shadow-kio-indigo ring-1 ring-inset ring-white/20 transition-all duration-150 hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border-b-[3px] border-[#2E620E] bg-gradient-to-b from-[#4F9A1F] to-[#3F8417] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition-all duration-100 hover:brightness-105 active:translate-y-[1px] active:border-b-2 disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .kio-btn-amber {
-    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#FBBF24] px-5 py-2.5 text-sm font-bold text-slate-950 shadow-kio-amber ring-1 ring-inset ring-white/40 transition-all duration-150 hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border-b-[3px] border-[#C77A06] bg-gradient-to-b from-[#FDC447] to-[#F5A90B] px-5 py-2.5 text-sm font-bold text-[#3B2408] shadow-sm transition-all duration-100 hover:brightness-105 active:translate-y-[1px] active:border-b-2 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .kio-btn-wood {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border-2 border-b-[4px] border-[#E3B272] bg-[#FDF6EC] px-5 py-2.5 text-sm font-bold text-[#6B3E26] shadow-sm transition-all duration-100 hover:bg-[#FCEAD2] active:translate-y-[1px] active:border-b-2 disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .kio-btn-secondary {
-    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition-all duration-150 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border-2 border-b-[3px] border-[#D4EBF7] bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition-all duration-100 hover:border-meadow-200 hover:bg-meadow-50 hover:text-meadow-800 active:translate-y-[1px] active:border-b-2 disabled:cursor-not-allowed disabled:opacity-60;
   }
 
   .kio-label {
@@ -113,20 +177,30 @@ body {
   }
 
   .kio-input {
-    @apply min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500;
+    @apply min-h-[44px] w-full rounded-2xl border-2 border-[#DCEBF2] bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-meadow-400 focus:ring-4 focus:ring-meadow-400/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500;
   }
 
   .kio-textarea {
-    @apply min-h-[96px] w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500;
+    @apply min-h-[96px] w-full rounded-2xl border-2 border-[#DCEBF2] bg-white px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-meadow-400 focus:ring-4 focus:ring-meadow-400/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500;
   }
 
   .kio-field-error {
-    @apply mt-1.5 text-xs font-semibold text-rose-600;
+    @apply mt-1.5 text-xs font-semibold text-[#DC2626];
   }
 
   .kio-num {
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* Viền thẻ ấm cho nhánh Warm Savanna */
+.kio-surface-savanna .kio-input,
+.kio-surface-savanna .kio-textarea {
+  border-color: #ede1cf;
+}
+
+.kio-surface-savanna .kio-btn-secondary {
+  border-color: #efe0c9;
 }
 
 /* Chống tràn ngang trên điện thoại cho khối công thức KaTeX dài */
@@ -180,7 +254,9 @@ body {
   .no-print {
     display: none !important;
   }
-  body {
+  body,
+  .kio-surface-savanna,
+  .kio-surface-meadow {
     background: #ffffff !important;
     color: #0f172a !important;
   }

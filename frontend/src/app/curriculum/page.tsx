@@ -23,6 +23,11 @@ import RichContent from '@/components/RichContent';
 import AiExamScannerModal from '@/components/curriculum/AiExamScannerModal';
 import ExamEditorModal from '@/components/curriculum/ExamEditorModal';
 import { PageSkeleton } from '@/components/ui/Skeleton';
+import {
+  MeadowHeroBackdrop,
+  WildlifeMascot,
+  WoodenSignBadge,
+} from '@/components/theme/WildlifeTheme';
 
 interface SubjectGrade {
   id: number;
@@ -162,24 +167,24 @@ function CurriculumContent() {
 
   return (
     <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
-      {/* Header */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#0284C7] p-6 text-white shadow-kio-hover sm:p-8">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-20 -top-20 h-60 w-60 rounded-full bg-sky-300/20 blur-3xl"
-        />
-        <div className="relative flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold ring-1 ring-white/20 backdrop-blur">
-              <Sparkles className="h-3.5 w-3.5 text-amber-300" /> CHƯƠNG TRÌNH GDPT 2018 · LỚP 6–12
-            </span>
-            <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
-              Kho Học Liệu &amp; Phòng Luyện Thi Chuẩn
-            </h1>
-            <p className="mt-1 max-w-2xl text-xs text-indigo-100/95 sm:text-sm">
-              Bài giảng hiển thị công thức toán – khoa học chuẩn xác cùng ngân hàng đề luyện thi đủ 3
-              dạng Trắc nghiệm, Đúng/Sai và Trả lời ngắn.
-            </p>
+      {/* Header — Sky & Meadow */}
+      <section className="relative overflow-hidden rounded-3xl border-2 border-[#C3E6F8] p-6 pb-12 text-slate-900 shadow-kio-card sm:p-8 sm:pb-14">
+        <MeadowHeroBackdrop compact />
+        <div className="relative flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <WildlifeMascot animal="elephant" size={78} className="hidden sm:block" />
+            <div>
+              <WoodenSignBadge icon={<Sparkles className="h-3.5 w-3.5" />}>
+                CHƯƠNG TRÌNH GDPT 2018 · LỚP 6–12
+              </WoodenSignBadge>
+              <h1 className="font-display mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+                Kho Học Liệu &amp; Phòng Luyện Thi Chuẩn
+              </h1>
+              <p className="mt-1 max-w-2xl text-xs font-medium text-slate-700 sm:text-sm">
+                Bài giảng hiển thị công thức toán – khoa học chuẩn xác cùng ngân hàng đề luyện thi đủ 3
+                dạng Trắc nghiệm, Đúng/Sai và Trả lời ngắn.
+              </p>
+            </div>
           </div>
 
           {user && ['STUDENT', 'MENTOR', 'SCHOOL_ADMIN', 'SUPER_ADMIN'].includes(user.role) && (
@@ -195,11 +200,7 @@ function CurriculumContent() {
               <button
                 type="button"
                 onClick={() => setOnlyMyExams((v) => !v)}
-                className={`rounded-2xl px-4 py-2.5 text-xs font-extrabold transition ${
-                  onlyMyExams
-                    ? 'bg-white text-indigo-700 shadow-sm'
-                    : 'bg-white/15 text-white ring-1 ring-white/20 hover:bg-white/25'
-                }`}
+                className={onlyMyExams ? 'kio-btn-primary' : 'kio-btn-secondary'}
               >
                 {onlyMyExams ? 'Đang xem: Đề của tôi' : 'Đề cá nhân của tôi'}
               </button>

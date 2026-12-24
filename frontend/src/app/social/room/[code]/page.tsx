@@ -398,8 +398,8 @@ export default function StudyRoomPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-12">
-        {/* Left: Circular SVG Pomodoro Clock */}
-        <section className="relative flex flex-col items-center justify-between overflow-hidden rounded-3xl bg-gradient-to-br from-[#1E1B4B] via-[#3730A3] to-[#0284C7] p-8 text-center text-white shadow-kio-hover lg:col-span-5">
+        {/* Left: Circular SVG Pomodoro Clock — Tông rừng cỏ yên tĩnh & trời dịu */}
+        <section className="relative flex flex-col items-center justify-between overflow-hidden rounded-3xl border-2 border-meadow-700 bg-gradient-to-br from-[#1B3A10] via-[#2D5E18] to-[#0369A1] p-8 text-center text-white shadow-kio-hover lg:col-span-5">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -top-16 h-56 w-56 rounded-full bg-sky-300/20 blur-3xl"

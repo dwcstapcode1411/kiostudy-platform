@@ -23,6 +23,11 @@ import RichContent from '@/components/RichContent';
 import RoleGuard from '@/components/RoleGuard';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import RankBadge, { type ArenaRankInfo } from '@/components/arena/RankBadge';
+import {
+  MeadowHeroBackdrop,
+  WildlifeMascot,
+  WoodenSignBadge,
+} from '@/components/theme/WildlifeTheme';
 
 interface DashboardSummary {
   xp_points: number;
@@ -165,21 +170,14 @@ function StudentDashboardContent() {
         </div>
       )}
 
-      {/* Top Profile Banner — Bento Indigo Hero */}
+      {/* Top Profile Banner — Đồng cỏ bầu trời xanh tươi */}
       <section className="grid gap-6 lg:grid-cols-12">
-        <div className="relative flex flex-col justify-between overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#0284C7] p-6 text-white shadow-kio-hover sm:p-8 lg:col-span-8">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full bg-sky-300/20 blur-3xl"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-20 left-1/3 h-48 w-48 rounded-full bg-amber-300/15 blur-3xl"
-          />
+        <div className="relative flex flex-col justify-between overflow-hidden rounded-3xl border-2 border-[#C3E6F8] p-6 pb-12 text-slate-900 shadow-kio-card sm:p-8 sm:pb-14 lg:col-span-8">
+          <MeadowHeroBackdrop compact />
 
           <div className="relative flex flex-wrap items-center gap-5">
             <div className="relative">
-              <div className="rounded-full p-1 ring-4 ring-white/30 shadow-xl">
+              <div className="rounded-full bg-white p-1 shadow-md ring-4 ring-white">
                 <AvatarSvg
                   avatarJson={summary?.student_profile?.avatar_json || user.student_profile?.avatar_json}
                   items={avatarItems}
@@ -188,7 +186,7 @@ function StudentDashboardContent() {
               </div>
               <Link
                 href="/student/avatar"
-                className="absolute -bottom-1 -right-1 flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-amber-300 to-amber-500 text-slate-950 shadow-lg ring-2 ring-white transition hover:scale-105"
+                className="absolute -bottom-1 -right-1 flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-b from-[#FDC447] to-[#F5A90B] text-[#3B2408] shadow-md ring-2 ring-white transition hover:scale-105"
                 title="Tùy biến Avatar Gen Z"
               >
                 <Palette className="h-4 w-4" />
@@ -197,9 +195,9 @@ function StudentDashboardContent() {
 
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full bg-white/15 px-3 py-0.5 text-xs font-extrabold backdrop-blur ring-1 ring-white/20">
+                <WoodenSignBadge>
                   Khối lớp {summary?.student_profile?.grade_level || user.student_profile?.grade_level || 10}
-                </span>
+                </WoodenSignBadge>
                 {(summary?.arena_rank || user.student_profile?.arena_rank) && (
                   <Link href="/arena?tab=leaderboard" title="Xem Bảng xếp hạng Đấu trường">
                     <RankBadge
@@ -209,7 +207,7 @@ function StudentDashboardContent() {
                   </Link>
                 )}
                 {sub && (
-                  <span className="rounded-full bg-amber-400/25 px-3 py-0.5 text-xs font-extrabold text-amber-100 ring-1 ring-amber-300/30">
+                  <span className="rounded-full bg-white/90 px-3 py-1 text-xs font-extrabold text-meadow-800 shadow-sm ring-1 ring-meadow-200">
                     {sub.source === 'COMBO'
                       ? `${sub.effective_tier || 'PLUS'} (Combo nhóm)`
                       : sub.plan_name}
@@ -220,42 +218,46 @@ function StudentDashboardContent() {
                 )}
               </div>
 
-              <h1 className="mt-2.5 text-2xl font-extrabold tracking-tight sm:text-3xl">
+              <h1 className="font-display mt-2.5 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
                 {greetingByHour}, {user.full_name}!
               </h1>
-              <p className="mt-1 text-xs text-indigo-100/95 sm:text-sm">
+              <p className="mt-1 text-xs font-semibold text-slate-700 sm:text-sm">
                 {user.school_name || 'THPT Phan Huy Chú – Đống Đa'} · Học tập có khó, có bạn đây!
               </p>
             </div>
+
+            <WildlifeMascot animal="elephant" size={82} className="hidden xl:block" />
           </div>
 
-          {/* 4 Frosted Gamification Counters */}
+          {/* 4 Crisp White Glass Gamification Counters */}
           <div className="relative mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-2xl border border-white/15 bg-white/12 p-3.5 backdrop-blur-md">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-300">
-                <Flame className="h-4 w-4" /> Streak
+            <div className="rounded-2xl border-2 border-[#FDE09B] bg-white/95 p-3.5 shadow-kio-sm">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#8A5634]">
+                <Flame className="h-4 w-4 text-[#F59E0B]" /> Streak
               </div>
-              <div className="kio-num mt-1 text-2xl font-extrabold">{summary?.streak_days ?? 0} ngày</div>
+              <div className="kio-num mt-1 text-2xl font-extrabold text-slate-900">
+                {summary?.streak_days ?? 0} ngày
+              </div>
             </div>
-            <div className="rounded-2xl border border-white/15 bg-white/12 p-3.5 backdrop-blur-md">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold text-sky-200">
-                <Trophy className="h-4 w-4" /> Điểm XP
+            <div className="rounded-2xl border-2 border-[#C9EAA9] bg-white/95 p-3.5 shadow-kio-sm">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-meadow-800">
+                <Trophy className="h-4 w-4 text-meadow-600" /> Điểm XP
               </div>
-              <div className="kio-num mt-1 text-2xl font-extrabold">
+              <div className="kio-num mt-1 text-2xl font-extrabold text-slate-900">
                 {(summary?.xp_points ?? 0).toLocaleString('vi-VN')}
               </div>
             </div>
-            <div className="rounded-2xl border border-white/15 bg-white/12 p-3.5 backdrop-blur-md">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-200">
-                <Swords className="h-4 w-4" /> Đấu trường
+            <div className="rounded-2xl border-2 border-[#FDE09B] bg-white/95 p-3.5 shadow-kio-sm">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#B45309]">
+                <Swords className="h-4 w-4 text-[#D97706]" /> Đấu trường
               </div>
-              <div className="kio-num mt-1 text-2xl font-extrabold">
+              <div className="kio-num mt-1 text-2xl font-extrabold text-slate-900">
                 {(summary?.arena_points ?? user.student_profile?.arena_points ?? 0).toLocaleString('vi-VN')}
               </div>
             </div>
-            <div className="rounded-2xl border border-white/15 bg-white/12 p-3.5 backdrop-blur-md">
-              <div className="text-[11px] font-bold text-indigo-100">Phút tập trung</div>
-              <div className="kio-num mt-1 text-2xl font-extrabold">
+            <div className="rounded-2xl border-2 border-[#C3E6F8] bg-white/95 p-3.5 shadow-kio-sm">
+              <div className="text-[11px] font-bold text-sky-700">Phút tập trung</div>
+              <div className="kio-num mt-1 text-2xl font-extrabold text-slate-900">
                 {summary?.study_stats.focused_minutes ?? 0}p
               </div>
             </div>
@@ -316,8 +318,8 @@ function StudentDashboardContent() {
         </div>
       </section>
 
-      {/* Thẻ nổi bật: Nhật ký trưởng thành */}
-      <section className="rounded-3xl bg-gradient-to-r from-[#1b2069] via-[#2a2ea8] to-indigo-700 p-5 text-white shadow-md sm:p-6">
+      {/* Thẻ nổi bật: Nhật ký trưởng thành (giữ bầu trời sao đêm #2a2ea8) */}
+      <section className="rounded-3xl border-2 border-[#3E44BF] bg-gradient-to-r from-[#1b2069] via-[#2a2ea8] to-[#1e40af] p-5 text-white shadow-md sm:p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-4">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-[#ffc93c] ring-1 ring-white/25">
@@ -336,7 +338,7 @@ function StudentDashboardContent() {
                   </span>
                 )}
               </div>
-              <p className="mt-1 text-xs text-indigo-100">
+              <p className="mt-1 text-xs text-night-100">
                 Không gian riêng tư, không chấm điểm ·{' '}
                 <strong>{summary?.journal_summary?.total_entries ?? 0}</strong> ngôi sao đã thắp
                 {(summary?.journal_summary?.open_gaps_count ?? 0) > 0 && (

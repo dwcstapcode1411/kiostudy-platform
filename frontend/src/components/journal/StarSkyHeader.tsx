@@ -266,7 +266,7 @@ export default function StarSkyHeader({
             <p className="mt-1.5 text-sm font-medium text-sky-100">
               “Tự lập từ sớm, trao giá trị từ sớm”
             </p>
-            <p className="mt-2 text-xs leading-relaxed text-indigo-100/90">
+            <p className="mt-2 text-xs leading-relaxed text-night-100/90">
               Mỗi tối dành 2 phút ghi lại điều bạn vừa giảng cho bạn học, gọi tên một chỗ còn hổng
               và thắp sáng thêm một ngôi sao trên bầu trời của riêng bạn.
             </p>
@@ -504,7 +504,7 @@ export default function StarSkyHeader({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-indigo-100/90">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-night-100/90">
             <div className="flex flex-wrap items-center gap-3">
               <span className="inline-flex items-center gap-1">
                 <span className="inline-block h-2.5 w-2.5 rotate-45 bg-[#ffc93c]" /> Ngày đã ghi

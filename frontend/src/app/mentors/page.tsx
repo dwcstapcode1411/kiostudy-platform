@@ -22,6 +22,11 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/ToastProvider';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
+import {
+  SavannaBackdrop,
+  WildlifeMascot,
+  WoodenSignBadge,
+} from '@/components/theme/WildlifeTheme';
 
 interface VerifiedMentor {
   user_id: number;
@@ -174,25 +179,25 @@ export default function MentorsPage() {
 
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-      <section className="relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#059669] p-6 text-white shadow-kio-hover sm:p-8">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full bg-emerald-300/20 blur-3xl"
-        />
-        <div className="relative">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold ring-1 ring-white/20 backdrop-blur">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" /> KIỂM DUYỆT 3 BƯỚC · HỢP ĐỒNG 3 BÊN
-          </span>
-          <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
-            Đội ngũ Cố vấn Học tập KIOSTUDY
-          </h1>
-          <p className="mt-1 max-w-2xl text-xs text-indigo-100/95 sm:text-sm">
-            100% Cố vấn đã qua xác minh danh tính, học lực và Ban chuyên môn duyệt. Đặt 01 buổi học
-            thử trước khi đồng hành chính thức.
-          </p>
+      <section className="relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-3xl border-2 border-[#EFC68E] p-6 pb-12 text-slate-900 shadow-kio-savanna sm:p-8 sm:pb-14">
+        <SavannaBackdrop compact />
+        <div className="relative flex items-center gap-4">
+          <WildlifeMascot animal="camel" size={78} className="hidden sm:block" />
+          <div>
+            <WoodenSignBadge icon={<ShieldCheck className="h-3.5 w-3.5" />}>
+              KIỂM DUYỆT 3 BƯỚC · HỢP ĐỒNG 3 BÊN
+            </WoodenSignBadge>
+            <h1 className="font-display mt-2 text-2xl font-extrabold tracking-tight text-[#522F1C] sm:text-3xl">
+              Đội ngũ Cố vấn Học tập KIOSTUDY
+            </h1>
+            <p className="mt-1 max-w-2xl text-xs font-medium text-slate-700 sm:text-sm">
+              100% Cố vấn đã qua xác minh danh tính, học lực và Ban chuyên môn duyệt. Đặt 01 buổi học
+              thử trước khi đồng hành chính thức.
+            </p>
+          </div>
         </div>
 
-        <Link href="/contracts" className="kio-btn-amber relative">
+        <Link href="/contracts" className="kio-btn-primary relative">
           <FileSignature className="h-4 w-4" />
           <span>Hợp đồng 3 bên của tôi</span>
         </Link>

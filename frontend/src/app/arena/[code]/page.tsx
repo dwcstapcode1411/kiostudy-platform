@@ -24,6 +24,7 @@ import { useAuth, type AvatarConfig } from '@/contexts/AuthContext';
 import AvatarSvg from '@/components/AvatarSvg';
 import RichContent from '@/components/RichContent';
 import RankBadge, { type ArenaTierInfo } from '@/components/arena/RankBadge';
+import { WildlifeMascot } from '@/components/theme/WildlifeTheme';
 
 interface LeaderboardRow {
   rank: number;
@@ -467,11 +468,12 @@ export default function ArenaRoomPage() {
 
         return (
           <section className="space-y-6 rounded-3xl border border-amber-200 bg-white p-6 text-center shadow-md sm:p-8">
-            <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-4 py-1 text-xs font-extrabold text-amber-900">
-                <Trophy className="h-4 w-4 text-amber-600" /> VINH DANH TOP 3 ĐẤU TRƯỜNG
+            <div className="flex flex-col items-center">
+              <WildlifeMascot animal="tiger" size={84} />
+              <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#FFF4D6] px-4 py-1 text-xs font-extrabold text-[#6B3E26] ring-1 ring-[#FDE09B]">
+                <Trophy className="h-4 w-4 text-[#D97706]" /> VINH DANH TOP 3 ĐẤU TRƯỜNG
               </span>
-              <h2 className="mt-2 text-2xl font-extrabold text-slate-900">
+              <h2 className="font-display mt-2 text-2xl font-extrabold text-slate-900">
                 Trận đấu đã khép lại đầy kịch tính!
               </h2>
             </div>

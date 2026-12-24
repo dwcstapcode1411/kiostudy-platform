@@ -17,6 +17,11 @@ import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import RankBadge from '@/components/arena/RankBadge';
 import ArenaLeaderboard from '@/components/arena/ArenaLeaderboard';
+import {
+  MeadowHeroBackdrop,
+  WildlifeMascot,
+  WoodenSignBadge,
+} from '@/components/theme/WildlifeTheme';
 
 interface ArenaRoom {
   id: number;
@@ -126,46 +131,46 @@ function ArenaPageContent() {
 
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-      {/* Hero + Join Code */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#D97706] p-6 text-white shadow-kio-hover sm:p-8">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full bg-amber-300/20 blur-3xl"
-        />
+      {/* Hero + Join Code — Đấu trường Thảo nguyên với Bạn Hổ con năng động */}
+      <section className="relative overflow-hidden rounded-3xl border-2 border-[#C3E6F8] p-6 pb-12 text-slate-900 shadow-kio-card sm:p-8 sm:pb-14">
+        <MeadowHeroBackdrop compact />
         <div className="relative grid items-center gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-7">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold ring-1 ring-white/20 backdrop-blur">
-              <Sparkles className="h-3.5 w-3.5 text-amber-300" /> ĐẤU TRƯỜNG HỌC THUẬT REALTIME
-            </span>
-            <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
-              Đấu trường Public Quiz &amp; Xếp hạng 5 Cấp bậc
-            </h1>
-            <p className="mt-1 text-xs text-indigo-100 sm:text-sm">
-              Trả lời nhanh, giữ chuỗi Streak tích lũy điểm Đấu trường, thăng hạng Đồng → Kim Cương
-              và ghi danh trên Bục Top 3!
-            </p>
+          <div className="flex items-start gap-4 lg:col-span-7">
+            <WildlifeMascot animal="tiger" size={82} className="hidden sm:block" />
+            <div>
+              <WoodenSignBadge icon={<Sparkles className="h-3.5 w-3.5" />}>
+                ĐẤU TRƯỜNG THẢO NGUYÊN REALTIME
+              </WoodenSignBadge>
+              <h1 className="font-display mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+                Đấu trường Public Quiz &amp; Xếp hạng 5 Cấp bậc
+              </h1>
+              <p className="mt-1 text-xs font-medium text-slate-700 sm:text-sm">
+                Trả lời nhanh, giữ chuỗi Streak tích lũy điểm Đấu trường, thăng hạng Đồng → Kim Cương
+                và ghi danh trên Bục Top 3!
+              </p>
 
-            {myArenaRank && (
-              <div className="kio-num mt-4 inline-flex flex-wrap items-center gap-3 rounded-2xl border border-white/20 bg-white/15 px-4 py-2.5 backdrop-blur-md">
-                <RankBadge tierCode={myArenaRank.tier.code} size="sm" />
-                <div className="text-xs font-extrabold">
-                  {myArenaRank.points.toLocaleString('vi-VN')} điểm Đấu trường
+              {myArenaRank && (
+                <div className="kio-num mt-4 inline-flex flex-wrap items-center gap-3 rounded-2xl border-2 border-[#FDE09B] bg-white/95 px-4 py-2.5 shadow-kio-sm">
+                  <RankBadge tierCode={myArenaRank.tier.code} size="sm" />
+                  <div className="text-xs font-extrabold text-slate-900">
+                    {myArenaRank.points.toLocaleString('vi-VN')} điểm Đấu trường
+                  </div>
+                  {myArenaRank.next_tier && (
+                    <span className="text-[11px] font-bold text-[#8A5634]">
+                      · Còn {myArenaRank.points_to_next_tier.toLocaleString('vi-VN')}đ lên{' '}
+                      {myArenaRank.next_tier.name}
+                    </span>
+                  )}
                 </div>
-                {myArenaRank.next_tier && (
-                  <span className="text-[11px] font-semibold text-amber-200">
-                    · Còn {myArenaRank.points_to_next_tier.toLocaleString('vi-VN')}đ lên{' '}
-                    {myArenaRank.next_tier.name}
-                  </span>
-                )}
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
           <form
             onSubmit={handleJoinByCode}
-            className="rounded-2xl border border-white/20 bg-white/15 p-4 backdrop-blur-md lg:col-span-5"
+            className="rounded-3xl border-2 border-[#EFE0C9] bg-white/95 p-4 shadow-kio-savanna lg:col-span-5"
           >
-            <label className="mb-1.5 block text-xs font-extrabold uppercase tracking-wider text-amber-200">
+            <label className="mb-1.5 block text-xs font-extrabold uppercase tracking-wider text-[#6B3E26]">
               Tham gia nhanh bằng mã phòng (VD: KIO-529)
             </label>
             <div className="flex gap-2">
@@ -174,7 +179,7 @@ function ArenaPageContent() {
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value)}
                 placeholder="KIO-529"
-                className="flex-1 rounded-xl border border-white/30 bg-white px-3.5 py-2.5 font-mono text-sm font-extrabold uppercase text-slate-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-300"
+                className="kio-input flex-1 font-mono font-extrabold uppercase"
               />
               <button type="submit" className="kio-btn-amber shrink-0 px-4">
                 <span>Vào trận</span>

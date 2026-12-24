@@ -457,11 +457,11 @@ function AdminPortalContent() {
 
   return (
     <main className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
-      {/* Header */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F172A] via-[#1E1B4B] to-[#3730A3] p-6 text-white shadow-kio-hover sm:p-8">
+      {/* Header — Nhánh Quản trị Clean Sage & Wood trang trọng */}
+      <section className="relative overflow-hidden rounded-3xl border-2 border-[#356F12] bg-gradient-to-br from-[#1B3A10] via-[#264D15] to-[#4D2E15] p-6 text-white shadow-kio-hover sm:p-8">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-indigo-400/20 blur-3xl"
+          className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-[#FDB827]/15 blur-3xl"
         />
         <div className="relative flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -538,8 +538,8 @@ function AdminPortalContent() {
               onClick={() => setActiveTab(t.key)}
               className={`inline-flex shrink-0 items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-extrabold transition ${
                 activeTab === t.key
-                  ? 'bg-gradient-to-r from-[#4338CA] to-[#4F46E5] text-white shadow-sm'
-                  : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50'
+                  ? 'bg-gradient-to-b from-[#4F9A1F] to-[#3F8417] text-white shadow-sm'
+                  : 'border border-[#EFE0C9] bg-white text-slate-700 hover:bg-[#FDF6EC]'
               }`}
             >
               <Icon className="h-4 w-4" />
@@ -566,8 +566,8 @@ function AdminPortalContent() {
                   onClick={() => setActiveTab(t.key)}
                   className={`flex w-full items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left text-xs font-extrabold transition ${
                     active
-                      ? 'bg-gradient-to-r from-[#4338CA] to-[#4F46E5] text-white shadow-kio-indigo'
-                      : 'text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-700'
+                      ? 'bg-gradient-to-b from-[#4F9A1F] to-[#3F8417] text-white shadow-sm'
+                      : 'text-slate-700 hover:bg-[#FDF6EC] hover:text-[#522F1C]'
                   }`}
                 >
                   <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-amber-300' : 'text-slate-400'}`} />

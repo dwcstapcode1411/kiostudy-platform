@@ -26,6 +26,11 @@ import AvatarSvg from '@/components/AvatarSvg';
 import { useToast } from '@/components/ui/ToastProvider';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { PageSkeleton } from '@/components/ui/Skeleton';
+import {
+  MeadowHeroBackdrop,
+  WildlifeMascot,
+  WoodenSignBadge,
+} from '@/components/theme/WildlifeTheme';
 
 interface ComboMember {
   student_id: number;
@@ -321,24 +326,27 @@ function ComboManagementContent() {
         </Link>
       </div>
 
-      {/* Hero Banner */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#0284C7] p-6 text-white shadow-kio-hover sm:p-8">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full bg-amber-300/20 blur-3xl"
-        />
-        <div className="relative">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-extrabold ring-1 ring-white/20 backdrop-blur">
-            <Users className="h-3.5 w-3.5 text-amber-300" /> COMBO KẾT NỐI TRI THỨC · 5 TÀI KHOẢN
-          </span>
-          <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
-            Quản lý Nhóm Combo &amp; Suất Học sinh
-          </h1>
-          <p className="mt-1 max-w-2xl text-xs text-indigo-100/95 sm:text-sm">
-            Chia sẻ quyền lợi Plus/Pro cho tối đa 5 học sinh trong cùng gia đình hoặc nhóm bạn thân.
-            Mọi quyền lợi AI, kho đề, tủ đồ Avatar và báo cáo Phụ huynh được kích hoạt tức thì cho
-            từng thành viên.
-          </p>
+      {/* Hero Banner — Sky & Meadow + Biển gỗ Combo 5 tài khoản */}
+      <section className="relative overflow-hidden rounded-3xl border-2 border-[#C3E6F8] p-6 pb-12 text-slate-900 shadow-kio-card sm:p-8 sm:pb-14">
+        <MeadowHeroBackdrop compact />
+        <div className="relative flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <WildlifeMascot animal="elephant" size={76} className="hidden sm:block" />
+            <div>
+              <WoodenSignBadge icon={<Users className="h-3.5 w-3.5" />}>
+                COMBO KẾT NỐI TRI THỨC · 5 TÀI KHOẢN
+              </WoodenSignBadge>
+              <h1 className="font-display mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+                Quản lý Nhóm Combo &amp; Suất Học sinh
+              </h1>
+              <p className="mt-1 max-w-2xl text-xs font-medium text-slate-700 sm:text-sm">
+                Chia sẻ quyền lợi Plus/Pro cho tối đa 5 học sinh trong cùng gia đình hoặc nhóm bạn thân.
+                Mọi quyền lợi AI, kho đề, tủ đồ Avatar và báo cáo Phụ huynh được kích hoạt tức thì cho
+                từng thành viên.
+              </p>
+            </div>
+          </div>
+          <WildlifeMascot animal="bunny" size={62} className="hidden lg:block" />
         </div>
       </section>
 
@@ -650,8 +658,8 @@ function ComboManagementContent() {
                   key={plan.id}
                   className={`flex flex-col justify-between rounded-3xl border p-6 shadow-sm ${
                     isPro
-                      ? 'border-amber-400 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white'
-                      : 'border-indigo-200 bg-white text-slate-900'
+                      ? 'border-[#EFC68E] bg-gradient-to-br from-[#1C3B10] via-[#284E14] to-[#4A2E14] text-white'
+                      : 'border-meadow-300 bg-white text-slate-900'
                   }`}
                 >
                   <div>

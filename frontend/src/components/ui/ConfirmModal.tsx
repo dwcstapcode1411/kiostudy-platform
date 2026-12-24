@@ -117,10 +117,10 @@ export default function ConfirmModal({
             type="button"
             disabled={confirmDisabled}
             onClick={() => onConfirm(reason.trim() || undefined)}
-            className={`inline-flex items-center justify-center rounded-2xl px-5 py-2 text-xs font-extrabold text-white ring-1 ring-inset ring-white/20 transition active:scale-[0.98] disabled:opacity-55 ${
+            className={`inline-flex min-h-[42px] items-center justify-center rounded-2xl border-b-[3px] px-5 py-2 text-xs font-extrabold text-white transition active:translate-y-[1px] active:border-b-2 disabled:opacity-55 ${
               variant === 'danger'
-                ? 'bg-gradient-to-r from-rose-600 to-rose-500 shadow-lg shadow-rose-600/25 hover:brightness-105'
-                : 'bg-gradient-to-r from-[#4338CA] via-[#4F46E5] to-[#6366F1] shadow-kio-indigo hover:brightness-105'
+                ? 'border-rose-800 bg-gradient-to-b from-rose-500 to-rose-600 shadow-sm hover:brightness-105'
+                : 'border-[#2E620E] bg-gradient-to-b from-[#4F9A1F] to-[#3F8417] shadow-sm hover:brightness-105'
             }`}
           >
             {loading ? 'Đang xử lý...' : confirmText}

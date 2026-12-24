@@ -23,6 +23,7 @@ import {
 import { ApiError } from '@/lib/api';
 import { getRoleHomePath, useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/ToastProvider';
+import { MeadowHeroBackdrop, WildlifeMascot } from '@/components/theme/WildlifeTheme';
 
 function AuthFormContent() {
   const { login, register } = useAuth();
@@ -135,20 +136,13 @@ function AuthFormContent() {
 
   return (
     <main className="mx-auto flex min-h-[calc(100vh-4.5rem)] max-w-5xl items-center justify-center px-4 py-8 sm:px-6 lg:py-12">
-      <div className="grid w-full overflow-hidden rounded-[32px] border border-slate-200/80 bg-white shadow-2xl shadow-indigo-950/10 lg:grid-cols-12">
-        {/* Left Split Panel — Thương hiệu Indigo-Sky sang trọng, giữ nguyên logo KIOSTUDY */}
-        <div className="relative flex flex-col justify-between overflow-hidden bg-gradient-to-br from-[#1E1B4B] via-[#3730A3] to-[#0284C7] p-7 text-white sm:p-9 lg:col-span-5">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-sky-300/20 blur-3xl"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-20 -left-16 h-56 w-56 rounded-full bg-amber-400/15 blur-3xl"
-          />
+      <div className="grid w-full overflow-hidden rounded-[32px] border-2 border-[#C3E6F8] bg-white shadow-kio-hover lg:grid-cols-12">
+        {/* Left Split Panel — Khung cảnh đồng cỏ trời xanh với bạn Voi & Hươu cao cổ, giữ nguyên logo KIOSTUDY */}
+        <div className="relative flex flex-col justify-between overflow-hidden p-7 pb-14 text-slate-900 sm:p-9 sm:pb-16 lg:col-span-5">
+          <MeadowHeroBackdrop compact />
 
           <div className="relative space-y-5">
-            <div className="inline-flex h-20 w-20 items-center justify-center rounded-2xl bg-white p-1.5 shadow-lg ring-4 ring-white/20">
+            <div className="inline-flex h-20 w-20 items-center justify-center rounded-2xl bg-white p-1.5 shadow-md ring-2 ring-[#C3E6F8]">
               <Image
                 src="/logo.png"
                 alt="KIOSTUDY Logo"
@@ -160,54 +154,60 @@ function AuthFormContent() {
             </div>
 
             <div>
-              <h1 className="text-2xl font-extrabold leading-tight sm:text-3xl">
+              <h1 className="kio-storybook-title text-2xl font-extrabold leading-tight sm:text-3xl">
                 Học tập có khó, có bạn đây!
               </h1>
-              <p className="mt-2 text-xs leading-relaxed text-indigo-100/90 sm:text-sm">
+              <p className="mt-2 rounded-2xl bg-white/80 px-3.5 py-2 text-xs leading-relaxed text-slate-700 backdrop-blur-sm sm:text-sm">
                 Không gian học tập hiện đại kết nối Học sinh, Phụ huynh và Cố vấn theo chương trình
                 GDPT 2018 lớp 6–12.
               </p>
             </div>
           </div>
 
-          {/* 3 Highlight Glass Cards */}
-          <div className="relative mt-8 space-y-2.5">
+          {/* 3 Highlight Cards nền trắng bo lớn đọc siêu sắc nét */}
+          <div className="relative mt-6 space-y-2.5">
             {[
               {
                 icon: BrainCircuit,
                 title: 'AI Chẩn đoán 3 trục lỗi',
                 desc: 'Chỉ rõ Khái niệm, Thao tác & Đọc hiểu — không làm hộ bài tập',
-                color: 'text-sky-300',
+                color: 'bg-meadow-50 text-meadow-700',
               },
               {
                 icon: Trophy,
                 title: 'Đấu trường 5 bậc hạng',
                 desc: 'Thi tốc độ, thăng hạng Đồng → Kim Cương & mở khóa Avatar Gen Z',
-                color: 'text-amber-300',
+                color: 'bg-[#FFF4D6] text-[#B45309]',
               },
               {
                 icon: ShieldCheck,
                 title: 'An toàn học đường tuyệt đối',
                 desc: 'Cố vấn kiểm duyệt 3 bước, chat ẩn SĐT & báo cáo minh bạch cho PH',
-                color: 'text-emerald-300',
+                color: 'bg-emerald-50 text-emerald-700',
               },
             ].map((feat) => {
               const Icon = feat.icon;
               return (
                 <div
                   key={feat.title}
-                  className="flex items-start gap-3 rounded-2xl border border-white/15 bg-white/10 p-3 backdrop-blur-md"
+                  className="flex items-start gap-3 rounded-2xl border-2 border-[#D4EBF7] bg-white/95 p-3 shadow-kio-sm"
                 >
-                  <div className={`mt-0.5 shrink-0 ${feat.color}`}>
+                  <div className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${feat.color}`}>
                     <Icon className="h-4 w-4" />
                   </div>
                   <div>
-                    <div className="text-xs font-extrabold text-white">{feat.title}</div>
-                    <div className="text-[11px] leading-snug text-indigo-100/85">{feat.desc}</div>
+                    <div className="text-xs font-extrabold text-slate-900">{feat.title}</div>
+                    <div className="text-[11px] leading-snug text-slate-600">{feat.desc}</div>
                   </div>
                 </div>
               );
             })}
+          </div>
+
+          {/* Bạn Voi & Hươu cao cổ đón chào ngay phía trên dải cỏ, 0px đè chữ */}
+          <div className="relative mt-6 flex items-end justify-between px-2">
+            <WildlifeMascot animal="elephant" size={76} />
+            <WildlifeMascot animal="giraffe" size={78} flip />
           </div>
         </div>
 

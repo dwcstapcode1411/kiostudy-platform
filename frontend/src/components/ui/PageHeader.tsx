@@ -53,15 +53,11 @@ export default function PageHeader({
 
   return (
     <section
-      className={`relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#312E81] via-[#4F46E5] to-[#0284C7] p-6 text-white shadow-kio-hover sm:p-8 ${className}`}
+      className={`relative overflow-hidden rounded-3xl border-2 border-[#C3E6F8] bg-gradient-to-b from-[#BCEAFF] via-[#DAF3FF] to-[#EFFAFF] p-6 text-slate-900 shadow-kio-card sm:p-8 ${className}`}
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-sky-300/20 blur-3xl"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-amber-300/15 blur-3xl"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-3 bg-gradient-to-r from-[#7AC935] via-[#66B821] to-[#7AC935]"
       />
 
       <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
@@ -69,16 +65,18 @@ export default function PageHeader({
           {breadcrumb && (
             <Link
               href={breadcrumb.href}
-              className="inline-flex items-center gap-1 text-xs font-bold text-sky-200 transition hover:text-white"
+              className="inline-flex items-center gap-1 text-xs font-bold text-meadow-700 transition hover:text-meadow-900"
             >
               <span>{breadcrumb.label}</span>
               <ChevronRight className="h-3.5 w-3.5" />
             </Link>
           )}
           {badge && <div>{badge}</div>}
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{title}</h1>
+          <h1 className="font-display text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+            {title}
+          </h1>
           {subtitle && (
-            <p className="max-w-2xl text-xs leading-relaxed text-indigo-100/95 sm:text-sm">
+            <p className="max-w-2xl text-xs leading-relaxed text-slate-700 sm:text-sm">
               {subtitle}
             </p>
           )}

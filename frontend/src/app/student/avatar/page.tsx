@@ -225,22 +225,24 @@ function AvatarCustomizerContent() {
       </div>
 
       <div className="grid gap-7 lg:grid-cols-12">
-        {/* Live Preview Spotlight Stage */}
-        <div className="kio-card relative flex flex-col items-center justify-between overflow-hidden bg-gradient-to-b from-indigo-50/70 via-white to-sky-50/50 p-6 sm:p-8 lg:col-span-4">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute top-14 h-48 w-48 rounded-full bg-indigo-400/15 blur-3xl"
-          />
+        {/* Live Preview Spotlight Stage — Nền trời mây & bệ cỏ tròn */}
+        <div className="kio-card relative flex flex-col items-center justify-between overflow-hidden bg-gradient-to-b from-[#BCEAFF] via-[#E6F7FF] to-[#F4FCEE] p-6 sm:p-8 lg:col-span-4">
           <div className="relative w-full text-center">
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-3 py-1 text-xs font-extrabold text-indigo-700 shadow-sm ring-1 ring-indigo-100">
-              <Sparkles className="h-3.5 w-3.5 text-amber-500" /> Sân khấu mặc thử trực tiếp
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/95 px-3 py-1 text-xs font-extrabold text-meadow-800 shadow-sm ring-1 ring-meadow-200">
+              <Sparkles className="h-3.5 w-3.5 text-[#F59E0B]" /> Sân khấu mặc thử trực tiếp
             </span>
-            <div
-              className={`mt-6 flex justify-center transition-transform duration-300 ${
-                previewPulse ? 'scale-105' : 'scale-100'
-              }`}
-            >
-              <AvatarSvg avatarJson={draft} items={items} size="xl" />
+            <div className="relative mt-6 flex flex-col items-center justify-center">
+              <div
+                className={`relative z-10 transition-transform duration-300 ${
+                  previewPulse ? 'scale-105' : 'scale-100'
+                }`}
+              >
+                <AvatarSvg avatarJson={draft} items={items} size="xl" />
+              </div>
+              <div
+                aria-hidden="true"
+                className="-mt-3 h-6 w-40 rounded-full bg-gradient-to-r from-[#7AC935] via-[#66B821] to-[#7AC935] shadow-md ring-2 ring-white/80"
+              />
             </div>
             <h2 className="mt-4 text-lg font-extrabold text-slate-900">{user?.full_name}</h2>
             <p className="mt-1 text-xs text-slate-500">
@@ -302,8 +304,8 @@ function AvatarCustomizerContent() {
                 onClick={() => setActiveSlot(s.slot)}
                 className={`shrink-0 rounded-2xl px-4 py-2 text-xs font-extrabold transition ${
                   activeSlot === s.slot
-                    ? 'bg-gradient-to-r from-[#4338CA] to-[#4F46E5] text-white shadow-sm'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    ? 'bg-gradient-to-b from-[#4F9A1F] to-[#3F8417] text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-meadow-50 hover:text-meadow-800'
                 }`}
               >
                 {s.label}
