@@ -13,7 +13,6 @@ import {
   ChevronDown,
   FileSignature,
   Flame,
-  GraduationCap,
   LayoutDashboard,
   LogIn,
   LogOut,
@@ -39,12 +38,7 @@ interface NavLinkItem {
 
 function getNavLinks(role?: RoleCode): NavLinkItem[] {
   if (!role) {
-    return [
-      { href: '/', label: 'Trang chủ', icon: GraduationCap },
-      { href: '/curriculum', label: 'Kho đề 6–12', icon: BookOpen },
-      { href: '/mentors', label: 'Cố vấn', icon: Award },
-      { href: '/ai-studio', label: 'AI Studio', icon: BrainCircuit },
-    ];
+    return [];
   }
 
   switch (role) {
@@ -93,7 +87,7 @@ export default function AppNavbar() {
   const dropdownRef = useRef<HTMLDivElement | null>(null);
 
   const links = getNavLinks(user?.role);
-  const isAuthPage = pathname === '/auth' || pathname.startsWith('/auth');
+  const isAuthPage = pathname === '/auth' || Boolean(pathname?.startsWith('/auth/'));
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
@@ -143,8 +137,8 @@ export default function AppNavbar() {
           </div>
         </Link>
 
-        {/* Desktop Nav Pill Container — Ẩn hoàn toàn trên trang /auth để tập trung vào form */}
-        {!isAuthPage && (
+        {/* Desktop Nav Pill Container — Chỉ hiển thị khi đã đăng nhập */}
+        {user && links.length > 0 && (
           <nav className="hidden items-center gap-0.5 rounded-2xl bg-[#F2FAFF] p-1 ring-1 ring-[#D4EBF7] md:flex">
             {links.map((item) => {
               const Icon = item.icon;
@@ -169,15 +163,7 @@ export default function AppNavbar() {
 
         {/* Right Actions */}
         <div className="flex shrink-0 items-center gap-2">
-          {isAuthPage ? (
-            <Link
-              href="/"
-              className="kio-btn-secondary min-h-[40px] px-4 py-2 text-xs font-extrabold"
-            >
-              <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
-              <span>Trang chủ</span>
-            </Link>
-          ) : user ? (
+          {user ? (
             <>
               {user.role === 'STUDENT' && user.student_profile && (
                 <div className="hidden items-center gap-1.5 xl:flex">
@@ -311,23 +297,29 @@ export default function AppNavbar() {
                 )}
               </div>
             </>
+          ) : isAuthPage ? (
+            <Link href="/" className="kio-btn-secondary min-h-[38px] px-3.5 py-1.5 text-xs">
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Trang chủ</span>
+            </Link>
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <Link
                 href="/auth"
-                className="hidden rounded-xl px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100 sm:inline-flex"
+                className="inline-flex min-h-[38px] items-center rounded-xl px-2.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-meadow-50 hover:text-meadow-800 sm:px-3.5"
               >
                 Đăng nhập
               </Link>
-              <Link href="/auth?tab=register" className="kio-btn-primary px-4 py-2">
+              <Link href="/auth?tab=register" className="kio-btn-primary min-h-[38px] px-3.5 py-2 text-xs sm:px-4">
                 <LogIn className="h-3.5 w-3.5" />
-                <span>Bắt đầu miễn phí</span>
+                <span className="sm:hidden">Bắt đầu</span>
+                <span className="hidden sm:inline">Bắt đầu miễn phí</span>
               </Link>
             </div>
           )}
 
-          {/* Mobile Menu Toggle — Ẩn trên trang /auth */}
-          {!isAuthPage && (
+          {/* Mobile Menu Toggle — Chỉ hiển thị khi đã đăng nhập */}
+          {user && links.length > 0 && (
             <button
               type="button"
               onClick={() => setMobileOpen((v) => !v)}
@@ -340,8 +332,8 @@ export default function AppNavbar() {
         </div>
       </div>
 
-      {/* Mobile Dropdown — Ẩn trên trang /auth */}
-      {!isAuthPage && mobileOpen && (
+      {/* Mobile Dropdown — Chỉ hiển thị khi đã đăng nhập */}
+      {user && links.length > 0 && mobileOpen && (
         <div className="animate-fade-in-up border-t border-slate-200/80 bg-white/95 px-4 py-3 backdrop-blur-xl md:hidden">
           {user?.role === 'STUDENT' && user.student_profile && (
             <div className="mb-2.5 flex items-center gap-2 rounded-2xl bg-slate-50 px-3 py-2">
