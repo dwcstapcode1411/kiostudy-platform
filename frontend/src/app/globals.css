@@ -10,6 +10,7 @@
 
 :root {
   color-scheme: light;
+  --font-baloo: 'Baloo 2', var(--font-be-vietnam, 'Be Vietnam Pro'), sans-serif;
   --kio-surface: #f4fbff;
   --kio-meadow: #4a931c;
   --kio-meadow-deep: #3b7a14;
