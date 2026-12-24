@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, ApiError, formatVnd } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
+import RoleGuard from '@/components/RoleGuard';
 
 interface ContractRow {
   id: number;
@@ -43,7 +44,7 @@ interface SessionRow {
   ai_mastery_score: number | null;
 }
 
-export default function ContractsIndexPage() {
+function ContractsIndexPageContent() {
   const { user, loading: authLoading } = useAuth();
   const [contracts, setContracts] = useState<ContractRow[]>([]);
   const [sessions, setSessions] = useState<SessionRow[]>([]);
@@ -336,5 +337,13 @@ export default function ContractsIndexPage() {
         </form>
       </div>
     </main>
+  );
+}
+
+export default function ContractsIndexPage() {
+  return (
+    <RoleGuard>
+      <ContractsIndexPageContent />
+    </RoleGuard>
   );
 }

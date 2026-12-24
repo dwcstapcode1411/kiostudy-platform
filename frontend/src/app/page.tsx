@@ -170,7 +170,7 @@ export default function LandingPage() {
 
   async function handleSubscribe(planCode: string, isCombo = false) {
     if (!user) {
-      router.push('/auth?tab=register');
+      router.push('/auth?mode=register');
       return;
     }
     setSubscribingCode(planCode);
@@ -230,7 +230,7 @@ export default function LandingPage() {
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Link
-                  href={user ? getRoleHomePath(user.role) : '/auth?tab=register'}
+                  href={user ? getRoleHomePath(user.role) : '/auth?mode=register'}
                   className="kio-btn-primary px-6 py-3"
                 >
                   <span>{user ? 'Vào không gian học tập' : 'Bắt đầu học miễn phí'}</span>
@@ -436,6 +436,15 @@ export default function LandingPage() {
                 KIOSTUDY dùng AI Socratic soi rõ gốc rễ thay vì đưa đáp án chép sẵn.
               </p>
 
+              {!user && (
+                <div>
+                  <Link href="/auth?mode=register" className="kio-btn-primary px-5 py-2.5 text-sm">
+                    <span>Đăng ký miễn phí để trải nghiệm AI</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </div>
+              )}
+
               {/* Khu vực minh họa tách biệt hoàn toàn với chữ */}
               <div className="flex items-end justify-around rounded-[28px] border-2 border-[#BFE8F7] bg-white/75 px-4 py-4 shadow-kio-ocean backdrop-blur-sm">
                 <WildlifeMascot animal="whale" size={108} />
@@ -459,10 +468,12 @@ export default function LandingPage() {
                     bài biến đổi nhẹ là khựng lại.
                   </p>
                 </div>
-                <Link href="/ai-studio" className="mt-4 inline-flex items-center gap-1 text-xs font-extrabold text-[#0284C7] hover:text-[#1B3142]">
-                  <span>Quét lỗ hổng khái niệm</span>
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
+                {user && (
+                  <Link href="/ai-studio" className="mt-4 inline-flex items-center gap-1 text-xs font-extrabold text-[#0284C7] hover:text-[#1B3142]">
+                    <span>Quét lỗ hổng khái niệm</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                )}
               </div>
 
               <div className="kio-card-ocean flex flex-col justify-between p-6 transition-all duration-200 ease-out hover:-translate-y-0.5">
@@ -478,10 +489,12 @@ export default function LandingPage() {
                     đáng tiếc trong phòng thi.
                   </p>
                 </div>
-                <Link href="/curriculum" className="mt-4 inline-flex items-center gap-1 text-xs font-extrabold text-[#0284C7] hover:text-[#1B3142]">
-                  <span>Luyện đề GDPT 2018</span>
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
+                {user && (
+                  <Link href="/curriculum" className="mt-4 inline-flex items-center gap-1 text-xs font-extrabold text-[#0284C7] hover:text-[#1B3142]">
+                    <span>Luyện đề GDPT 2018</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                )}
               </div>
 
               <div className="kio-card-ocean flex flex-col justify-between p-6 transition-all duration-200 ease-out hover:-translate-y-0.5">
@@ -497,10 +510,12 @@ export default function LandingPage() {
                     lời ngắn mới của kỳ thi THPT.
                   </p>
                 </div>
-                <Link href="/ai-studio?tab=socratic" className="mt-4 inline-flex items-center gap-1 text-xs font-extrabold text-[#0284C7] hover:text-[#1B3142]">
-                  <span>Thử Trợ lý Socratic</span>
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
+                {user && (
+                  <Link href="/ai-studio?tab=socratic" className="mt-4 inline-flex items-center gap-1 text-xs font-extrabold text-[#0284C7] hover:text-[#1B3142]">
+                    <span>Thử Trợ lý Socratic</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                )}
               </div>
 
               {/* Thẻ Contrast Anchor Nền Navy Sâu #1B3142 */}
@@ -517,13 +532,15 @@ export default function LandingPage() {
                     tập và xác nhận thực hiểu trước khi chuyển bài mới.
                   </p>
                 </div>
-                <Link
-                  href="/ai-studio"
-                  className="mt-5 inline-flex items-center gap-1.5 text-xs font-extrabold text-[#FDB827] hover:text-amber-200"
-                >
-                  <span>Mở AI Studio ngay</span>
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
+                {user && (
+                  <Link
+                    href="/ai-studio"
+                    className="mt-5 inline-flex items-center gap-1.5 text-xs font-extrabold text-[#FDB827] hover:text-amber-200"
+                  >
+                    <span>Mở AI Studio ngay</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                )}
               </div>
             </div>
           </div>
@@ -531,7 +548,10 @@ export default function LandingPage() {
       </section>
 
       {/* ==================== 3. SA MẠC ẤM ÁP — 4 MÔI TRƯỜNG HỌC TẬP KIOSTUDY (5.JPG & 6.JPG) ==================== */}
-      <section className="relative overflow-hidden border-b-2 border-[#EFC68E] pb-24 pt-16 lg:pb-28">
+      <section
+        id="tinh-nang"
+        className="relative scroll-mt-16 overflow-hidden border-b-2 border-[#EFC68E] pb-24 pt-16 lg:pb-28"
+      >
         <SavannaCommunityBackdrop />
 
         <div className="relative mx-auto max-w-7xl px-4 sm:px-6">
@@ -593,32 +613,47 @@ export default function LandingPage() {
               },
             ].map((env) => {
               const Icon = env.icon;
+              const cardBody = (
+                <div>
+                  <div
+                    className={`relative flex aspect-[16/10] w-full flex-col items-center justify-center overflow-hidden rounded-[20px] bg-gradient-to-br ${env.frameBg} p-3`}
+                  >
+                    <span className={`mb-1 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shadow-sm ${env.badgeCls}`}>
+                      <Icon className="h-3 w-3" /> KIOSTUDY
+                    </span>
+                    <WildlifeMascot
+                      animal={env.animal}
+                      size={84}
+                      className="transition-transform duration-200 group-hover:scale-105"
+                    />
+                  </div>
+                  <h3 className="mt-4 px-1 text-base font-extrabold text-[#522F1C]">
+                    {env.title}
+                  </h3>
+                  <p className="mt-1.5 px-1 pb-1 text-xs leading-relaxed text-slate-600 sm:text-sm">
+                    {env.desc}
+                  </p>
+                </div>
+              );
+
+              if (!user) {
+                return (
+                  <div
+                    key={env.title}
+                    className="group flex flex-col justify-between rounded-[28px] border-2 border-[#EFE0C9] bg-white p-4 shadow-kio-savanna transition-all duration-200 ease-out hover:-translate-y-1 hover:border-[#D7A262] hover:shadow-kio-hover"
+                  >
+                    {cardBody}
+                  </div>
+                );
+              }
+
               return (
                 <Link
                   key={env.title}
                   href={env.href}
                   className="group flex flex-col justify-between rounded-[28px] border-2 border-[#EFE0C9] bg-white p-4 shadow-kio-savanna transition-all duration-200 ease-out hover:-translate-y-1 hover:border-[#D7A262] hover:shadow-kio-hover"
                 >
-                  <div>
-                    <div
-                      className={`relative flex aspect-[16/10] w-full flex-col items-center justify-center overflow-hidden rounded-[20px] bg-gradient-to-br ${env.frameBg} p-3`}
-                    >
-                      <span className={`mb-1 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shadow-sm ${env.badgeCls}`}>
-                        <Icon className="h-3 w-3" /> KIOSTUDY
-                      </span>
-                      <WildlifeMascot
-                        animal={env.animal}
-                        size={84}
-                        className="transition-transform duration-200 group-hover:scale-105"
-                      />
-                    </div>
-                    <h3 className="mt-4 px-1 text-base font-extrabold text-[#522F1C]">
-                      {env.title}
-                    </h3>
-                    <p className="mt-1.5 px-1 text-xs leading-relaxed text-slate-600 sm:text-sm">
-                      {env.desc}
-                    </p>
-                  </div>
+                  {cardBody}
                   <div className="mt-4 flex items-center justify-between border-t border-[#F4EAE0] px-1 pt-3 text-xs font-extrabold text-[#6B3E26] group-hover:text-meadow-700">
                     <span>{env.cta}</span>
                     <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
@@ -736,7 +771,7 @@ export default function LandingPage() {
       </section>
 
       {/* ==================== 5. ĐẠI DƯƠNG — CỐ VẤN TIÊU BIỂU ĐÃ XÁC THỰC 3 BƯỚC (9.JPG "WILDLIFE HEROES") ==================== */}
-      <section className="relative overflow-hidden border-b-2 border-[#BFE8F7] py-16 lg:py-20">
+      <section id="co-van" className="relative scroll-mt-16 overflow-hidden border-b-2 border-[#BFE8F7] py-16 lg:py-20">
         <OceanSectionBackdrop />
 
         <div className="relative mx-auto max-w-7xl px-4 sm:px-6">
@@ -882,8 +917,8 @@ export default function LandingPage() {
       </section>
 
       {/* ==================== 4. BẢNG GIÁ THƯƠNG MẠI & COMBO 5 TÀI KHOẢN ==================== */}
-      <section id="pricing" className="border-y border-slate-200/80 bg-white/90 py-16 backdrop-blur">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+      <section id="bang-gia" className="scroll-mt-16 border-y border-slate-200/80 bg-white/90 py-16 backdrop-blur">
+        <div id="pricing" className="mx-auto max-w-6xl scroll-mt-20 px-4 sm:px-6">
           <div className="mx-auto max-w-2xl text-center">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-extrabold text-amber-800 ring-1 ring-amber-200">
               <Crown className="h-3.5 w-3.5 text-amber-500" /> CHI PHÍ MINH BẠCH
@@ -1023,8 +1058,8 @@ export default function LandingPage() {
                     hoạt qua email hoặc mã mời nhóm.
                   </p>
                 </div>
-                <Link href="/billing/combo" className="kio-btn-wood">
-                  <span>Quản lý / Nhập mã nhóm</span>
+                <Link href={user ? '/billing/combo' : '/auth?mode=register'} className="kio-btn-wood">
+                  <span>{user ? 'Quản lý / Nhập mã nhóm' : 'Đăng ký nhận mã nhóm'}</span>
                   <ArrowRight className="h-4 w-4" />
                 </Link>
               </div>
@@ -1149,7 +1184,7 @@ export default function LandingPage() {
                         disabled={subscribingCode === cPlan.code}
                         onClick={() => {
                           if (!user) {
-                            router.push('/auth?tab=register');
+                            router.push('/auth?mode=register');
                             return;
                           }
                           setPendingComboPlan(cPlan);
@@ -1191,7 +1226,7 @@ export default function LandingPage() {
       />
 
       {/* ==================== 5. FAQ ACCORDION ==================== */}
-      <section className="mx-auto max-w-4xl px-4 py-16 sm:px-6">
+      <section id="faq" className="mx-auto max-w-4xl scroll-mt-16 px-4 py-16 sm:px-6">
         <div className="text-center">
           <h2 className="kio-h2">Câu hỏi thường gặp</h2>
           <p className="mx-auto mt-2.5 max-w-[54ch] text-base leading-relaxed text-slate-600">
@@ -1255,7 +1290,7 @@ export default function LandingPage() {
             </div>
             <div className="flex items-center gap-3">
               <WildlifeMascot animal="deer" size={62} className="hidden md:block" />
-              <Link href={user ? getRoleHomePath(user.role) : '/auth?tab=register'} className="kio-btn-primary shrink-0">
+              <Link href={user ? getRoleHomePath(user.role) : '/auth?mode=register'} className="kio-btn-primary shrink-0">
                 <span>{user ? 'Vào học ngay' : 'Bắt đầu miễn phí'}</span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
@@ -1292,61 +1327,111 @@ export default function LandingPage() {
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#522F1C]">
                 Sản phẩm
               </h3>
-              <ul className="mt-3.5 space-y-2.5 text-xs font-medium text-slate-600">
-                <li>
-                  <Link href="/curriculum" className="transition hover:text-meadow-700">
-                    Kho đề GDPT 2018 (6–12)
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/ai-studio" className="transition hover:text-meadow-700">
-                    Trợ lý AI &amp; Flashcard 3D
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/arena" className="transition hover:text-meadow-700">
-                    Đấu trường Public Quiz 5 bậc
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/social" className="transition hover:text-meadow-700">
-                    Matching 1:1 &amp; Pomodoro
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/mentors" className="transition hover:text-meadow-700">
-                    Cố vấn kiểm duyệt 3 bước
-                  </Link>
-                </li>
-              </ul>
+              {user ? (
+                <ul className="mt-3.5 space-y-2.5 text-xs font-medium text-slate-600">
+                  <li>
+                    <Link href="/curriculum" className="transition hover:text-meadow-700">
+                      Kho đề GDPT 2018 (6–12)
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/ai-studio" className="transition hover:text-meadow-700">
+                      Trợ lý AI &amp; Flashcard 3D
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/arena" className="transition hover:text-meadow-700">
+                      Đấu trường Public Quiz 5 bậc
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/social" className="transition hover:text-meadow-700">
+                      Matching 1:1 &amp; Pomodoro
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/mentors" className="transition hover:text-meadow-700">
+                      Cố vấn kiểm duyệt 3 bước
+                    </Link>
+                  </li>
+                </ul>
+              ) : (
+                <ul className="mt-3.5 space-y-2.5 text-xs font-medium text-slate-600">
+                  <li>
+                    <a href="#tinh-nang" className="transition hover:text-meadow-700">
+                      4 Môi trường học tập KIOSTUDY
+                    </a>
+                  </li>
+                  <li>
+                    <Link href="/mentors" className="transition hover:text-meadow-700">
+                      Cố vấn kiểm duyệt 3 bước
+                    </Link>
+                  </li>
+                  <li>
+                    <a href="#bang-gia" className="transition hover:text-meadow-700">
+                      Gói học &amp; Combo 5 học sinh
+                    </a>
+                  </li>
+                  <li>
+                    <a href="#faq" className="transition hover:text-meadow-700">
+                      Câu hỏi thường gặp
+                    </a>
+                  </li>
+                </ul>
+              )}
             </div>
 
             <div>
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#522F1C]">
                 Hỗ trợ
               </h3>
-              <ul className="mt-3.5 space-y-2.5 text-xs font-medium text-slate-600">
-                <li>
-                  <Link href="/parent" className="transition hover:text-meadow-700">
-                    Cổng Phụ huynh đồng hành
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/billing/combo" className="transition hover:text-meadow-700">
-                    Combo Kết nối tri thức (5 HS)
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/mentor-portal" className="transition hover:text-meadow-700">
-                    Trở thành Cố vấn KIOSTUDY
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/#pricing" className="transition hover:text-meadow-700">
-                    Bảng giá &amp; Gói học
-                  </Link>
-                </li>
-              </ul>
+              {user ? (
+                <ul className="mt-3.5 space-y-2.5 text-xs font-medium text-slate-600">
+                  <li>
+                    <Link href="/parent" className="transition hover:text-meadow-700">
+                      Cổng Phụ huynh đồng hành
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/billing/combo" className="transition hover:text-meadow-700">
+                      Combo Kết nối tri thức (5 HS)
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/mentor-portal" className="transition hover:text-meadow-700">
+                      Trở thành Cố vấn KIOSTUDY
+                    </Link>
+                  </li>
+                  <li>
+                    <a href="#bang-gia" className="transition hover:text-meadow-700">
+                      Bảng giá &amp; Gói học
+                    </a>
+                  </li>
+                </ul>
+              ) : (
+                <ul className="mt-3.5 space-y-2.5 text-xs font-medium text-slate-600">
+                  <li>
+                    <Link href="/auth?role=PARENT" className="transition hover:text-meadow-700">
+                      Dành cho Phụ huynh
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/auth?mode=register" className="transition hover:text-meadow-700">
+                      Đăng ký học miễn phí
+                    </Link>
+                  </li>
+                  <li>
+                    <Link href="/auth?role=MENTOR&mode=register" className="transition hover:text-meadow-700">
+                      Trở thành Cố vấn KIOSTUDY
+                    </Link>
+                  </li>
+                  <li>
+                    <a href="#co-van" className="transition hover:text-meadow-700">
+                      Đội ngũ Cố vấn tiêu biểu
+                    </a>
+                  </li>
+                </ul>
+              )}
             </div>
 
             <div>

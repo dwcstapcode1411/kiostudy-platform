@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
+import RoleGuard from '@/components/RoleGuard';
 import RichContent from '@/components/RichContent';
 import AiExamScannerModal from '@/components/curriculum/AiExamScannerModal';
 import ExamEditorModal from '@/components/curriculum/ExamEditorModal';
@@ -530,8 +531,10 @@ function CurriculumContent() {
 
 export default function CurriculumPage() {
   return (
-    <Suspense fallback={<PageSkeleton />}>
-      <CurriculumContent />
-    </Suspense>
+    <RoleGuard>
+      <Suspense fallback={<PageSkeleton />}>
+        <CurriculumContent />
+      </Suspense>
+    </RoleGuard>
   );
 }

@@ -1,5 +1,5 @@
 import { Server as HttpServer } from 'http';
-import { Server as SocketIOServer } from 'socket.io';
+import { Server as SocketIOServer, Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import Redis from 'ioredis';
 import { RowDataPacket } from 'mysql2/promise';
@@ -172,10 +172,34 @@ export function initRealtimeServer(server: HttpServer): {
     },
   });
 
+  // Middleware bắt buộc xác thực JWT cho tất cả Socket.IO namespace
+  const requireSocketJwt = (socket: Socket, next: (err?: Error) => void) => {
+    const rawToken =
+      (socket.handshake.auth?.token as string | undefined) ||
+      (socket.handshake.headers.authorization?.replace(/^Bearer\s+/i, '') as string | undefined);
+    if (!rawToken) {
+      next(new Error('Vui lòng đăng nhập để kết nối thời gian thực.'));
+      return;
+    }
+    try {
+      const decoded = jwt.verify(rawToken, getJwtSecret()) as { sub?: number | string };
+      const uid = Number(decoded.sub);
+      if (!Number.isInteger(uid) || uid <= 0) {
+        next(new Error('Phiên đăng nhập không hợp lệ.'));
+        return;
+      }
+      (socket.data as { userId?: number }).userId = uid;
+      next();
+    } catch {
+      next(new Error('Phiên đăng nhập đã hết hạn.'));
+    }
+  };
+
   // ==========================================================================
   // NAMESPACE 1: /study-room (Pomodoro serverTimestamp Sync, Peer Checklist, Safe Quick Chat)
   // ==========================================================================
   const studyRoomNs = io.of('/study-room');
+  studyRoomNs.use(requireSocketJwt);
 
   function computeLiveSecondsLeft(state: StudyRoomState): number {
     if (!state.isRunning || !state.endsAt) return state.secondsLeft;
@@ -424,6 +448,7 @@ export function initRealtimeServer(server: HttpServer): {
   // NAMESPACE 2: /quiz-arena (Multiplayer + Solo Practice + 3s Intermission Summary)
   // ==========================================================================
   const quizArenaNs = io.of('/quiz-arena');
+  quizArenaNs.use(requireSocketJwt);
 
   function clearArenaTimer(roomCode: string) {
     const t = arenaTimers.get(roomCode);
@@ -907,6 +932,7 @@ export function initRealtimeServer(server: HttpServer): {
   // NAMESPACE 3: /contract-chat (Realtime Masked-Phone Contract Chat)
   // ==========================================================================
   const contractChatNs = io.of('/contract-chat');
+  contractChatNs.use(requireSocketJwt);
   activeContractChatNs = contractChatNs;
 
   contractChatNs.on('connection', (socket) => {
@@ -922,27 +948,7 @@ export function initRealtimeServer(server: HttpServer): {
   const notificationsNs = io.of('/notifications');
   activeNotificationsNs = notificationsNs;
 
-  notificationsNs.use((socket, next) => {
-    const rawToken =
-      (socket.handshake.auth?.token as string | undefined) ||
-      (socket.handshake.headers.authorization?.replace(/^Bearer\s+/i, '') as string | undefined);
-    if (!rawToken) {
-      next(new Error('Thiếu mã xác thực thông báo.'));
-      return;
-    }
-    try {
-      const decoded = jwt.verify(rawToken, getJwtSecret()) as { sub?: number | string };
-      const uid = Number(decoded.sub);
-      if (!Number.isInteger(uid) || uid <= 0) {
-        next(new Error('Phiên đăng nhập không hợp lệ.'));
-        return;
-      }
-      (socket.data as { userId?: number }).userId = uid;
-      next();
-    } catch {
-      next(new Error('Phiên đăng nhập đã hết hạn.'));
-    }
-  });
+  notificationsNs.use(requireSocketJwt);
 
   notificationsNs.on('connection', (socket) => {
     const uid = (socket.data as { userId?: number }).userId;

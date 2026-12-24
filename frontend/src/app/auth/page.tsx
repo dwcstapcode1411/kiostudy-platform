@@ -21,9 +21,22 @@ import {
   Users,
 } from 'lucide-react';
 import { ApiError } from '@/lib/api';
-import { getRoleHomePath, useAuth } from '@/contexts/AuthContext';
+import { getRoleHomePath, useAuth, type RoleCode } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/ToastProvider';
 import { MeadowHeroBackdrop, WildlifeMascot } from '@/components/theme/WildlifeTheme';
+
+function canRoleAccessPath(role: RoleCode, path: string): boolean {
+  const cleanPath = path.split('?')[0].split('#')[0];
+  if (cleanPath.startsWith('/admin')) return role === 'SUPER_ADMIN';
+  if (cleanPath.startsWith('/school')) return role === 'SCHOOL_ADMIN' || role === 'SUPER_ADMIN';
+  if (cleanPath.startsWith('/parent')) return role === 'PARENT' || role === 'SUPER_ADMIN';
+  if (cleanPath.startsWith('/mentor-portal')) return role === 'MENTOR' || role === 'SUPER_ADMIN';
+  if (cleanPath.startsWith('/student')) return role === 'STUDENT' || role === 'SUPER_ADMIN';
+  if (cleanPath.startsWith('/billing/combo')) {
+    return role === 'STUDENT' || role === 'PARENT' || role === 'SUPER_ADMIN';
+  }
+  return true;
+}
 
 function AuthFormContent() {
   const { login, register } = useAuth();
@@ -31,7 +44,10 @@ function AuthFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const initialTab = searchParams.get('tab') === 'register' ? 'register' : 'login';
+  const initialTab =
+    searchParams.get('tab') === 'register' || searchParams.get('mode') === 'register'
+      ? 'register'
+      : 'login';
   const initialRole =
     searchParams.get('role') === 'PARENT'
       ? 'PARENT'
@@ -57,9 +73,19 @@ function AuthFormContent() {
 
   const redirectParam = searchParams.get('redirect');
   const safeRedirect =
-    redirectParam && redirectParam.startsWith('/') && !redirectParam.startsWith('//')
+    redirectParam &&
+    redirectParam.startsWith('/') &&
+    !redirectParam.startsWith('//') &&
+    !redirectParam.startsWith('/auth')
       ? redirectParam
       : null;
+
+  function resolvePostAuthDestination(role: RoleCode): string {
+    if (safeRedirect && canRoleAccessPath(role, safeRedirect)) {
+      return safeRedirect;
+    }
+    return getRoleHomePath(role);
+  }
 
   async function handleLoginSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -82,7 +108,7 @@ function AuthFormContent() {
     try {
       const loggedUser = await login(email.trim(), password);
       toast.success(`Chào mừng ${loggedUser.full_name} trở lại!`);
-      router.push(safeRedirect || getRoleHomePath(loggedUser.role));
+      router.push(resolvePostAuthDestination(loggedUser.role));
     } catch (err) {
       setFieldError(err instanceof ApiError ? err.message : 'Email hoặc mật khẩu không chính xác.');
     } finally {
@@ -120,7 +146,7 @@ function AuthFormContent() {
         grade_level: regRole === 'STUDENT' ? regGrade : undefined,
       });
       toast.success('Đăng ký tài khoản KIOSTUDY thành công!');
-      router.push(getRoleHomePath(created.role));
+      router.push(resolvePostAuthDestination(created.role));
     } catch (err) {
       setFieldError(err instanceof ApiError ? err.message : 'Không thể tạo tài khoản lúc này.');
     } finally {

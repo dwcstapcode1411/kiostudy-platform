@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth, type AvatarConfig } from '@/contexts/AuthContext';
+import RoleGuard from '@/components/RoleGuard';
 import AvatarSvg from '@/components/AvatarSvg';
 import {
   MeadowHeroBackdrop,
@@ -58,7 +59,7 @@ interface StudyRoomItem {
   member_count: number;
 }
 
-export default function SocialPage() {
+function SocialPageContent() {
   const { user, loading: authLoading, avatarItems } = useAuth();
   const router = useRouter();
 
@@ -99,9 +100,7 @@ export default function SocialPage() {
   useEffect(() => {
     async function loadSubjects() {
       try {
-        const res = await apiFetch<{ subjects: SubjectOption[] }>('/api/curriculum/subjects', {
-          skipAuth: true,
-        });
+        const res = await apiFetch<{ subjects: SubjectOption[] }>('/api/curriculum/subjects');
         setSubjects(res.subjects || []);
       } catch {
         // ignore
@@ -516,5 +515,13 @@ export default function SocialPage() {
         </div>
       </section>
     </main>
+  );
+}
+
+export default function SocialPage() {
+  return (
+    <RoleGuard>
+      <SocialPageContent />
+    </RoleGuard>
   );
 }

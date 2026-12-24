@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
+import RoleGuard from '@/components/RoleGuard';
 import RankBadge from '@/components/arena/RankBadge';
 import ArenaLeaderboard from '@/components/arena/ArenaLeaderboard';
 import {
@@ -70,8 +71,8 @@ function ArenaPageContent() {
   const loadData = useCallback(async () => {
     try {
       const [aRes, eRes] = await Promise.all([
-        apiFetch<{ arenas: ArenaRoom[] }>('/api/arena/rooms', { skipAuth: true }),
-        apiFetch<{ exams: ExamOption[] }>('/api/curriculum/exams', { skipAuth: true }),
+        apiFetch<{ arenas: ArenaRoom[] }>('/api/arena/rooms'),
+        apiFetch<{ exams: ExamOption[] }>('/api/curriculum/exams'),
       ]);
       setArenas(aRes.arenas || []);
       setExams(eRes.exams || []);
@@ -381,8 +382,10 @@ function ArenaPageContent() {
 
 export default function ArenaIndexPage() {
   return (
-    <Suspense fallback={<div className="mx-auto max-w-7xl px-4 py-12 text-center text-sm text-slate-500">Đang tải Đấu trường...</div>}>
-      <ArenaPageContent />
-    </Suspense>
+    <RoleGuard>
+      <Suspense fallback={<div className="mx-auto max-w-7xl px-4 py-12 text-center text-sm text-slate-500">Đang tải Đấu trường...</div>}>
+        <ArenaPageContent />
+      </Suspense>
+    </RoleGuard>
   );
 }

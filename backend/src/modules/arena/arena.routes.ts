@@ -2,10 +2,13 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
-import { authenticateJWT, optionalAuthenticateJWT } from '../../middleware/auth';
+import { authenticateJWT } from '../../middleware/auth';
 import { ARENA_TIERS, ArenaTierCode, getArenaRankInfo } from '../../utils/arenaRank';
 
 const router = Router();
+
+// Bắt buộc đăng nhập cho toàn bộ phân hệ Đấu trường & Bảng xếp hạng
+router.use(authenticateJWT);
 
 const VALID_TIERS: ArenaTierCode[] = ['BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'DIAMOND'];
 
@@ -30,7 +33,7 @@ router.get('/tiers', (_req: Request, res: Response): void => {
 // GET /api/arena/leaderboard — Bảng xếp hạng Đấu trường (Top 1-2-3 + 5 cấp bậc)
 router.get(
   '/leaderboard',
-  optionalAuthenticateJWT,
+  authenticateJWT,
   async (req: Request, res: Response): Promise<void> => {
     try {
       const tierParam = String(req.query.tier || 'ALL').toUpperCase();
@@ -249,7 +252,7 @@ function generateArenaRoomCode(): string {
 // GET /api/arena/rooms
 router.get(
   '/rooms',
-  optionalAuthenticateJWT,
+  authenticateJWT,
   async (req: Request, res: Response): Promise<void> => {
     try {
       const status = req.query.status ? String(req.query.status) : null;

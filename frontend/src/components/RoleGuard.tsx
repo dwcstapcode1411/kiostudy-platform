@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ArrowLeft, ShieldAlert } from 'lucide-react';
 import { getRoleHomePath, useAuth, type RoleCode } from '@/contexts/AuthContext';
 import { PageSkeleton } from '@/components/ui/Skeleton';
+import { useToast } from '@/components/ui/ToastProvider';
 
 const ROLE_VI: Record<RoleCode, string> = {
   STUDENT: 'Học sinh',
@@ -16,28 +17,42 @@ const ROLE_VI: Record<RoleCode, string> = {
 };
 
 interface RoleGuardProps {
-  allowedRoles: RoleCode[];
+  /** Để trống hoặc không truyền để cho phép mọi tài khoản đã đăng nhập (cả 5 vai trò). */
+  allowedRoles?: RoleCode[];
   children: React.ReactNode;
 }
 
 export default function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
   const { user, loading } = useAuth();
+  const toast = useToast();
   const router = useRouter();
   const pathname = usePathname();
+  const redirectedRef = useRef(false);
 
   useEffect(() => {
     if (!loading && !user) {
-      const target = pathname && pathname !== '/auth' ? `?redirect=${encodeURIComponent(pathname)}` : '';
+      if (!redirectedRef.current) {
+        redirectedRef.current = true;
+        toast.info('Vui lòng đăng nhập để sử dụng tính năng này.');
+      }
+      const search = typeof window !== 'undefined' ? window.location.search : '';
+      const fullPath = pathname ? `${pathname}${search}` : '';
+      const target =
+        fullPath && !pathname.startsWith('/auth')
+          ? `?redirect=${encodeURIComponent(fullPath)}`
+          : '';
       router.replace(`/auth${target}`);
+    } else if (user) {
+      redirectedRef.current = false;
     }
-  }, [loading, user, pathname, router]);
+  }, [loading, user, pathname, router, toast]);
 
   // Chặn nháy giao diện nội bộ trong khi đang xác thực phiên hoặc đang chuyển hướng
   if (loading || !user) {
     return <PageSkeleton />;
   }
 
-  if (!allowedRoles.includes(user.role)) {
+  if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(user.role)) {
     const homePath = getRoleHomePath(user.role);
     return (
       <main className="mx-auto flex min-h-[70vh] max-w-xl items-center justify-center px-4 py-12">

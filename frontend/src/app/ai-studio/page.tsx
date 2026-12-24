@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, ApiError, formatVnd } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
+import RoleGuard from '@/components/RoleGuard';
 import RichContent from '@/components/RichContent';
 import { useToast } from '@/components/ui/ToastProvider';
 import { PageSkeleton } from '@/components/ui/Skeleton';
@@ -279,9 +280,7 @@ function AiStudioContent() {
   useEffect(() => {
     async function loadSubjects() {
       try {
-        const res = await apiFetch<{ subjects: SubjectOption[] }>('/api/curriculum/subjects', {
-          skipAuth: true,
-        });
+        const res = await apiFetch<{ subjects: SubjectOption[] }>('/api/curriculum/subjects');
         setSubjects(res.subjects || []);
       } catch {
         // ignore
@@ -1359,8 +1358,10 @@ function AiStudioContent() {
 
 export default function AiStudioPage() {
   return (
-    <Suspense fallback={<PageSkeleton />}>
-      <AiStudioContent />
-    </Suspense>
+    <RoleGuard>
+      <Suspense fallback={<PageSkeleton />}>
+        <AiStudioContent />
+      </Suspense>
+    </RoleGuard>
   );
 }

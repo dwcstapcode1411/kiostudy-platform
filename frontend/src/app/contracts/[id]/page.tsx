@@ -23,6 +23,7 @@ import {
 import { apiFetch, ApiError, formatVnd } from '@/lib/api';
 import { createNamespaceSocket, disconnectSocket } from '@/lib/socket';
 import { useAuth } from '@/contexts/AuthContext';
+import RoleGuard from '@/components/RoleGuard';
 import { useToast } from '@/components/ui/ToastProvider';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
@@ -114,7 +115,7 @@ function getLifecycleStep(c: ContractDetail): number {
   return 1;
 }
 
-export default function ContractDetailPage() {
+function ContractDetailPageContent() {
   const params = useParams();
   const contractId = String(params?.id || '');
   const { user, loading: authLoading } = useAuth();
@@ -939,5 +940,13 @@ export default function ContractDetailPage() {
         </div>
       )}
     </main>
+  );
+}
+
+export default function ContractDetailPage() {
+  return (
+    <RoleGuard>
+      <ContractDetailPageContent />
+    </RoleGuard>
   );
 }

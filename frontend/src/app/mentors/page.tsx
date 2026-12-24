@@ -143,11 +143,21 @@ export default function MentorsPage() {
     );
   }, [mentors, searchQ, subjectFilter, typeFilter, feeFilter, sortBy]);
 
+  function handleOpenBooking(mentor: VerifiedMentor) {
+    if (!user) {
+      toast.info('Vui lòng đăng nhập để đặt 01 buổi học thử với Cố vấn.');
+      router.push('/auth?redirect=/mentors');
+      return;
+    }
+    setBookingMentor(mentor);
+  }
+
   async function handleBookTrial(e: React.FormEvent) {
     e.preventDefault();
     if (!bookingMentor) return;
     if (!user) {
-      router.push('/auth');
+      toast.info('Vui lòng đăng nhập để đặt 01 buổi học thử với Cố vấn.');
+      router.push('/auth?redirect=/mentors');
       return;
     }
 
@@ -198,10 +208,17 @@ export default function MentorsPage() {
 
         <div className="relative flex items-center gap-3">
           <WildlifeMascot animal="narwhal" size={68} className="hidden lg:block" />
-          <Link href="/contracts" className="kio-btn-navy">
-            <FileSignature className="h-4 w-4 text-[#FDB827]" />
-            <span>Hợp đồng 3 bên của tôi</span>
-          </Link>
+          {user ? (
+            <Link href="/contracts" className="kio-btn-navy">
+              <FileSignature className="h-4 w-4 text-[#FDB827]" />
+              <span>Hợp đồng 3 bên của tôi</span>
+            </Link>
+          ) : (
+            <Link href="/auth?redirect=/mentors" className="kio-btn-navy">
+              <FileSignature className="h-4 w-4 text-[#FDB827]" />
+              <span>Đăng nhập để đặt lịch học thử</span>
+            </Link>
+          )}
         </div>
       </section>
 
@@ -389,7 +406,7 @@ export default function MentorsPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setBookingMentor(m)}
+                      onClick={() => handleOpenBooking(m)}
                       className="kio-btn-primary min-h-[40px] px-3 py-2 text-xs"
                     >
                       <Award className="h-3.5 w-3.5" /> Đặt học thử
@@ -464,7 +481,7 @@ export default function MentorsPage() {
                 onClick={() => {
                   const target = profileMentor;
                   setProfileMentor(null);
-                  setBookingMentor(target);
+                  handleOpenBooking(target);
                 }}
                 className="rounded-2xl bg-indigo-600 px-5 py-3 text-xs font-extrabold text-white hover:bg-indigo-700"
               >

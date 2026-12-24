@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Bell, CheckCheck, Trash2 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
+import RoleGuard from '@/components/RoleGuard';
 import {
   formatRelativeTimeVi,
   getNotifStyle,
@@ -14,7 +15,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 
-export default function NotificationsPage() {
+function NotificationsPageContent() {
   const { user, loading: authLoading } = useAuth();
   const toast = useToast();
   const router = useRouter();
@@ -211,5 +212,13 @@ export default function NotificationsPage() {
         )}
       </section>
     </main>
+  );
+}
+
+export default function NotificationsPage() {
+  return (
+    <RoleGuard>
+      <NotificationsPageContent />
+    </RoleGuard>
   );
 }

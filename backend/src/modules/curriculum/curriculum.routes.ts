@@ -5,7 +5,6 @@ import { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
 import {
   authenticateJWT,
-  optionalAuthenticateJWT,
   requireRoles,
   writeAuditLog,
 } from '../../middleware/auth';
@@ -19,6 +18,9 @@ import { normalizeExamLatex } from '../../utils/latex';
 import { sendNotification } from '../../utils/notify';
 
 const router = Router();
+
+// Bắt buộc đăng nhập cho toàn bộ phân hệ Kho học liệu & Luyện thi
+router.use(authenticateJWT);
 
 const examScanUpload = multer({
   storage: multer.memoryStorage(),
@@ -120,7 +122,7 @@ router.get('/subjects', async (req: Request, res: Response): Promise<void> => {
 // GET /api/curriculum/resources
 router.get(
   '/resources',
-  optionalAuthenticateJWT,
+  authenticateJWT,
   async (req: Request, res: Response): Promise<void> => {
     try {
       const plan = await getUserEffectivePlan(req.user?.id, req.user?.role);
@@ -187,7 +189,7 @@ router.get(
 // GET /api/curriculum/exams (hỗ trợ scope=mine cho học sinh/cố vấn xem bộ đề cá nhân tự tạo/quét AI)
 router.get(
   '/exams',
-  optionalAuthenticateJWT,
+  authenticateJWT,
   async (req: Request, res: Response): Promise<void> => {
     try {
       const plan = await getUserEffectivePlan(req.user?.id, req.user?.role);
@@ -465,7 +467,7 @@ router.post(
 // GET /api/curriculum/exams/:id
 router.get(
   '/exams/:id',
-  optionalAuthenticateJWT,
+  authenticateJWT,
   async (req: Request, res: Response): Promise<void> => {
     const examId = Number(req.params.id);
     if (!Number.isInteger(examId) || examId <= 0) {

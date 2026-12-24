@@ -26,6 +26,7 @@ import { apiFetch, ApiError } from '@/lib/api';
 import { createNamespaceSocket, disconnectSocket } from '@/lib/socket';
 import { playPomodoroChime } from '@/lib/sound';
 import { useAuth, type AvatarConfig } from '@/contexts/AuthContext';
+import RoleGuard from '@/components/RoleGuard';
 import AvatarSvg from '@/components/AvatarSvg';
 import { useToast } from '@/components/ui/ToastProvider';
 
@@ -74,7 +75,7 @@ function formatClock(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export default function StudyRoomPage() {
+function StudyRoomPageContent() {
   const params = useParams();
   const roomCode = decodeURIComponent(String(params?.code || 'PHC-10A5')).toUpperCase();
   const { user, avatarItems, refreshUser } = useAuth();
@@ -608,5 +609,13 @@ export default function StudyRoomPage() {
         </section>
       </div>
     </main>
+  );
+}
+
+export default function StudyRoomPage() {
+  return (
+    <RoleGuard>
+      <StudyRoomPageContent />
+    </RoleGuard>
   );
 }

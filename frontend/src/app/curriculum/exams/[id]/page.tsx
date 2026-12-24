@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
+import RoleGuard from '@/components/RoleGuard';
 import RichContent from '@/components/RichContent';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { PageSkeleton } from '@/components/ui/Skeleton';
@@ -72,7 +73,7 @@ function formatTimer(totalSec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export default function ExamRoomPage() {
+function ExamRoomPageContent() {
   const params = useParams();
   const router = useRouter();
   const { user, refreshUser } = useAuth();
@@ -668,5 +669,13 @@ export default function ExamRoomPage() {
         onCancel={() => setConfirmOpen(false)}
       />
     </main>
+  );
+}
+
+export default function ExamRoomPage() {
+  return (
+    <RoleGuard>
+      <ExamRoomPageContent />
+    </RoleGuard>
   );
 }

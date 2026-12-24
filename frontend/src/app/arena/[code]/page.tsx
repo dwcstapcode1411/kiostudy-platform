@@ -21,6 +21,7 @@ import {
 import { createNamespaceSocket, disconnectSocket } from '@/lib/socket';
 import { playCorrectSound, playFanfareSound, playWrongSound } from '@/lib/sound';
 import { useAuth, type AvatarConfig } from '@/contexts/AuthContext';
+import RoleGuard from '@/components/RoleGuard';
 import AvatarSvg from '@/components/AvatarSvg';
 import RichContent from '@/components/RichContent';
 import RankBadge, { type ArenaTierInfo } from '@/components/arena/RankBadge';
@@ -76,7 +77,7 @@ const OPTION_STYLES = [
   'bg-gradient-to-br from-emerald-500 to-teal-600 hover:brightness-105 text-white ring-1 ring-inset ring-white/20 active:scale-[0.98]',
 ];
 
-export default function ArenaRoomPage() {
+function ArenaRoomPageContent() {
   const params = useParams();
   const roomCode = decodeURIComponent(String(params?.code || 'KIO-529')).toUpperCase();
   const { user, avatarItems, refreshUser } = useAuth();
@@ -650,5 +651,13 @@ export default function ArenaRoomPage() {
         );
       })()}
     </main>
+  );
+}
+
+export default function ArenaRoomPage() {
+  return (
+    <RoleGuard>
+      <ArenaRoomPageContent />
+    </RoleGuard>
   );
 }
