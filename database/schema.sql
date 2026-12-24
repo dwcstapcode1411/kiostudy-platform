@@ -6,6 +6,9 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- Standard: GDPT 2018 (Grades 6-12) | Engine: InnoDB | Charset: utf8mb4_unicode_ci
 -- ============================================================================
 
+DROP TABLE IF EXISTS growth_journal_parent_digests;
+DROP TABLE IF EXISTS growth_journal_weekly;
+DROP TABLE IF EXISTS growth_journal_entries;
 DROP TABLE IF EXISTS notifications;
 DROP TABLE IF EXISTS system_feature_flags;
 DROP TABLE IF EXISTS audit_logs;
@@ -504,6 +507,71 @@ CREATE TABLE notifications (
     CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users(id)
         ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT fk_notifications_creator FOREIGN KEY (created_by) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
+-- CỤM 7: Nhật ký trưởng thành (Không gian phản tư riêng tư của Học sinh)
+-- ----------------------------------------------------------------------------
+
+CREATE TABLE growth_journal_entries (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    entry_date DATE NOT NULL,
+    subject_name VARCHAR(80) NULL,
+    taught_topic TEXT NOT NULL,
+    learned_more TEXT NULL,
+    level_before TINYINT NULL,
+    level_after TINYINT NULL,
+    why_question TEXT NULL,
+    knowledge_gap TEXT NULL,
+    gap_resolved BOOLEAN NOT NULL DEFAULT FALSE,
+    gap_resolution_note TEXT NULL,
+    gap_resolved_at DATETIME NULL,
+    helped_nickname VARCHAR(80) NULL,
+    helped_detail VARCHAR(255) NULL,
+    self_started BOOLEAN NOT NULL DEFAULT FALSE,
+    mood ENUM('EXCITED','CALM','TIRED','OVERWHELMED') NOT NULL DEFAULT 'CALM',
+    small_joy VARCHAR(255) NULL,
+    xp_awarded BOOLEAN NOT NULL DEFAULT FALSE,
+    gap_xp_awarded BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_journal_student_date (student_id, entry_date),
+    INDEX idx_journal_student_gap (student_id, gap_resolved, entry_date),
+    CONSTRAINT fk_journal_entries_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE growth_journal_weekly (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    week_start_date DATE NOT NULL,
+    proud_note TEXT NULL,
+    next_week_help_goal TEXT NULL,
+    ai_companion_note TEXT NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_journal_weekly_student (student_id, week_start_date),
+    CONSTRAINT fk_journal_weekly_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE growth_journal_parent_digests (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    parent_id INT NULL,
+    week_start_date DATE NOT NULL,
+    summary_text TEXT NOT NULL,
+    stats_json JSON NULL,
+    parent_reaction VARCHAR(32) NULL,
+    parent_encouragement TEXT NULL,
+    parent_replied_at DATETIME NULL,
+    shared_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_digest_student_week (student_id, week_start_date),
+    INDEX idx_digest_parent_shared (parent_id, shared_at),
+    CONSTRAINT fk_journal_digest_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_journal_digest_parent FOREIGN KEY (parent_id) REFERENCES users(id)
         ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

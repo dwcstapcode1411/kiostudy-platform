@@ -641,6 +641,31 @@ router.get(
       const arenaMatches = studentProfile ? Number(studentProfile.arena_matches || 0) : 0;
       const arenaRank = getArenaRankInfo(arenaPoints);
 
+      // Tóm tắt số lượng Nhật ký trưởng thành (chỉ trả cho chính học sinh, tuyệt đối không trả nội dung thô)
+      let journalSummary: {
+        today_written: boolean;
+        open_gaps_count: number;
+        total_entries: number;
+      } | null = null;
+
+      if (role === 'STUDENT' && targetStudentId) {
+        const todayYmd = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const [jRows] = await pool.query<RowDataPacket[]>(
+          `SELECT
+             COUNT(*) AS total_entries,
+             SUM(CASE WHEN entry_date = ? THEN 1 ELSE 0 END) AS today_written,
+             SUM(CASE WHEN knowledge_gap IS NOT NULL AND TRIM(knowledge_gap) <> '' AND gap_resolved = FALSE THEN 1 ELSE 0 END) AS open_gaps_count
+           FROM growth_journal_entries
+           WHERE student_id = ?`,
+          [todayYmd, targetStudentId]
+        );
+        journalSummary = {
+          today_written: Number(jRows[0]?.today_written || 0) > 0,
+          open_gaps_count: Number(jRows[0]?.open_gaps_count || 0),
+          total_entries: Number(jRows[0]?.total_entries || 0),
+        };
+      }
+
       res.status(200).json({
         user: req.user,
         xp_points: studentProfile ? Number(studentProfile.xp_points || 0) : 0,
@@ -649,6 +674,7 @@ router.get(
         arena_wins: arenaWins,
         arena_matches: arenaMatches,
         arena_rank: arenaRank,
+        journal_summary: journalSummary,
         student_profile: studentProfile
           ? {
               ...studentProfile,

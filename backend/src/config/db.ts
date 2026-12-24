@@ -334,6 +334,225 @@ export async function ensureProductionSchema(): Promise<void> {
       );
     }
   }
+
+  // 7. Phân hệ Nhật ký trưởng thành (3 bảng riêng tư cho Học sinh + Bản tóm tắt gửi Phụ huynh)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS growth_journal_entries (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      student_id INT NOT NULL,
+      entry_date DATE NOT NULL,
+      subject_name VARCHAR(80) NULL,
+      taught_topic TEXT NOT NULL,
+      learned_more TEXT NULL,
+      level_before TINYINT NULL,
+      level_after TINYINT NULL,
+      why_question TEXT NULL,
+      knowledge_gap TEXT NULL,
+      gap_resolved BOOLEAN NOT NULL DEFAULT FALSE,
+      gap_resolution_note TEXT NULL,
+      gap_resolved_at DATETIME NULL,
+      helped_nickname VARCHAR(80) NULL,
+      helped_detail VARCHAR(255) NULL,
+      self_started BOOLEAN NOT NULL DEFAULT FALSE,
+      mood ENUM('EXCITED','CALM','TIRED','OVERWHELMED') NOT NULL DEFAULT 'CALM',
+      small_joy VARCHAR(255) NULL,
+      xp_awarded BOOLEAN NOT NULL DEFAULT FALSE,
+      gap_xp_awarded BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_journal_student_date (student_id, entry_date),
+      INDEX idx_journal_student_gap (student_id, gap_resolved, entry_date),
+      CONSTRAINT fk_journal_entries_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS growth_journal_weekly (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      student_id INT NOT NULL,
+      week_start_date DATE NOT NULL,
+      proud_note TEXT NULL,
+      next_week_help_goal TEXT NULL,
+      ai_companion_note TEXT NULL,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_journal_weekly_student (student_id, week_start_date),
+      CONSTRAINT fk_journal_weekly_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS growth_journal_parent_digests (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      student_id INT NOT NULL,
+      parent_id INT NULL,
+      week_start_date DATE NOT NULL,
+      summary_text TEXT NOT NULL,
+      stats_json JSON NULL,
+      parent_reaction VARCHAR(32) NULL,
+      parent_encouragement TEXT NULL,
+      parent_replied_at DATETIME NULL,
+      shared_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_digest_student_week (student_id, week_start_date),
+      INDEX idx_digest_parent_shared (parent_id, shared_at),
+      CONSTRAINT fk_journal_digest_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+      CONSTRAINT fk_journal_digest_parent FOREIGN KEY (parent_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  // Cờ tính năng growth_journal_enabled
+  await pool.query(`
+    INSERT IGNORE INTO system_feature_flags (flag_key, is_enabled, description)
+    VALUES (
+      'growth_journal_enabled',
+      TRUE,
+      'Bật phân hệ Nhật ký trưởng thành riêng tư cho học sinh (Bầu trời sao tháng, gỡ chỗ hổng, thư tuần cho cha mẹ)'
+    )
+  `);
+
+  // Seed 5 trang nhật ký mẫu gần đây cho hocsinh@kiostudy.vn nếu chưa có bản ghi nào
+  const [demoStudentRows] = await pool.query<mysql.RowDataPacket[]>(
+    `SELECT id FROM users WHERE email = 'hocsinh@kiostudy.vn' LIMIT 1`
+  );
+  if (demoStudentRows.length > 0) {
+    const demoStudentId = Number(demoStudentRows[0].id);
+    const [existingJournalRows] = await pool.query<mysql.RowDataPacket[]>(
+      `SELECT COUNT(*) AS cnt FROM growth_journal_entries WHERE student_id = ?`,
+      [demoStudentId]
+    );
+    if (Number(existingJournalRows[0]?.cnt || 0) === 0) {
+      const toYmd = (daysAgo: number) => {
+        const d = new Date(Date.now() - daysAgo * 86400000);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      };
+
+      const seedEntries = [
+        {
+          daysAgo: 6,
+          subject: 'Toán',
+          taught: 'Mình giảng lại cách xác định giao, hợp và hiệu của hai tập hợp $A \\setminus B$ trên trục số.',
+          learned: 'Khi vẽ hai trục số song song rồi gạch phần bị loại, mình thấy ngay điểm đầu mút đóng mở rất rõ.',
+          before: 4,
+          after: 2,
+          why: 'Vì sao khi lấy phần bù của nửa khoảng $[a; b)$ thì đầu mút $a$ lại đổi thành ngoặc tròn còn $b$ thành ngoặc vuông?',
+          gap: 'Dễ nhầm dấu ngoặc tròn và ngoặc vuông ở đầu mút khi lấy hiệu hai tập hợp $A \\setminus B$.',
+          resolved: true,
+          note: 'Đã tự vẽ bảng kiểm tra phần tử biên thuộc/không thuộc B và làm đúng 5/5 câu bài tập.',
+          nick: 'Bông',
+          detail: 'Cùng vẽ trục số để phân biệt ngoặc tròn và ngoặc vuông',
+          selfStarted: true,
+          mood: 'CALM',
+          joy: 'Cuối giờ bạn bảo “giờ mới hiểu hẳn luôn ấy!”',
+        },
+        {
+          daysAgo: 5,
+          subject: 'Vật lí',
+          taught: 'Mình giải thích lại quy tắc hình bình hành khi tổng hợp hai lực đồng quy $\\vec{F}_1$ và $\\vec{F}_2$.',
+          learned: 'Hợp lực không chỉ cộng độ lớn mà phụ thuộc chặt vào góc hợp bởi hai vectơ lực.',
+          before: 4,
+          after: 3,
+          why: 'Vì sao khi hai lực vuông góc thì dùng Pitago còn góc bất kỳ lại có thêm $2F_1F_2\\cos\\alpha$?',
+          gap: 'Chưa nhớ chắc bước chiếu vectơ lực lên hai trục $Ox, Oy$ khi bài có 3 lực đồng quy.',
+          resolved: false,
+          note: null,
+          nick: 'Minh Khỉ',
+          detail: 'Vẽ lại hình bình hành và kiểm tra dấu $\\cos\\alpha$',
+          selfStarted: true,
+          mood: 'EXCITED',
+          joy: 'Tự vẽ xong sơ đồ lực đẹp và gọn hơn mọi hôm.',
+        },
+        {
+          daysAgo: 3,
+          subject: 'Tiếng Anh',
+          taught: 'Mình ôn giúp bạn cách phân biệt thì Hiện tại hoàn thành và Quá khứ đơn qua ngữ cảnh có mốc thời gian.',
+          learned: 'Nhấn vào câu hỏi “hành động còn liên quan đến hiện tại không?” dễ nhớ hơn học thuộc dấu hiệu máy móc.',
+          before: 3,
+          after: 4,
+          why: 'Vì sao có những câu có “since” nhưng vế sau lại chia Quá khứ đơn?',
+          gap: null,
+          resolved: false,
+          note: null,
+          nick: 'Mèo Ú',
+          detail: 'Luyện đặt 4 câu ví dụ thực tế về thì hiện tại hoàn thành',
+          selfStarted: true,
+          mood: 'EXCITED',
+          joy: 'Hai đứa tự tạo mini-quiz 5 câu vui như chơi game.',
+        },
+        {
+          daysAgo: 2,
+          subject: 'Hóa học',
+          taught: 'Mình nhắc lại cách viết cấu hình electron lớp ngoài cùng và suy ra vị trí nguyên tố trong bảng tuần hoàn.',
+          learned: 'Khi nhóm nguyên tố chuyển tiếp có phân lớp $3d$ thì phải chú ý thứ tự mức năng lượng $4s$ điền trước $3d$.',
+          before: 4,
+          after: 2,
+          why: 'Vì sao nguyên tử Fe ($Z=26$) điền $4s^2$ trước $3d^6$ nhưng khi nhường electron tạo ion lại mất $4s$ trước?',
+          gap: 'Hay viết ngược thứ tự lớp khi chuyển từ thứ tự mức năng lượng sang cấu hình electron của nguyên tố có $Z > 20$.',
+          resolved: false,
+          note: null,
+          nick: null,
+          detail: null,
+          selfStarted: false,
+          mood: 'TIRED',
+          joy: 'Mẹ pha cho cốc sữa ấm lúc học bài xong.',
+        },
+        {
+          daysAgo: 1,
+          subject: 'Ngữ văn',
+          taught: 'Mình trao đổi với nhóm cách lập dàn ý nghị luận xã hội ngắn gọn với 2 luận điểm và 1 phản đề.',
+          learned: 'Khi đưa ví dụ đời thường gần gũi với học sinh THPT thì đoạn văn tự nhiên hơn hẳn.',
+          before: 3,
+          after: 4,
+          why: 'Làm sao chuyển từ luận điểm chính sang phần phản đề mà không bị gãy mạch?',
+          gap: null,
+          resolved: false,
+          note: null,
+          nick: 'Bông',
+          detail: 'Góp ý mở bài trực tiếp và rút gọn câu dẫn chứng',
+          selfStarted: true,
+          mood: 'CALM',
+          joy: 'Hoàn thành dàn ý trước 9 giờ tối để kịp đọc sách.',
+        },
+      ];
+
+      for (const item of seedEntries) {
+        await pool.query(
+          `INSERT IGNORE INTO growth_journal_entries
+             (student_id, entry_date, subject_name, taught_topic, learned_more,
+              level_before, level_after, why_question, knowledge_gap,
+              gap_resolved, gap_resolution_note, gap_resolved_at,
+              helped_nickname, helped_detail, self_started, mood, small_joy,
+              xp_awarded, gap_xp_awarded)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?)`,
+          [
+            demoStudentId,
+            toYmd(item.daysAgo),
+            item.subject,
+            item.taught,
+            item.learned,
+            item.before,
+            item.after,
+            item.why,
+            item.gap,
+            item.resolved,
+            item.note,
+            item.resolved ? new Date(Date.now() - (item.daysAgo - 1) * 86400000) : null,
+            item.nick,
+            item.detail,
+            item.selfStarted,
+            item.mood,
+            item.joy,
+            item.resolved,
+          ]
+        );
+      }
+    }
+  }
 }
 
 export async function checkDbConnection(): Promise<{

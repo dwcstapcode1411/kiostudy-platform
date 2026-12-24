@@ -8,12 +8,17 @@ import {
   Clock,
   CreditCard,
   FileSignature,
+  Heart,
   Link2,
+  MailOpen,
   Printer,
   Receipt,
+  Send,
   ShieldCheck,
   Sparkles,
+  ThumbsUp,
   TrendingUp,
+  Trophy,
 } from 'lucide-react';
 import { apiFetch, ApiError, formatVnd } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
@@ -95,6 +100,24 @@ interface BillingTx {
   created_at: string;
 }
 
+interface JournalParentDigest {
+  id: number;
+  student_id: number;
+  student_name: string;
+  week_start_date: string;
+  summary_text: string;
+  stats: {
+    days_written?: number;
+    self_started_days?: number;
+    helped_count?: number;
+    gaps_resolved_count?: number;
+  } | null;
+  parent_reaction: string | null;
+  parent_encouragement: string | null;
+  parent_replied_at: string | null;
+  shared_at: string;
+}
+
 const TX_TYPE_LABEL: Record<string, { label: string; cls: string }> = {
   SUBSCRIPTION: { label: 'Gói dịch vụ', cls: 'bg-indigo-100 text-indigo-800' },
   ESCROW_DEPOSIT: { label: 'Ký quỹ Hợp đồng', cls: 'bg-emerald-100 text-emerald-800' },
@@ -130,6 +153,10 @@ function ParentPortalContent() {
 
   const [transactions, setTransactions] = useState<BillingTx[]>([]);
   const [txSummary, setTxSummary] = useState({ total_count: 0, total_subscription: 0, total_escrow: 0 });
+  const [digests, setDigests] = useState<JournalParentDigest[]>([]);
+  const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
+  const [replyReactions, setReplyReactions] = useState<Record<number, 'HEART' | 'PROUD' | 'CLAP'>>({});
+  const [sendingReplyId, setSendingReplyId] = useState<number | null>(null);
 
   const [inviteCode, setInviteCode] = useState('');
   const [linking, setLinking] = useState(false);
@@ -146,16 +173,22 @@ function ParentPortalContent() {
   const loadData = useCallback(async () => {
     if (!user) return;
     try {
-      const [repRes, txRes] = await Promise.all([
+      const [repRes, txRes, digestRes] = await Promise.all([
         apiFetch<{ children: ChildReportBundle[] }>('/api/parent/reports'),
         apiFetch<{
           transactions: BillingTx[];
           summary: { total_count: number; total_subscription: number; total_escrow: number };
         }>('/api/billing/my-transactions'),
+        user.role === 'PARENT'
+          ? apiFetch<{ digests: JournalParentDigest[] }>('/api/journal/parent/digests').catch(() => ({
+              digests: [] as JournalParentDigest[],
+            }))
+          : Promise.resolve({ digests: [] as JournalParentDigest[] }),
       ]);
       const list = repRes.children || [];
       setChildren(list);
       setTransactions(txRes.transactions || []);
+      setDigests(digestRes.digests || []);
       if (txRes.summary) setTxSummary(txRes.summary);
       if (list.length > 0 && !selectedStudentId) {
         setSelectedStudentId(list[0].student.student_id);
@@ -239,6 +272,27 @@ function ParentPortalContent() {
         await loadData();
       },
     });
+  }
+
+  async function handleReplyDigest(digest: JournalParentDigest) {
+    setSendingReplyId(digest.id);
+    try {
+      const reaction = replyReactions[digest.id] || (digest.parent_reaction as 'HEART' | 'PROUD' | 'CLAP') || 'HEART';
+      const encouragement = (replyDrafts[digest.id] ?? digest.parent_encouragement ?? '').trim();
+      const res = await apiFetch<{ message: string }>(`/api/journal/parent/digests/${digest.id}/reply`, {
+        method: 'PATCH',
+        body: {
+          parent_reaction: reaction,
+          parent_encouragement: encouragement || null,
+        },
+      });
+      toast.success(res.message);
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể gửi lời động viên lúc này.');
+    } finally {
+      setSendingReplyId(null);
+    }
   }
 
   async function runConfirmedAction() {
@@ -595,6 +649,153 @@ function ParentPortalContent() {
                 ))}
               </div>
             </div>
+          </section>
+
+          {/* THƯ TUẦN TỪ NHẬT KÝ TRƯỞNG THÀNH CỦA CON */}
+          <section className="rounded-3xl border border-amber-200/80 bg-white p-6 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-[11px] font-extrabold text-amber-900">
+                  <MailOpen className="h-3.5 w-3.5 text-amber-700" /> THƯ TUẦN TỪ NHẬT KÝ CỦA CON
+                </span>
+                <h2 className="mt-2 text-lg font-extrabold text-slate-900">
+                  Bản tóm tắt con chủ động chia sẻ
+                </h2>
+              </div>
+              <span className="text-xs font-semibold text-slate-500">
+                Tôn trọng quyền riêng tư · Con chọn thời điểm chia sẻ
+              </span>
+            </div>
+
+            {(() => {
+              const childDigests = digests.filter(
+                (d) => d.student_id === activeChild.student.student_id
+              );
+              if (childDigests.length === 0) {
+                return (
+                  <div className="mt-4 rounded-2xl border border-dashed border-amber-200 bg-amber-50/40 p-6 text-center text-xs leading-relaxed text-slate-600">
+                    Nhật ký là không gian riêng của con — khi nào con chủ động chia sẻ bản tóm tắt
+                    tuần, nội dung sẽ hiện tại đây.
+                  </div>
+                );
+              }
+              return (
+                <div className="mt-4 space-y-4">
+                  {childDigests.map((dig) => {
+                    const selectedReaction =
+                      replyReactions[dig.id] ||
+                      (dig.parent_reaction as 'HEART' | 'PROUD' | 'CLAP' | null) ||
+                      'HEART';
+                    const draftText =
+                      replyDrafts[dig.id] !== undefined
+                        ? replyDrafts[dig.id]
+                        : dig.parent_encouragement || '';
+
+                    return (
+                      <div
+                        key={dig.id}
+                        className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-extrabold text-indigo-800">
+                            Tuần bắt đầu {dig.week_start_date.split('-').reverse().join('/')}
+                          </span>
+                          <span className="text-slate-500">
+                            Con chia sẻ lúc {new Date(dig.shared_at).toLocaleString('vi-VN')}
+                          </span>
+                        </div>
+
+                        {dig.stats && (
+                          <div className="mt-2.5 flex flex-wrap gap-2 text-[11px] font-bold">
+                            <span className="rounded-full bg-white px-2.5 py-1 text-indigo-700 ring-1 ring-indigo-100">
+                              {dig.stats.days_written ?? 0} tối tự ghi
+                            </span>
+                            <span className="rounded-full bg-white px-2.5 py-1 text-emerald-700 ring-1 ring-emerald-100">
+                              {dig.stats.self_started_days ?? 0} tối tự giác ngồi học
+                            </span>
+                            <span className="rounded-full bg-white px-2.5 py-1 text-sky-700 ring-1 ring-sky-100">
+                              {dig.stats.helped_count ?? 0} lần giúp bạn
+                            </span>
+                            <span className="rounded-full bg-white px-2.5 py-1 text-amber-800 ring-1 ring-amber-100">
+                              {dig.stats.gaps_resolved_count ?? 0} chỗ hổng đã gỡ
+                            </span>
+                          </div>
+                        )}
+
+                        <div className="mt-3 whitespace-pre-line rounded-2xl bg-white p-4 text-sm leading-relaxed text-slate-800 ring-1 ring-amber-100">
+                          {dig.summary_text}
+                        </div>
+
+                        {/* Phản hồi & Động viên con */}
+                        {user?.role === 'PARENT' && (
+                          <div className="mt-4 space-y-3 border-t border-amber-200/70 pt-3">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-extrabold text-slate-700">
+                                Thả cảm xúc cho con:
+                              </span>
+                              {(
+                                [
+                                  { code: 'HEART', label: 'Yêu thích', icon: Heart },
+                                  { code: 'PROUD', label: 'Tự hào', icon: Trophy },
+                                  { code: 'CLAP', label: 'Vỗ tay', icon: ThumbsUp },
+                                ] as const
+                              ).map((r) => {
+                                const Icon = r.icon;
+                                const active = selectedReaction === r.code;
+                                return (
+                                  <button
+                                    key={r.code}
+                                    type="button"
+                                    onClick={() =>
+                                      setReplyReactions((prev) => ({ ...prev, [dig.id]: r.code }))
+                                    }
+                                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-extrabold transition ${
+                                      active
+                                        ? 'bg-indigo-600 text-white shadow-sm'
+                                        : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50'
+                                    }`}
+                                  >
+                                    <Icon className="h-3.5 w-3.5" />
+                                    <span>{r.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div className="flex flex-wrap gap-2">
+                              <input
+                                type="text"
+                                value={draftText}
+                                onChange={(e) =>
+                                  setReplyDrafts((prev) => ({ ...prev, [dig.id]: e.target.value }))
+                                }
+                                placeholder="Viết 1 lời động viên ấm áp gửi lại cho con..."
+                                className="flex-1 rounded-xl border border-amber-200 bg-white px-3.5 py-2 text-xs focus:border-indigo-500 focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                disabled={sendingReplyId === dig.id}
+                                onClick={() => void handleReplyDigest(dig)}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-indigo-700 disabled:opacity-60"
+                              >
+                                <Send className="h-3.5 w-3.5" />
+                                <span>
+                                  {sendingReplyId === dig.id
+                                    ? 'Đang gửi...'
+                                    : dig.parent_replied_at
+                                      ? 'Cập nhật lời động viên'
+                                      : 'Gửi động viên cho con'}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </section>
         </div>
       )}

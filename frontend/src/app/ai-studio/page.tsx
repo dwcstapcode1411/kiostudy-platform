@@ -289,8 +289,17 @@ function AiStudioContent() {
     if (user) void loadHistory();
   }, [user, loadHistory]);
 
-  // Load draft from exam room
+  // Load draft from exam room or question from Growth Journal (?tab=socratic&q=...)
   useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    const qParam = searchParams.get('q');
+    if (tabParam === 'socratic') {
+      setActiveTab('socratic');
+      if (qParam && qParam.trim()) {
+        setSocraticRootQuestion(qParam.trim());
+      }
+    }
+
     if (searchParams.get('fromExam') === '1') {
       const raw = sessionStorage.getItem('kiostudy_ai_diagnose_draft');
       if (raw) {

@@ -17,6 +17,7 @@ import {
   LogIn,
   LogOut,
   Menu,
+  MoonStar,
   Palette,
   Shield,
   Swords,
@@ -48,6 +49,7 @@ function getNavLinks(role?: RoleCode): NavLinkItem[] {
     case 'STUDENT':
       return [
         { href: '/student', label: 'Học tập', icon: LayoutDashboard },
+        { href: '/student/journal', label: 'Nhật ký', icon: MoonStar },
         { href: '/curriculum', label: 'Kho đề', icon: BookOpen },
         { href: '/ai-studio', label: 'AI Studio', icon: BrainCircuit },
         { href: '/social', label: 'Học nhóm', icon: Users },
@@ -136,7 +138,9 @@ export default function AppNavbar() {
             const active =
               item.href === '/'
                 ? pathname === '/'
-                : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                : item.href === '/student'
+                  ? pathname === '/student' || pathname === '/student/avatar'
+                  : pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (
               <Link
                 key={item.href}

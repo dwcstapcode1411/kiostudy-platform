@@ -9,6 +9,7 @@ import {
   Check,
   Copy,
   Flame,
+  MoonStar,
   Palette,
   Sparkles,
   Swords,
@@ -30,6 +31,11 @@ interface DashboardSummary {
   arena_wins?: number;
   arena_matches?: number;
   arena_rank?: ArenaRankInfo;
+  journal_summary?: {
+    today_written: boolean;
+    open_gaps_count: number;
+    total_entries: number;
+  } | null;
   student_profile?: {
     grade_level: number;
     target_exam: string;
@@ -268,6 +274,62 @@ function StudentDashboardContent() {
             </span>
             <ArrowRight className="h-4 w-4" />
           </Link>
+        </div>
+      </section>
+
+      {/* Thẻ nổi bật: Nhật ký trưởng thành */}
+      <section className="rounded-3xl bg-gradient-to-r from-[#1b2069] via-[#2a2ea8] to-indigo-700 p-5 text-white shadow-md sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-[#ffc93c] ring-1 ring-white/25">
+              <MoonStar className="h-6 w-6" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-extrabold sm:text-lg">Nhật ký trưởng thành</h2>
+                {summary?.journal_summary?.today_written ? (
+                  <span className="rounded-full bg-emerald-400/25 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-200">
+                    Tối nay đã thắp sao
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-amber-400/25 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-200">
+                    Tối nay chưa thắp sao (+15 XP)
+                  </span>
+                )}
+              </div>
+              <p className="mt-1 text-xs text-indigo-100">
+                Không gian riêng tư, không chấm điểm ·{' '}
+                <strong>{summary?.journal_summary?.total_entries ?? 0}</strong> ngôi sao đã thắp
+                {(summary?.journal_summary?.open_gaps_count ?? 0) > 0 && (
+                  <>
+                    {' '}
+                    ·{' '}
+                    <strong className="text-[#ffc93c]">
+                      {summary?.journal_summary?.open_gaps_count} chỗ hổng đang chờ gỡ
+                    </strong>
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {(summary?.journal_summary?.open_gaps_count ?? 0) > 0 && (
+              <Link
+                href="/student/journal?tab=gaps"
+                className="inline-flex items-center gap-1.5 rounded-2xl bg-white/15 px-4 py-2.5 text-xs font-extrabold text-white ring-1 ring-white/25 transition hover:bg-white/25"
+              >
+                Gỡ chỗ hổng
+              </Link>
+            )}
+            <Link
+              href="/student/journal"
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-[#ffc93c] px-5 py-2.5 text-xs font-extrabold text-slate-950 shadow-sm transition hover:bg-amber-300"
+            >
+              <span>Viết 2 phút tối nay</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
         </div>
       </section>
 

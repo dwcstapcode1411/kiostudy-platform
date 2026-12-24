@@ -118,6 +118,10 @@ const ROLE_LABELS: Record<RoleCode, string> = {
 };
 
 const FLAG_META: Record<string, { title: string; impact: string }> = {
+  growth_journal_enabled: {
+    title: 'Nhật ký trưởng thành riêng tư cho học sinh',
+    impact: 'Bật không gian Nhật ký bầu trời sao tháng, theo dõi chỗ hổng và thư tuần gửi Phụ huynh.',
+  },
   enable_ai_diagnosis: {
     title: 'Trợ lý AI Chẩn đoán 3 trục kiến thức',
     impact: 'Bật/tắt chức năng phân tích bài làm sai và sinh lộ trình ôn tập bằng AI trên toàn hệ thống.',

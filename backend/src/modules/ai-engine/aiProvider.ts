@@ -121,12 +121,35 @@ export interface ScanExamOutput {
   questions: ScannedQuestionItem[];
 }
 
+export interface JournalWeeklyReflectionInput {
+  student_name?: string;
+  days_written: number;
+  self_started_days: number;
+  helped_count: number;
+  illusion_count: number;
+  gaps_resolved_count: number;
+  open_gaps: Array<{ subject_name: string | null; knowledge_gap: string }>;
+  taught_highlights: Array<{ subject_name: string | null; taught_topic: string }>;
+  proud_note?: string | null;
+  moods: string[];
+}
+
+export interface JournalWeeklyReflectionOutput {
+  progress_highlight: string;
+  recurring_blindspot: string;
+  next_small_step: string;
+  formatted_note: string;
+}
+
 export interface IAiTutorProvider {
   diagnose(input: DiagnoseInput): Promise<AiCallResult<DiagnoseOutput>>;
   reviewLecture(input: ReviewLectureInput): Promise<AiCallResult<ReviewLectureOutput>>;
   gradeReverseProof(input: GradeReverseProofInput): Promise<AiCallResult<GradeReverseProofOutput>>;
   hintSocratic(input: HintSocraticInput): Promise<AiCallResult<HintSocraticOutput>>;
   scanExamToStructuredJson(input: ScanExamInput): Promise<AiCallResult<ScanExamOutput>>;
+  generateJournalWeeklyReflection(
+    input: JournalWeeklyReflectionInput
+  ): Promise<AiCallResult<JournalWeeklyReflectionOutput>>;
 }
 
 const SYSTEM_GUARDRAIL_PROMPT = `
@@ -847,6 +870,115 @@ Lưu ý:
         exam_category: 'MIDTERM',
         duration_minutes: 45,
         questions: fallbackQuestions,
+      },
+    };
+  }
+
+  async generateJournalWeeklyReflection(
+    input: JournalWeeklyReflectionInput
+  ): Promise<AiCallResult<JournalWeeklyReflectionOutput>> {
+    const prompt = `
+Bạn là "Người bạn đồng hành" ấm áp trong Nhật ký trưởng thành của học sinh lớp 6–12 trên KIOSTUDY.
+NGUYÊN TẮC CỐT LÕI:
+- Giọng văn chân thành, dịu dàng, tôn trọng như một người bạn lớn đáng tin cậy.
+- TUYỆT ĐỐI KHÔNG chấm điểm, KHÔNG đánh giá thấp, KHÔNG chê bai hay rao giảng.
+- Không nhắc tên thật hay biệt danh bạn học; chỉ tập trung vào hành trình tự học và hiểu biết của học sinh.
+
+Dữ liệu tổng hợp tuần này của học sinh:
+- Số tối đã ghi nhật ký: ${input.days_written}/7
+- Số tối tự ngồi vào học không cần nhắc: ${input.self_started_days}
+- Số lần giảng bài / giúp bạn: ${input.helped_count}
+- Số lần nhận ra "tưởng hiểu mà còn hổng" sau khi giảng: ${input.illusion_count}
+- Số chỗ hổng đã tự gỡ được: ${input.gaps_resolved_count}
+- Các nội dung đã giảng: ${input.taught_highlights.slice(0, 5).map((t) => `[${t.subject_name || 'Chung'}] ${t.taught_topic}`).join(' | ') || 'Chưa có'}
+- Các chỗ hổng đang mở: ${input.open_gaps.slice(0, 5).map((g) => `[${g.subject_name || 'Chung'}] ${g.knowledge_gap}`).join(' | ') || 'Không có'}
+- Điều học sinh tự hào: ${input.proud_note || 'Chưa ghi'}
+- Nhịp cảm xúc tuần: ${input.moods.join(', ') || 'Bình tĩnh'}
+
+Hãy trả về JSON đúng cấu trúc:
+{
+  "progress_highlight": "1-2 câu ghi nhận chân thành một bước tiến bộ nổi bật tuần này",
+  "recurring_blindspot": "1-2 câu nhẹ nhàng chỉ ra một điểm mù hoặc chỗ hổng đáng chú ý (nếu chưa có chỗ hổng thì khích lệ việc tiếp tục đặt câu hỏi 'vì sao?')",
+  "next_small_step": "1-2 câu gợi ý MỘT bước nhỏ cụ thể, dễ làm trong 15 phút vào tuần tới"
+}
+`.trim();
+
+    const geminiRes = await this.callGeminiJson<{
+      progress_highlight?: string;
+      recurring_blindspot?: string;
+      next_small_step?: string;
+    }>(prompt);
+
+    if (geminiRes?.parsed) {
+      const p = geminiRes.parsed;
+      const progressHighlight = normalizeLatexText(
+        String(
+          p.progress_highlight ||
+            `Tuần này bạn đã dành thời gian dừng lại ghi ${input.days_written} tối nhật ký và tự nhìn rõ cách mình học — đó là một thói quen tự lập rất đáng quý.`
+        )
+      );
+      const recurringBlindspot = normalizeLatexText(
+        String(
+          p.recurring_blindspot ||
+            'Khi giảng lại cho người khác mà thấy khựng lại ở một bước nhỏ, đó chính là tín hiệu tốt giúp bạn tìm ra đúng điểm cần củng cố.'
+        )
+      );
+      const nextSmallStep = normalizeLatexText(
+        String(
+          p.next_small_step ||
+            'Tuần tới, bạn chỉ cần chọn 1 chỗ hổng nhỏ nhất, dành 15 phút tự giải thích lại thành lời và đánh dấu "Đã gỡ được" nhé.'
+        )
+      );
+
+      const formatted = [
+        `1. Bước tiến bộ tuần này: ${progressHighlight}`,
+        `2. Điểm đáng chú ý: ${recurringBlindspot}`,
+        `3. Một bước nhỏ cho tuần tới: ${nextSmallStep}`,
+      ].join('\n\n');
+
+      return {
+        ai_provider_mode: 'GEMINI',
+        model_used: geminiRes.model,
+        data: {
+          progress_highlight: progressHighlight,
+          recurring_blindspot: recurringBlindspot,
+          next_small_step: nextSmallStep,
+          formatted_note: formatted,
+        },
+      };
+    }
+
+    // Rule-based warm companion fallback
+    const topOpenSubject = input.open_gaps[0]?.subject_name || 'môn bạn đang ôn';
+    const progressHighlight =
+      input.helped_count > 0
+        ? `Tuần này bạn đã thắp sáng ${input.days_written} ngôi sao nhật ký và ${input.helped_count} lần sẵn lòng giảng bài giúp bạn học — mỗi lần giảng lại là một lần bạn làm chủ kiến thức sâu hơn.`
+        : `Tuần này bạn đã dành ${input.days_written} tối ngồi lại lắng nghe chính mình học${input.self_started_days > 0 ? ` và có ${input.self_started_days} tối tự giác ngồi vào bàn không cần ai nhắc` : ''}.`;
+
+    const recurringBlindspot =
+      input.open_gaps.length > 0
+        ? `Ở môn ${topOpenSubject}, bạn đã gọi tên được ${input.open_gaps.length} chỗ còn hổng${input.illusion_count > 0 ? ` và nhận ra ${input.illusion_count} lần "tưởng hiểu mà giảng ra mới thấy vướng"` : ''}. Gọi tên đúng chỗ hổng đã là đi được nửa đường rồi.`
+        : 'Bạn đang giữ nhịp hiểu bài khá chắc. Hãy tiếp tục ghi lại những câu hỏi "vì sao?" bất chợt xuất hiện khi làm bài để hiểu tới gốc rễ nhé.';
+
+    const nextSmallStep =
+      input.open_gaps.length > 0
+        ? `Tuần tới, thử chọn đúng 1 chỗ hổng ở môn ${topOpenSubject}, mở AI gợi mở hỏi từng bước trong 15 phút rồi tự giảng lại bằng lời của mình xem sao nhé.`
+        : 'Tuần tới, thử chọn 1 khái niệm bạn thấy thú vị nhất và giảng lại trong 3 phút cho một người bạn để kiểm tra độ chắc kiến thức nhé.';
+
+    const formatted = [
+      `1. Bước tiến bộ tuần này: ${progressHighlight}`,
+      `2. Điểm đáng chú ý: ${recurringBlindspot}`,
+      `3. Một bước nhỏ cho tuần tới: ${nextSmallStep}`,
+    ].join('\n\n');
+
+    return {
+      ai_provider_mode: 'FALLBACK',
+      model_used: 'companion-rule-v1',
+      data: {
+        progress_highlight: progressHighlight,
+        recurring_blindspot: recurringBlindspot,
+        next_small_step: nextSmallStep,
+        formatted_note: formatted,
       },
     };
   }
