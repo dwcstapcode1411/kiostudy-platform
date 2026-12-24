@@ -43,8 +43,13 @@ interface ChildReportBundle {
   subscription: {
     plan_code: string;
     plan_name: string;
+    effective_tier?: string;
     status: string;
+    source?: 'PERSONAL' | 'COMBO';
+    combo_group_name?: string | null;
   } | null;
+  advanced_reports_unlocked?: boolean;
+  advanced_reports_source?: string | null;
   completed_sessions_count: number;
   reports: Array<{
     id: number;
@@ -345,22 +350,41 @@ function ParentPortalContent() {
             quản lý hợp đồng – biên lai điện tử minh bạch.
           </p>
 
-          {children.length > 0 && (
-            <div className="mt-4 flex flex-wrap gap-2">
-              {children.map((c) => (
-                <button
-                  key={c.student.student_id}
-                  type="button"
-                  onClick={() => setSelectedStudentId(c.student.student_id)}
-                  className={`rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
-                    activeChild?.student.student_id === c.student.student_id
-                      ? 'bg-amber-400 text-slate-950 shadow-sm'
-                      : 'bg-white/15 text-white hover:bg-white/25'
-                  }`}
-                >
-                  {c.student.full_name} (Lớp {c.student.grade_level})
-                </button>
-              ))}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            {children.map((c) => (
+              <button
+                key={c.student.student_id}
+                type="button"
+                onClick={() => setSelectedStudentId(c.student.student_id)}
+                className={`rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                  activeChild?.student.student_id === c.student.student_id
+                    ? 'bg-amber-400 text-slate-950 shadow-sm'
+                    : 'bg-white/15 text-white hover:bg-white/25'
+                }`}
+              >
+                {c.student.full_name} (Lớp {c.student.grade_level})
+              </button>
+            ))}
+            <Link
+              href="/billing/combo"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-indigo-700 shadow-sm hover:bg-indigo-50"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+              <span>Combo Kết nối tri thức (5 tài khoản)</span>
+            </Link>
+          </div>
+          {activeChild && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+              {activeChild.advanced_reports_unlocked ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/25 px-3 py-1 font-extrabold text-emerald-100">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />
+                  Báo cáo chuyên sâu: {activeChild.advanced_reports_source || 'Đã mở khóa'}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 font-bold text-indigo-100">
+                  Báo cáo cơ bản · Nâng cấp Pro hoặc Combo Pro để mở khóa báo cáo chuyên sâu cho từng con
+                </span>
+              )}
             </div>
           )}
         </div>

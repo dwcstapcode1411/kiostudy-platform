@@ -1,21 +1,31 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { CreditCard, PlusCircle, Save } from 'lucide-react';
+import { CreditCard, PlusCircle, Save, Users } from 'lucide-react';
 import { apiFetch, ApiError, formatVnd } from '@/lib/api';
 import { useToast } from '@/components/ui/ToastProvider';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 
 interface PlanRow {
   id: number;
-  code: 'FREE' | 'PLUS' | 'PRO' | 'PARENT_REPORT_ADDON' | 'B2B_CLASS';
+  code: string;
   name: string;
   monthly_price: number;
   daily_ai_limit: number;
   trial_days: number;
+  plan_group: 'INDIVIDUAL' | 'COMBO' | 'ADDON';
+  effective_tier: 'FREE' | 'PLUS' | 'PRO';
+  max_seats: number;
+  badge_text: string | null;
   features_json: { badge?: string; highlights?: string[] } | null;
   is_active: boolean;
 }
+
+const PLAN_GROUP_LABEL: Record<string, string> = {
+  INDIVIDUAL: 'Cá nhân',
+  COMBO: 'Combo nhóm',
+  ADDON: 'Tiện ích',
+};
 
 export default function AdminPlansTab() {
   const toast = useToast();
@@ -29,6 +39,10 @@ export default function AdminPlansTab() {
         monthly_price: number;
         daily_ai_limit: number;
         trial_days: number;
+        plan_group: 'INDIVIDUAL' | 'COMBO' | 'ADDON';
+        effective_tier: 'FREE' | 'PLUS' | 'PRO';
+        max_seats: number;
+        badge_text: string;
         highlightsText: string;
         is_active: boolean;
       }
@@ -38,10 +52,14 @@ export default function AdminPlansTab() {
   const [pendingSave, setPendingSave] = useState<PlanRow | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const [newCode, setNewCode] = useState<PlanRow['code']>('B2B_CLASS');
+  const [newCode, setNewCode] = useState('');
   const [newName, setNewName] = useState('');
   const [newPrice, setNewPrice] = useState(0);
   const [newAiLimit, setNewAiLimit] = useState(50);
+  const [newGroup, setNewGroup] = useState<'INDIVIDUAL' | 'COMBO' | 'ADDON'>('COMBO');
+  const [newTier, setNewTier] = useState<'FREE' | 'PLUS' | 'PRO'>('PLUS');
+  const [newSeats, setNewSeats] = useState(5);
+  const [newBadge, setNewBadge] = useState('');
 
   const loadPlans = useCallback(async () => {
     try {
@@ -58,6 +76,10 @@ export default function AdminPlansTab() {
           monthly_price: Number(p.monthly_price),
           daily_ai_limit: Number(p.daily_ai_limit),
           trial_days: Number(p.trial_days),
+          plan_group: p.plan_group || 'INDIVIDUAL',
+          effective_tier: p.effective_tier || 'FREE',
+          max_seats: Number(p.max_seats || 1),
+          badge_text: p.badge_text || p.features_json?.badge || '',
           highlightsText: hl,
           is_active: Boolean(p.is_active),
         };
@@ -91,9 +113,14 @@ export default function AdminPlansTab() {
           monthly_price: Number(d.monthly_price),
           daily_ai_limit: Number(d.daily_ai_limit),
           trial_days: Number(d.trial_days),
+          plan_group: d.plan_group,
+          effective_tier: d.effective_tier,
+          max_seats: Number(d.max_seats),
+          badge_text: d.badge_text.trim() || null,
           is_active: d.is_active,
           features_json: {
             ...(pendingSave.features_json || {}),
+            badge: d.badge_text.trim() || undefined,
             highlights,
           },
         },
@@ -114,15 +141,21 @@ export default function AdminPlansTab() {
       const res = await apiFetch<{ message: string }>('/api/admin/plans', {
         method: 'POST',
         body: {
-          code: newCode,
+          code: newCode.trim().toUpperCase(),
           name: newName.trim(),
           monthly_price: Number(newPrice),
           daily_ai_limit: Number(newAiLimit),
           trial_days: 0,
+          plan_group: newGroup,
+          effective_tier: newTier,
+          max_seats: Number(newSeats),
+          badge_text: newBadge.trim() || null,
           is_active: true,
         },
       });
+      setNewCode('');
       setNewName('');
+      setNewBadge('');
       toast.success(res.message);
       await loadPlans();
     } catch (err) {
@@ -140,16 +173,26 @@ export default function AdminPlansTab() {
         {plans.map((p) => {
           const d = drafts[p.id];
           if (!d) return null;
+          const isCombo = d.plan_group === 'COMBO';
           return (
             <div
               key={p.id}
-              className="space-y-3 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm"
+              className={`space-y-3 rounded-3xl border bg-white p-5 shadow-sm ${
+                isCombo ? 'border-amber-300 ring-1 ring-amber-200/70' : 'border-slate-200'
+              }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <CreditCard className="h-4 w-4 text-indigo-600" />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {isCombo ? (
+                    <Users className="h-4 w-4 text-amber-600" />
+                  ) : (
+                    <CreditCard className="h-4 w-4 text-indigo-600" />
+                  )}
                   <span className="rounded-lg bg-indigo-100 px-2.5 py-0.5 font-mono text-xs font-extrabold text-indigo-800">
                     {p.code}
+                  </span>
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold text-slate-700">
+                    {PLAN_GROUP_LABEL[d.plan_group] || d.plan_group} · {d.max_seats} suất · Bậc {d.effective_tier}
                   </span>
                 </div>
                 <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
@@ -180,6 +223,7 @@ export default function AdminPlansTab() {
                     className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold"
                   />
                 </div>
+
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-slate-600">
                     Giá / tháng (VNĐ) — {formatVnd(d.monthly_price)}
@@ -198,6 +242,7 @@ export default function AdminPlansTab() {
                     className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-extrabold text-indigo-700"
                   />
                 </div>
+
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="mb-1 block text-[11px] font-bold text-slate-600">
@@ -218,22 +263,86 @@ export default function AdminPlansTab() {
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-bold text-slate-600">
-                      Ngày thử
+                      Số suất HS
                     </label>
                     <input
                       type="number"
-                      min={0}
-                      value={d.trial_days}
+                      min={1}
+                      max={100}
+                      value={d.max_seats}
                       onChange={(e) =>
                         setDrafts((prev) => ({
                           ...prev,
-                          [p.id]: { ...prev[p.id], trial_days: Number(e.target.value) },
+                          [p.id]: { ...prev[p.id], max_seats: Number(e.target.value) },
                         }))
                       }
                       className="w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-bold"
                     />
                   </div>
                 </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-slate-600">Nhóm gói</label>
+                  <select
+                    value={d.plan_group}
+                    onChange={(e) =>
+                      setDrafts((prev) => ({
+                        ...prev,
+                        [p.id]: {
+                          ...prev[p.id],
+                          plan_group: e.target.value as 'INDIVIDUAL' | 'COMBO' | 'ADDON',
+                        },
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-bold"
+                  >
+                    <option value="INDIVIDUAL">Cá nhân</option>
+                    <option value="COMBO">Combo nhóm</option>
+                    <option value="ADDON">Tiện ích</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                    Bậc quyền lợi thực tế
+                  </label>
+                  <select
+                    value={d.effective_tier}
+                    onChange={(e) =>
+                      setDrafts((prev) => ({
+                        ...prev,
+                        [p.id]: {
+                          ...prev[p.id],
+                          effective_tier: e.target.value as 'FREE' | 'PLUS' | 'PRO',
+                        },
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-bold"
+                  >
+                    <option value="FREE">FREE</option>
+                    <option value="PLUS">PLUS</option>
+                    <option value="PRO">PRO</option>
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                    Nhãn ưu đãi hiển thị trên bảng giá
+                  </label>
+                  <input
+                    type="text"
+                    value={d.badge_text}
+                    onChange={(e) =>
+                      setDrafts((prev) => ({
+                        ...prev,
+                        [p.id]: { ...prev[p.id], badge_text: e.target.value },
+                      }))
+                    }
+                    placeholder="VD: Tiết kiệm so với mua lẻ / Mức ưu đãi nhóm lớn"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold"
+                  />
+                </div>
+
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-[11px] font-bold text-slate-600">
                     Danh sách quyền lợi (mỗi dòng 1 quyền lợi)
@@ -269,24 +378,21 @@ export default function AdminPlansTab() {
       {/* Add Plan Form */}
       <form
         onSubmit={(e) => void handleCreatePlan(e)}
-        className="grid gap-3 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-5"
+        className="grid gap-3 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:grid-cols-4"
       >
-        <div className="sm:col-span-5">
+        <div className="sm:col-span-4">
           <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900">
-            <PlusCircle className="h-4 w-4 text-emerald-600" /> Thêm gói cước mới
+            <PlusCircle className="h-4 w-4 text-emerald-600" /> Thêm gói cước / gói Combo mới
           </h3>
         </div>
-        <select
+        <input
+          type="text"
+          required
           value={newCode}
-          onChange={(e) => setNewCode(e.target.value as PlanRow['code'])}
-          className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
-        >
-          <option value="B2B_CLASS">B2B_CLASS</option>
-          <option value="PARENT_REPORT_ADDON">PARENT_REPORT_ADDON</option>
-          <option value="PLUS">PLUS</option>
-          <option value="PRO">PRO</option>
-          <option value="FREE">FREE</option>
-        </select>
+          onChange={(e) => setNewCode(e.target.value.toUpperCase())}
+          placeholder="Mã gói (VD: COMBO_10)"
+          className="rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs font-bold uppercase"
+        />
         <input
           type="text"
           required
@@ -311,18 +417,54 @@ export default function AdminPlansTab() {
           placeholder="Lượt AI/ngày"
           className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
         />
-        <button
-          type="submit"
-          className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-emerald-700"
+        <select
+          value={newGroup}
+          onChange={(e) => setNewGroup(e.target.value as 'INDIVIDUAL' | 'COMBO' | 'ADDON')}
+          className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
         >
-          Tạo gói
-        </button>
+          <option value="INDIVIDUAL">Cá nhân</option>
+          <option value="COMBO">Combo nhóm</option>
+          <option value="ADDON">Tiện ích</option>
+        </select>
+        <select
+          value={newTier}
+          onChange={(e) => setNewTier(e.target.value as 'FREE' | 'PLUS' | 'PRO')}
+          className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
+        >
+          <option value="FREE">Bậc FREE</option>
+          <option value="PLUS">Bậc PLUS</option>
+          <option value="PRO">Bậc PRO</option>
+        </select>
+        <input
+          type="number"
+          min={1}
+          max={100}
+          value={newSeats}
+          onChange={(e) => setNewSeats(Number(e.target.value))}
+          placeholder="Số suất học sinh"
+          className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
+        />
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={newBadge}
+            onChange={(e) => setNewBadge(e.target.value)}
+            placeholder="Nhãn ưu đãi..."
+            className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs"
+          />
+          <button
+            type="submit"
+            className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-emerald-700"
+          >
+            Tạo
+          </button>
+        </div>
       </form>
 
       <ConfirmModal
         open={Boolean(pendingSave)}
         title={`Cập nhật bảng giá gói ${pendingSave?.code || ''}`}
-        description={`Thay đổi giá tiền, hạn mức AI và trạng thái của gói ${pendingSave?.name || ''} sẽ áp dụng ngay lập tức cho bảng giá trang chủ và thanh toán.`}
+        description={`Thay đổi giá tiền, số suất, hạn mức AI và nhãn ưu đãi của gói ${pendingSave?.name || ''} sẽ áp dụng ngay lập tức cho bảng giá trang chủ và thanh toán.`}
         confirmText="Lưu thay đổi"
         loading={saving}
         onConfirm={() => void confirmSavePlan()}

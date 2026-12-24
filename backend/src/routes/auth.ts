@@ -162,6 +162,9 @@ async function fetchFullUserProfile(userId: number) {
       daily_ai_limit: effectivePlan.daily_ai_limit,
       effective_tier: effectivePlan.effective_tier,
       expires_at: effectivePlan.expires_at,
+      source: effectivePlan.source,
+      combo_group_id: effectivePlan.combo_group_id,
+      combo_group_name: effectivePlan.combo_group_name,
     },
   };
 }

@@ -66,6 +66,10 @@ export interface AuthUser {
     plan_name: string;
     status: string;
     daily_ai_limit: number;
+    effective_tier?: 'FREE' | 'PLUS' | 'PRO';
+    source?: 'PERSONAL' | 'COMBO';
+    combo_group_id?: number | null;
+    combo_group_name?: string | null;
   } | null;
 }
 

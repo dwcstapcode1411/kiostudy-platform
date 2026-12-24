@@ -6,6 +6,8 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- Standard: GDPT 2018 (Grades 6-12) | Engine: InnoDB | Charset: utf8mb4_unicode_ci
 -- ============================================================================
 
+DROP TABLE IF EXISTS combo_group_members;
+DROP TABLE IF EXISTS combo_groups;
 DROP TABLE IF EXISTS growth_journal_parent_digests;
 DROP TABLE IF EXISTS growth_journal_weekly;
 DROP TABLE IF EXISTS growth_journal_entries;
@@ -417,11 +419,15 @@ CREATE TABLE masked_messages (
 
 CREATE TABLE subscription_plans (
     id INT AUTO_INCREMENT PRIMARY KEY,
-    code ENUM('FREE','PLUS','PRO','PARENT_REPORT_ADDON','B2B_CLASS') NOT NULL UNIQUE,
+    code VARCHAR(50) NOT NULL UNIQUE,
     name VARCHAR(120) NOT NULL,
     monthly_price DECIMAL(12,2) NOT NULL DEFAULT 0.00,
     daily_ai_limit INT NOT NULL DEFAULT 5,
     trial_days TINYINT NOT NULL DEFAULT 0,
+    plan_group VARCHAR(20) NOT NULL DEFAULT 'INDIVIDUAL',
+    effective_tier VARCHAR(20) NOT NULL DEFAULT 'FREE',
+    max_seats INT NOT NULL DEFAULT 1,
+    badge_text VARCHAR(120) NULL,
     features_json JSON NOT NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -437,6 +443,42 @@ CREATE TABLE subscriptions (
         ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT fk_sub_plan FOREIGN KEY (plan_id) REFERENCES subscription_plans(id)
         ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE combo_groups (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    subscription_id INT NOT NULL,
+    owner_id INT NOT NULL,
+    plan_id INT NOT NULL,
+    group_name VARCHAR(120) NOT NULL,
+    invite_code VARCHAR(24) NOT NULL UNIQUE,
+    max_seats INT NOT NULL DEFAULT 5,
+    status ENUM('ACTIVE','EXPIRED','CANCELLED') NOT NULL DEFAULT 'ACTIVE',
+    expires_at DATETIME NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_combo_owner_status (owner_id, status, expires_at),
+    CONSTRAINT fk_combo_group_sub FOREIGN KEY (subscription_id) REFERENCES subscriptions(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_combo_group_owner FOREIGN KEY (owner_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_combo_group_plan FOREIGN KEY (plan_id) REFERENCES subscription_plans(id)
+        ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE combo_group_members (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    group_id INT NOT NULL,
+    student_id INT NOT NULL,
+    added_by INT NULL,
+    joined_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_combo_group_student (group_id, student_id),
+    INDEX idx_combo_member_student (student_id),
+    CONSTRAINT fk_combo_member_group FOREIGN KEY (group_id) REFERENCES combo_groups(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_combo_member_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_combo_member_added_by FOREIGN KEY (added_by) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE transactions (

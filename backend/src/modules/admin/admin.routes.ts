@@ -10,6 +10,7 @@ import {
 } from '../../middleware/auth';
 import { broadcastNotification, sendNotification } from '../../utils/notify';
 import { getArenaRankInfo } from '../../utils/arenaRank';
+import { provisionComboGroupInTransaction } from '../../utils/comboHelper';
 
 const router = Router();
 
@@ -482,7 +483,7 @@ router.patch(
       streak_days: z.coerce.number().int().min(0).max(3650).optional(),
       arena_points: z.coerce.number().int().min(0).max(1_000_000).optional(),
       arena_points_delta: z.coerce.number().int().min(-100_000).max(100_000).optional(),
-      plan_code: z.enum(['FREE', 'PLUS', 'PRO', 'PARENT_REPORT_ADDON', 'B2B_CLASS']).optional(),
+      plan_code: z.string().trim().min(2).max(50).optional(),
       plan_duration_days: z.coerce.number().int().min(1).max(3650).optional().default(30),
       hourly_rate: z.coerce.number().min(0).max(50_000_000).optional(),
       wallet_balance: z.coerce.number().min(0).max(500_000_000).optional(),
@@ -574,23 +575,62 @@ router.patch(
         }
       }
 
-      // 2. Cấp / đổi gói cước
+      // 2. Cấp / đổi gói cước (hỗ trợ cả gói cá nhân lẫn Combo 5 tài khoản)
       if (d.plan_code) {
+        const planCodeUpper = d.plan_code.toUpperCase();
         const [pRows] = await pool.query<RowDataPacket[]>(
-          `SELECT id, name FROM subscription_plans WHERE code = ? LIMIT 1`,
-          [d.plan_code]
+          `SELECT id, code, name, plan_group, max_seats FROM subscription_plans WHERE code = ? LIMIT 1`,
+          [planCodeUpper]
         );
         if (pRows.length > 0) {
-          await pool.query(
-            `UPDATE subscriptions SET status = 'EXPIRED' WHERE user_id = ? AND status IN ('ACTIVE', 'TRIAL')`,
-            [targetId]
-          );
-          await pool.query(
-            `INSERT INTO subscriptions (user_id, plan_id, status, started_at, expires_at)
-             VALUES (?, ?, 'ACTIVE', NOW(), DATE_ADD(NOW(), INTERVAL ? DAY))`,
-            [targetId, pRows[0].id, d.plan_duration_days]
-          );
-          actions.push(`Cấp gói ${d.plan_code} (${d.plan_duration_days} ngày)`);
+          const planRow = pRows[0];
+          const isCombo =
+            String(planRow.plan_group || '').toUpperCase() === 'COMBO' ||
+            Number(planRow.max_seats || 1) > 1;
+
+          const conn = await pool.getConnection();
+          try {
+            await conn.beginTransaction();
+            if (!isCombo) {
+              await conn.query(
+                `UPDATE subscriptions SET status = 'EXPIRED' WHERE user_id = ? AND status IN ('ACTIVE', 'TRIAL')`,
+                [targetId]
+              );
+            }
+            const [subIns] = await conn.query<ResultSetHeader>(
+              `INSERT INTO subscriptions (user_id, plan_id, status, started_at, expires_at)
+               VALUES (?, ?, 'ACTIVE', NOW(), DATE_ADD(NOW(), INTERVAL ? DAY))`,
+              [targetId, planRow.id, d.plan_duration_days]
+            );
+
+            if (isCombo) {
+              const [targetNameRows] = await conn.query<RowDataPacket[]>(
+                `SELECT full_name FROM users WHERE id = ? LIMIT 1`,
+                [targetId]
+              );
+              const targetName = String(targetNameRows[0]?.full_name || 'Thành viên');
+              await provisionComboGroupInTransaction(conn, {
+                subscriptionId: subIns.insertId,
+                ownerId: targetId,
+                ownerRole: String(uRows[0].role_code),
+                ownerName: targetName,
+                planId: Number(planRow.id),
+                planCode: planCodeUpper,
+                planName: String(planRow.name),
+                maxSeats: Math.max(1, Number(planRow.max_seats || 5)),
+                durationDays: d.plan_duration_days,
+              });
+            }
+
+            await conn.commit();
+          } catch (subErr) {
+            await conn.rollback();
+            throw subErr;
+          } finally {
+            conn.release();
+          }
+
+          actions.push(`Cấp gói ${planRow.name} (${d.plan_duration_days} ngày)`);
         }
       }
 
@@ -719,11 +759,20 @@ router.delete(
 
 // --- PLANS CRUD ---
 const planPayloadSchema = z.object({
-  code: z.enum(['FREE', 'PLUS', 'PRO', 'PARENT_REPORT_ADDON', 'B2B_CLASS']),
+  code: z
+    .string()
+    .trim()
+    .min(2)
+    .max(50)
+    .regex(/^[A-Z0-9_]+$/, 'Mã gói chỉ gồm chữ in hoa, số và dấu gạch dưới.'),
   name: z.string().trim().min(2).max(120),
   monthly_price: z.coerce.number().min(0).max(50_000_000),
   daily_ai_limit: z.coerce.number().int().min(0).max(100_000),
   trial_days: z.coerce.number().int().min(0).max(365).default(0),
+  plan_group: z.enum(['INDIVIDUAL', 'COMBO', 'ADDON']).optional().default('INDIVIDUAL'),
+  effective_tier: z.enum(['FREE', 'PLUS', 'PRO']).optional().default('FREE'),
+  max_seats: z.coerce.number().int().min(1).max(100).optional().default(1),
+  badge_text: z.string().trim().max(120).optional().nullable(),
   features_json: z.record(z.string(), z.unknown()).or(z.array(z.string())).optional().nullable(),
   is_active: z.boolean().optional().default(true),
 });
@@ -743,6 +792,10 @@ router.get(
           monthly_price: Number(p.monthly_price),
           daily_ai_limit: Number(p.daily_ai_limit),
           trial_days: Number(p.trial_days),
+          plan_group: String(p.plan_group || 'INDIVIDUAL'),
+          effective_tier: String(p.effective_tier || 'FREE'),
+          max_seats: Number(p.max_seats || 1),
+          badge_text: p.badge_text ? String(p.badge_text) : null,
           is_active: Boolean(p.is_active),
         })),
       });
@@ -766,15 +819,20 @@ router.post(
     const d = parsed.data;
     try {
       const [ins] = await pool.query<ResultSetHeader>(
-        `INSERT INTO subscription_plans (code, name, monthly_price, daily_ai_limit, trial_days, features_json, is_active)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO subscription_plans
+           (code, name, monthly_price, daily_ai_limit, trial_days, plan_group, effective_tier, max_seats, badge_text, features_json, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           d.code,
           d.name,
           d.monthly_price,
           d.daily_ai_limit,
           d.trial_days,
-          d.features_json ? JSON.stringify(d.features_json) : null,
+          d.plan_group,
+          d.effective_tier,
+          d.max_seats,
+          d.badge_text ?? null,
+          d.features_json ? JSON.stringify(d.features_json) : JSON.stringify({ highlights: [] }),
           d.is_active,
         ]
       );
@@ -825,6 +883,10 @@ router.put(
       if (d.monthly_price !== undefined) { updates.push('monthly_price = ?'); params.push(d.monthly_price); }
       if (d.daily_ai_limit !== undefined) { updates.push('daily_ai_limit = ?'); params.push(d.daily_ai_limit); }
       if (d.trial_days !== undefined) { updates.push('trial_days = ?'); params.push(d.trial_days); }
+      if (d.plan_group !== undefined) { updates.push('plan_group = ?'); params.push(d.plan_group); }
+      if (d.effective_tier !== undefined) { updates.push('effective_tier = ?'); params.push(d.effective_tier); }
+      if (d.max_seats !== undefined) { updates.push('max_seats = ?'); params.push(d.max_seats); }
+      if (d.badge_text !== undefined) { updates.push('badge_text = ?'); params.push(d.badge_text ?? null); }
       if (d.features_json !== undefined) {
         updates.push('features_json = ?');
         params.push(d.features_json ? JSON.stringify(d.features_json) : null);

@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
 import { authenticateJWT, requireRoles } from '../../middleware/auth';
+import { getEffectiveUserPlan } from '../../utils/subscription';
 
 const router = Router();
 
@@ -84,14 +85,30 @@ router.get(
         [studentIds]
       );
 
-      const [subs] = await pool.query<RowDataPacket[]>(
-        `SELECT s.user_id, s.status, sp.code AS plan_code, sp.name AS plan_name
+      // Kiểm tra xem bản thân Phụ huynh có gói PRO / COMBO_PRO_5 / PARENT_REPORT_ADDON đang còn hiệu lực không
+      const [parentActiveSubs] = await pool.query<RowDataPacket[]>(
+        `SELECT sp.code, sp.name, sp.effective_tier
          FROM subscriptions s
          INNER JOIN subscription_plans sp ON sp.id = s.plan_id
-         WHERE s.user_id IN (?)
-         ORDER BY FIELD(s.status, 'ACTIVE', 'TRIAL', 'EXPIRED', 'CANCELLED'), s.id DESC`,
-        [studentIds]
+         WHERE s.user_id = ?
+           AND s.status IN ('ACTIVE', 'TRIAL')
+           AND (s.expires_at IS NULL OR s.expires_at > NOW())
+         ORDER BY s.id DESC`,
+        [req.user!.id]
       );
+      const parentHasProOrAddon =
+        isSuperAdmin ||
+        parentActiveSubs.some((ps) => {
+          const c = String(ps.code).toUpperCase();
+          const et = String(ps.effective_tier || '').toUpperCase();
+          return c === 'PRO' || c === 'COMBO_PRO_5' || c === 'PARENT_REPORT_ADDON' || et === 'PRO';
+        });
+      const parentSourcePlanName =
+        parentActiveSubs.find((ps) => {
+          const c = String(ps.code).toUpperCase();
+          const et = String(ps.effective_tier || '').toUpperCase();
+          return c === 'COMBO_PRO_5' || c === 'PRO' || c === 'PARENT_REPORT_ADDON' || et === 'PRO';
+        })?.name || null;
 
       const [doneSessions] = await pool.query<RowDataPacket[]>(
         `SELECT student_id, COUNT(*) AS completed_sessions
@@ -101,22 +118,51 @@ router.get(
         [studentIds]
       );
 
-      const children = linkedStudents.map((st) => {
-        const sId = Number(st.student_id);
-        const childSub = subs.find((sub) => Number(sub.user_id) === sId) || null;
-        const doneRow = doneSessions.find((d) => Number(d.student_id) === sId);
-        return {
-          student: st,
-          subscription: childSub,
-          completed_sessions_count: Number(doneRow?.completed_sessions || 0),
-          reports: reports.filter((r) => Number(r.student_id) === sId),
-          diagnoses: diagnoses.filter((d) => Number(d.student_id) === sId),
-          reverse_proofs: reverseProofs
-            .filter((rp) => Number(rp.student_id) === sId)
-            .map((rp) => ({ ...rp, mentor_approved: Boolean(rp.mentor_approved) })),
-          contracts: contracts.filter((c) => Number(c.student_id) === sId),
-        };
-      });
+      const children = await Promise.all(
+        linkedStudents.map(async (st) => {
+          const sId = Number(st.student_id);
+          const childEffectivePlan = await getEffectiveUserPlan(pool, sId, 'STUDENT');
+          const doneRow = doneSessions.find((d) => Number(d.student_id) === sId);
+
+          const unlockedByChildPro = childEffectivePlan.effective_tier === 'PRO';
+          const advancedUnlocked = unlockedByChildPro || parentHasProOrAddon;
+
+          let advancedSource: string | null = null;
+          if (unlockedByChildPro) {
+            advancedSource =
+              childEffectivePlan.source === 'COMBO'
+                ? `Đã mở khóa qua ${childEffectivePlan.plan_name}`
+                : `Đã mở khóa qua ${childEffectivePlan.plan_name}`;
+          } else if (parentHasProOrAddon) {
+            advancedSource = parentSourcePlanName
+              ? `Đã mở khóa qua ${String(parentSourcePlanName)}`
+              : 'Đã mở khóa quyền Quản trị';
+          }
+
+          return {
+            student: st,
+            subscription: {
+              plan_code: childEffectivePlan.plan_code,
+              plan_name: childEffectivePlan.plan_name,
+              effective_tier: childEffectivePlan.effective_tier,
+              status: childEffectivePlan.status,
+              daily_ai_limit: childEffectivePlan.daily_ai_limit,
+              source: childEffectivePlan.source,
+              combo_group_id: childEffectivePlan.combo_group_id,
+              combo_group_name: childEffectivePlan.combo_group_name,
+            },
+            advanced_reports_unlocked: advancedUnlocked,
+            advanced_reports_source: advancedSource,
+            completed_sessions_count: Number(doneRow?.completed_sessions || 0),
+            reports: reports.filter((r) => Number(r.student_id) === sId),
+            diagnoses: diagnoses.filter((d) => Number(d.student_id) === sId),
+            reverse_proofs: reverseProofs
+              .filter((rp) => Number(rp.student_id) === sId)
+              .map((rp) => ({ ...rp, mentor_approved: Boolean(rp.mentor_approved) })),
+            contracts: contracts.filter((c) => Number(c.student_id) === sId),
+          };
+        })
+      );
 
       res.status(200).json({ children });
     } catch (error) {

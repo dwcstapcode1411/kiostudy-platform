@@ -22,6 +22,7 @@ import {
 import { apiFetch, ApiError, formatVnd } from '@/lib/api';
 import { getRoleHomePath, useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/ToastProvider';
+import ConfirmModal from '@/components/ui/ConfirmModal';
 
 interface BillingPlan {
   id: number;
@@ -30,11 +31,15 @@ interface BillingPlan {
   monthly_price: number;
   daily_ai_limit: number;
   trial_days: number;
+  plan_group?: 'INDIVIDUAL' | 'COMBO' | 'ADDON' | string;
+  effective_tier?: 'FREE' | 'PLUS' | 'PRO' | string;
+  max_seats?: number;
+  badge_text?: string | null;
   is_active: boolean;
   features_json: {
     badge?: string;
     highlights?: string[];
-  };
+  } | null;
 }
 
 const FAQ_ITEMS = [
@@ -62,8 +67,10 @@ export default function LandingPage() {
   const router = useRouter();
 
   const [plans, setPlans] = useState<BillingPlan[]>([]);
+  const [comboPlans, setComboPlans] = useState<BillingPlan[]>([]);
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'semester'>('monthly');
   const [subscribingCode, setSubscribingCode] = useState<string | null>(null);
+  const [pendingComboPlan, setPendingComboPlan] = useState<BillingPlan | null>(null);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   useEffect(() => {
@@ -73,7 +80,21 @@ export default function LandingPage() {
           skipAuth: true,
         });
         if (Array.isArray(res.plans)) {
-          setPlans(res.plans.filter((p) => ['FREE', 'PLUS', 'PRO'].includes(p.code)));
+          const active = res.plans.filter((p) => p.is_active);
+          setPlans(
+            active.filter(
+              (p) =>
+                p.plan_group === 'INDIVIDUAL' ||
+                (!p.plan_group && ['FREE', 'PLUS', 'PRO'].includes(p.code))
+            )
+          );
+          setComboPlans(
+            active.filter(
+              (p) =>
+                p.plan_group === 'COMBO' ||
+                ['COMBO_PLUS_5', 'COMBO_PRO_5'].includes(p.code)
+            )
+          );
         }
       } catch {
         // Keep clean fallback UI if API temporarily unreachable
@@ -82,7 +103,7 @@ export default function LandingPage() {
     void loadPlans();
   }, []);
 
-  async function handleSubscribe(planCode: string) {
+  async function handleSubscribe(planCode: string, isCombo = false) {
     if (!user) {
       router.push('/auth?tab=register');
       return;
@@ -92,10 +113,18 @@ export default function LandingPage() {
       const months = billingCycle === 'semester' ? 4 : 1;
       const res = await apiFetch<{ message: string }>('/api/billing/subscribe', {
         method: 'POST',
-        body: { plan_code: planCode, months },
+        body: {
+          plan_code: planCode,
+          months,
+          billing_cycle: billingCycle === 'semester' ? 'SEMESTER' : 'MONTHLY',
+        },
       });
       await refreshUser();
+      setPendingComboPlan(null);
       toast.success(res.message || `Đã kích hoạt gói ${planCode} thành công!`);
+      if (isCombo) {
+        router.push('/billing/combo');
+      }
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Không thể kích hoạt gói lúc này.');
     } finally {
@@ -352,32 +381,217 @@ export default function LandingPage() {
                     </ul>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={subscribingCode === plan.code || isCurrent}
-                    onClick={() => void handleSubscribe(plan.code)}
-                    className={`mt-8 w-full rounded-2xl px-4 py-3 text-xs font-extrabold transition ${
-                      isCurrent
-                        ? 'cursor-default bg-emerald-100 text-emerald-800'
-                        : isPlus
-                          ? 'bg-indigo-600 text-white shadow-md hover:bg-indigo-700'
-                          : 'bg-slate-900 text-white hover:bg-slate-800'
-                    }`}
+                    <button
+                      type="button"
+                      disabled={subscribingCode === plan.code || isCurrent}
+                      onClick={() => void handleSubscribe(plan.code, false)}
+                      className={`mt-8 w-full rounded-2xl px-4 py-3 text-xs font-extrabold transition ${
+                        isCurrent
+                          ? 'cursor-default bg-emerald-100 text-emerald-800'
+                          : isPlus
+                            ? 'bg-indigo-600 text-white shadow-md hover:bg-indigo-700'
+                            : 'bg-slate-900 text-white hover:bg-slate-800'
+                      }`}
+                    >
+                      {isCurrent
+                        ? 'Đang sử dụng'
+                        : subscribingCode === plan.code
+                          ? 'Đang kích hoạt...'
+                          : plan.code === 'FREE'
+                            ? 'Bắt đầu miễn phí'
+                            : 'Nâng cấp ngay'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Khu vực nổi bật: Combo Kết nối tri thức (Dành cho Gia đình & Nhóm 5 học sinh) */}
+            {comboPlans.length > 0 && (
+              <div className="mt-14 rounded-3xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50/90 via-sky-50/70 to-amber-50/60 p-6 shadow-sm sm:p-8">
+                <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-3 py-1 text-[11px] font-extrabold text-white">
+                      <Users className="h-3.5 w-3.5" /> COMBO KẾT NỐI TRI THỨC · 5 TÀI KHOẢN
+                    </span>
+                    <h3 className="mt-2 text-xl font-extrabold text-slate-900 sm:text-2xl">
+                      Dành cho Gia đình &amp; Nhóm 5 học sinh
+                    </h3>
+                    <p className="mt-1 text-xs text-slate-600 sm:text-sm">
+                      Chia sẻ trọn bộ đặc quyền Plus hoặc Pro cho tối đa 5 học sinh, quản lý suất
+                      linh hoạt qua email hoặc mã mời nhóm.
+                    </p>
+                  </div>
+                  <Link
+                    href="/billing/combo"
+                    className="inline-flex items-center gap-1.5 rounded-2xl border border-indigo-200 bg-white px-4 py-2 text-xs font-extrabold text-indigo-700 shadow-sm hover:bg-indigo-50"
                   >
-                    {isCurrent
-                      ? 'Đang sử dụng'
-                      : subscribingCode === plan.code
-                        ? 'Đang kích hoạt...'
-                        : plan.code === 'FREE'
-                          ? 'Bắt đầu miễn phí'
-                          : 'Nâng cấp ngay'}
-                  </button>
+                    <span>Quản lý / Nhập mã nhóm</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
                 </div>
-              );
-            })}
+
+                <div className="mt-6 grid gap-6 md:grid-cols-2">
+                  {comboPlans.map((cPlan) => {
+                    const isProCombo = cPlan.effective_tier === 'PRO' || cPlan.code === 'COMBO_PRO_5';
+                    const seats = Math.max(1, Number(cPlan.max_seats || 5));
+                    const basePrice = Number(cPlan.monthly_price || 0);
+                    const displayPrice =
+                      billingCycle === 'semester' && basePrice > 0
+                        ? Math.round(basePrice * 0.8)
+                        : basePrice;
+                    const perStudentPrice = Math.round(displayPrice / seats);
+                    const badge =
+                      cPlan.badge_text ||
+                      cPlan.features_json?.badge ||
+                      (isProCombo ? 'Mức ưu đãi nhóm lớn' : 'Tiết kiệm so với mua lẻ');
+
+                    return (
+                      <div
+                        key={cPlan.id}
+                        className={`relative flex flex-col justify-between rounded-3xl border p-6 shadow-md transition hover:-translate-y-0.5 sm:p-7 ${
+                          isProCombo
+                            ? 'border-amber-400 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white'
+                            : 'border-indigo-300 bg-white text-slate-900'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-extrabold ${
+                                isProCombo
+                                  ? 'bg-amber-400 text-slate-950'
+                                  : 'bg-emerald-100 text-emerald-800'
+                              }`}
+                            >
+                              <Sparkles className="h-3 w-3" /> {badge}
+                            </span>
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                                isProCombo
+                                  ? 'bg-white/15 text-sky-200'
+                                  : 'bg-indigo-100 text-indigo-800'
+                              }`}
+                            >
+                              Tối đa {seats} học sinh
+                            </span>
+                          </div>
+
+                          <h4 className="mt-3 text-xl font-extrabold">{cPlan.name}</h4>
+
+                          <div className="mt-3 flex flex-wrap items-baseline gap-2">
+                            <span className="text-3xl font-extrabold">
+                              {formatVnd(displayPrice)}
+                            </span>
+                            <span
+                              className={`text-xs font-semibold ${
+                                isProCombo ? 'text-indigo-200' : 'text-slate-500'
+                              }`}
+                            >
+                              / tháng
+                            </span>
+                            <span
+                              className={`rounded-xl px-2.5 py-0.5 text-xs font-extrabold ${
+                                isProCombo
+                                  ? 'bg-amber-400/20 text-amber-200'
+                                  : 'bg-sky-50 text-sky-800'
+                              }`}
+                            >
+                              ~{formatVnd(perStudentPrice)} / học sinh / tháng
+                            </span>
+                          </div>
+
+                          {billingCycle === 'semester' && basePrice > 0 && (
+                            <p
+                              className={`mt-1 text-xs font-semibold ${
+                                isProCombo ? 'text-emerald-300' : 'text-emerald-700'
+                              }`}
+                            >
+                              Thanh toán {formatVnd(displayPrice * 4)} / học kỳ 4 tháng (tiết kiệm
+                              20%)
+                            </p>
+                          )}
+
+                          <div
+                            className={`mt-4 inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold ${
+                              isProCombo
+                                ? 'bg-white/10 text-amber-200 ring-1 ring-white/15'
+                                : 'bg-indigo-50 text-indigo-800'
+                            }`}
+                          >
+                            <BrainCircuit className="h-3.5 w-3.5" />
+                            <span>
+                              {cPlan.daily_ai_limit} lượt AI/ngày cho từng thành viên (Bậc{' '}
+                              {cPlan.effective_tier || (isProCombo ? 'PRO' : 'PLUS')})
+                            </span>
+                          </div>
+
+                          <ul className="mt-5 space-y-2.5">
+                            {(cPlan.features_json?.highlights || []).map((item, idx) => (
+                              <li
+                                key={idx}
+                                className={`flex items-start gap-2 text-xs leading-relaxed ${
+                                  isProCombo ? 'text-indigo-100' : 'text-slate-700'
+                                }`}
+                              >
+                                <CheckCircle2
+                                  className={`mt-0.5 h-4 w-4 shrink-0 ${
+                                    isProCombo ? 'text-amber-400' : 'text-emerald-600'
+                                  }`}
+                                />
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={subscribingCode === cPlan.code}
+                          onClick={() => {
+                            if (!user) {
+                              router.push('/auth?tab=register');
+                              return;
+                            }
+                            setPendingComboPlan(cPlan);
+                          }}
+                          className={`mt-7 inline-flex w-full items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-xs font-extrabold shadow-md transition ${
+                            isProCombo
+                              ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                              : 'bg-indigo-600 text-white hover:bg-indigo-700'
+                          }`}
+                        >
+                          <span>
+                            {subscribingCode === cPlan.code
+                              ? 'Đang kích hoạt Combo...'
+                              : 'Đăng ký Combo ngay'}
+                          </span>
+                          <ArrowRight className="h-4 w-4" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      </section>
+        </section>
+
+        <ConfirmModal
+          open={Boolean(pendingComboPlan)}
+          title={`Đăng ký ${pendingComboPlan?.name || 'Gói Combo'}?`}
+          description={
+            pendingComboPlan
+              ? `Gói cấp quyền bậc ${pendingComboPlan.effective_tier || 'PLUS'} (${pendingComboPlan.daily_ai_limit} lượt AI/ngày/tài khoản) cho tối đa ${pendingComboPlan.max_seats || 5} học sinh. Sau khi xác nhận, bạn sẽ được chuyển ngay tới trang thiết lập 5 thành viên và lấy mã mời nhóm.`
+              : ''
+          }
+          confirmText="Xác nhận kích hoạt Combo"
+          loading={Boolean(subscribingCode)}
+          onConfirm={() => {
+            if (pendingComboPlan) void handleSubscribe(pendingComboPlan.code, true);
+          }}
+          onCancel={() => setPendingComboPlan(null)}
+        />
 
       {/* FAQ Accordion */}
       <section className="mx-auto max-w-4xl px-4 py-16 sm:px-6">

@@ -1026,6 +1026,8 @@ function AdminPortalContent() {
                   <option value="FREE">FREE</option>
                   <option value="PLUS">PLUS</option>
                   <option value="PRO">PRO</option>
+                  <option value="COMBO_PLUS_5">COMBO_PLUS_5 (Combo Plus 5 HS)</option>
+                  <option value="COMBO_PRO_5">COMBO_PRO_5 (Combo Pro 5 HS)</option>
                   <option value="PARENT_REPORT_ADDON">PARENT_REPORT_ADDON</option>
                 </select>
               </div>

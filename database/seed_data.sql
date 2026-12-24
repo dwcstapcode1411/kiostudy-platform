@@ -261,18 +261,22 @@ INSERT INTO masked_messages (id, channel_key, sender_id, receiver_id, content_sa
 (1, 'contract_1', 1, 4, 'Em chào anh Khôi ạ, tối nay mình học trên phòng online nhé! [ĐÃ CHE SĐT ĐỂ BẢO MẬT]', TRUE),
 (2, 'contract_1', 4, 1, 'Chào Bảo Châu, anh đã nhận được bản chẩn đoán AI của em. 20h mình bắt đầu trên phòng KIOSTUDY nhé!', FALSE);
 
--- 15. Subscription Plans (5 gói chuẩn hồ sơ) & Subscriptions
-INSERT INTO subscription_plans (id, code, name, monthly_price, daily_ai_limit, trial_days, features_json, is_active) VALUES
-(1, 'FREE', 'Gói Miễn Phí (Trải nghiệm 14 ngày)', 0.00, 5, 14,
+-- 15. Subscription Plans (bao gồm 2 gói Combo 5 tài khoản) & Subscriptions
+INSERT INTO subscription_plans (id, code, name, monthly_price, daily_ai_limit, trial_days, plan_group, effective_tier, max_seats, badge_text, features_json, is_active) VALUES
+(1, 'FREE', 'Gói Miễn Phí (Trải nghiệm 14 ngày)', 0.00, 5, 14, 'INDIVIDUAL', 'FREE', 1, 'Khởi đầu',
 '{"badge":"Khởi đầu","highlights":["5 lượt sử dụng AI/ngày","Học nhóm Pomodoro & Matching 1:1","Kho học liệu cơ bản GDPT 2018","Trải nghiệm mở rộng 14 ngày"]}', TRUE),
-(2, 'PLUS', 'Gói KIOSTUDY Plus', 99000.00, 50, 0,
-'{"badge":"Phổ biến","highlights":["50 lượt sử dụng AI/ngày","Mở khóa tủ đồ Avatar & đề luyện thi Plus","Flashcard 3D & Minigame ôn tập","Ưu tiên ghép đôi bạn học cùng mục tiêu"]}', TRUE),
-(3, 'PRO', 'Gói KIOSTUDY Pro (Đồng hành 1-1)', 399000.00, 100, 0,
+(2, 'PLUS', 'Gói KIOSTUDY Plus', 99000.00, 50, 0, 'INDIVIDUAL', 'PLUS', 1, 'Phổ biến nhất',
+'{"badge":"Phổ biến nhất","highlights":["50 lượt sử dụng AI/ngày","Mở khóa tủ đồ Avatar & đề luyện thi Plus","Flashcard 3D & Minigame ôn tập","Ưu tiên ghép đôi bạn học cùng mục tiêu"]}', TRUE),
+(3, 'PRO', 'Gói KIOSTUDY Pro (Đồng hành 1-1)', 399000.00, 100, 0, 'INDIVIDUAL', 'PRO', 1, 'Toàn diện',
 '{"badge":"Toàn diện","highlights":["100 lượt sử dụng AI/ngày","Mở khóa toàn bộ tủ đồ & kho đề Pro","Tặng 1 buổi học thử Cố vấn đã xác thực 3 bước","Báo cáo tiến độ chuyên sâu cho Phụ huynh"]}', TRUE),
-(4, 'PARENT_REPORT_ADDON', 'Gói Add-on Báo Cáo Phụ Huynh', 49000.00, 0, 0,
+(4, 'PARENT_REPORT_ADDON', 'Gói Add-on Báo Cáo Phụ Huynh', 49000.00, 0, 0, 'ADDON', 'FREE', 1, 'Phụ huynh',
 '{"badge":"Phụ huynh","highlights":["Theo dõi 3 chỉ số lỗ hổng kiến thức hàng tuần","Xem điểm Bằng chứng ngược sau mỗi buổi học","Nhận cảnh báo sớm nguy cơ hổng kiến thức"]}', TRUE),
-(5, 'B2B_CLASS', 'Gói Lớp Học / Trường Học (B2B – Chờ kích hoạt)', 0.00, 100, 30,
-'{"badge":"B2B School","status":"PENDING_ACTIVATION","highlights":["Dashboard Ban chuyên môn nhà trường","Kiểm duyệt học liệu & đề thi nội bộ","Theo dõi tiến độ theo lớp (VD: 10A5 THPT Phan Huy Chú)"]}', FALSE);
+(5, 'B2B_CLASS', 'Gói Lớp Học / Trường Học (B2B – Chờ kích hoạt)', 0.00, 100, 30, 'ADDON', 'PLUS', 1, 'B2B School',
+'{"badge":"B2B School","status":"PENDING_ACTIVATION","highlights":["Dashboard Ban chuyên môn nhà trường","Kiểm duyệt học liệu & đề thi nội bộ","Theo dõi tiến độ theo lớp (VD: 10A5 THPT Phan Huy Chú)"]}', FALSE),
+(6, 'COMBO_PLUS_5', 'Combo Kết nối tri thức Plus', 345000.00, 50, 0, 'COMBO', 'PLUS', 5, 'Tiết kiệm so với mua lẻ',
+'{"badge":"Tiết kiệm so với mua lẻ","highlights":["Cấp quyền sử dụng cho tối đa 5 tài khoản học sinh trong cùng gia đình hoặc nhóm bạn thân (tính năng tương đương gói Plus)","50 lượt sử dụng AI/ngày cho từng thành viên","Mở khóa toàn bộ kho đề luyện thi 6–12 & tủ đồ Avatar Plus (gồm Khung vòng đấu trường Quiz)","Quản lý 5 suất thành viên & chia sẻ mã mời nhóm linh hoạt"]}', TRUE),
+(7, 'COMBO_PRO_5', 'Combo Kết nối tri thức Pro', 1785000.00, 100, 0, 'COMBO', 'PRO', 5, 'Mức ưu đãi nhóm lớn',
+'{"badge":"Mức ưu đãi nhóm lớn","highlights":["Cấp quyền cho 5 tài khoản học sinh với đầy đủ tính năng cố vấn 1-1 và hệ thống báo cáo chuyên sâu gửi riêng cho phụ huynh","100 lượt sử dụng AI/ngày cho từng thành viên","Đầy đủ tính năng Cố vấn 1-1 xác thực 3 bước & Hợp đồng 3 bên","Hệ thống báo cáo tiến bộ 3 trục chuyên sâu tự động mở khóa riêng cho phụ huynh từng thành viên","Mở khóa toàn bộ kho đề 6–12, tủ đồ Avatar & ưu tiên hỗ trợ nhóm"]}', TRUE);
 
 INSERT INTO subscriptions (id, user_id, plan_id, status, started_at, expires_at) VALUES
 (1, 1, 1, 'TRIAL', NOW(), DATE_ADD(NOW(), INTERVAL 14 DAY)),

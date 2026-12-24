@@ -2,29 +2,117 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
-import { authenticateJWT, writeAuditLog } from '../../middleware/auth';
+import { authenticateJWT, requireRoles, writeAuditLog } from '../../middleware/auth';
+import {
+  generateUniqueComboInviteCode,
+  provisionComboGroupInTransaction,
+} from '../../utils/comboHelper';
+import { sendNotification } from '../../utils/notify';
 
 const router = Router();
 
 const subscribeSchema = z.object({
-  plan_code: z.enum(['FREE', 'PLUS', 'PRO', 'PARENT_REPORT_ADDON']),
-  months: z.coerce.number().int().min(1).max(12).optional().default(1),
+  plan_code: z.string().trim().min(2).max(50),
+  months: z.coerce.number().int().min(1).max(12).optional(),
+  billing_cycle: z.enum(['MONTHLY', 'SEMESTER']).optional().default('MONTHLY'),
+  group_name: z.string().trim().max(120).optional().nullable(),
 });
+
+const addMemberSchema = z.object({
+  email: z.string().trim().email('Email học sinh không đúng định dạng.').max(191),
+});
+
+const joinComboSchema = z.object({
+  invite_code: z.string().trim().min(4, 'Mã mời nhóm không hợp lệ.').max(24),
+});
+
+const updateComboGroupSchema = z.object({
+  group_name: z.string().trim().min(2).max(120).optional(),
+  regenerate_invite_code: z.boolean().optional(),
+});
+
+function parseAvatarJson(raw: unknown): Record<string, number> | null {
+  if (!raw) return null;
+  if (typeof raw === 'object') return raw as Record<string, number>;
+  if (typeof raw === 'string') {
+    try {
+      return JSON.parse(raw) as Record<string, number>;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+async function fetchComboGroupMembers(groupIds: number[]) {
+  if (groupIds.length === 0) return new Map<number, Array<Record<string, unknown>>>();
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT cgm.group_id, cgm.student_id, cgm.joined_at, cgm.added_by,
+            u.full_name, u.email, u.school_name,
+            sp.grade_level, sp.avatar_json,
+            (SELECT COUNT(*)
+               FROM parent_student_links psl
+               WHERE psl.student_id = cgm.student_id AND psl.status = 'LINKED' AND psl.parent_id IS NOT NULL) AS linked_parents_count
+     FROM combo_group_members cgm
+     INNER JOIN users u ON u.id = cgm.student_id
+     LEFT JOIN student_profiles sp ON sp.user_id = cgm.student_id
+     WHERE cgm.group_id IN (?)
+     ORDER BY cgm.joined_at ASC, cgm.id ASC`,
+    [groupIds]
+  );
+
+  const map = new Map<number, Array<Record<string, unknown>>>();
+  for (const r of rows) {
+    const gId = Number(r.group_id);
+    const list = map.get(gId) || [];
+    list.push({
+      student_id: Number(r.student_id),
+      full_name: String(r.full_name),
+      email: String(r.email),
+      school_name: r.school_name ? String(r.school_name) : null,
+      grade_level: Number(r.grade_level || 10),
+      avatar_json: parseAvatarJson(r.avatar_json),
+      linked_parents_count: Number(r.linked_parents_count || 0),
+      joined_at: r.joined_at,
+    });
+    map.set(gId, list);
+  }
+  return map;
+}
 
 // GET /api/billing/plans
 router.get('/plans', async (_req: Request, res: Response): Promise<void> => {
   try {
     const [plans] = await pool.query<RowDataPacket[]>(
-      `SELECT id, code, name, monthly_price, daily_ai_limit, trial_days, features_json, is_active
+      `SELECT id, code, name, monthly_price, daily_ai_limit, trial_days,
+              plan_group, effective_tier, max_seats, badge_text,
+              features_json, is_active
        FROM subscription_plans
        ORDER BY id ASC`
     );
     res.status(200).json({
-      plans: plans.map((p) => ({
-        ...p,
-        monthly_price: Number(p.monthly_price),
-        is_active: Boolean(p.is_active),
-      })),
+      plans: plans.map((p) => {
+        let features = p.features_json;
+        if (typeof features === 'string') {
+          try {
+            features = JSON.parse(features);
+          } catch {
+            features = null;
+          }
+        }
+        return {
+          ...p,
+          monthly_price: Number(p.monthly_price),
+          daily_ai_limit: Number(p.daily_ai_limit),
+          trial_days: Number(p.trial_days),
+          plan_group: String(p.plan_group || 'INDIVIDUAL'),
+          effective_tier: String(p.effective_tier || 'FREE'),
+          max_seats: Number(p.max_seats || 1),
+          badge_text: p.badge_text ? String(p.badge_text) : null,
+          features_json: features,
+          is_active: Boolean(p.is_active),
+        };
+      }),
     });
   } catch (error) {
     console.error('[billing/plans] Error:', error);
@@ -32,7 +120,7 @@ router.get('/plans', async (_req: Request, res: Response): Promise<void> => {
   }
 });
 
-// POST /api/billing/subscribe — Đăng ký / nâng cấp gói bằng MySQL Transaction (SELECT FOR UPDATE)
+// POST /api/billing/subscribe — Đăng ký / nâng cấp gói cá nhân hoặc Combo 5 tài khoản bằng MySQL Transaction
 router.post(
   '/subscribe',
   authenticateJWT,
@@ -46,7 +134,11 @@ router.post(
       return;
     }
 
-    const { plan_code, months } = parsed.data;
+    const planCode = parsed.data.plan_code.toUpperCase();
+    const billingCycle = parsed.data.billing_cycle;
+    const months = parsed.data.months ?? (billingCycle === 'SEMESTER' ? 4 : 1);
+    const customGroupName = parsed.data.group_name;
+
     let conn: PoolConnection | null = null;
     try {
       conn = await pool.getConnection();
@@ -54,24 +146,26 @@ router.post(
 
       const [planRows] = await conn.query<RowDataPacket[]>(
         `SELECT * FROM subscription_plans WHERE code = ? LIMIT 1`,
-        [plan_code]
+        [planCode]
       );
       if (planRows.length === 0 || !planRows[0].is_active) {
         await conn.rollback();
         conn.release();
-        res.status(404).json({ error: `Gói cước ${plan_code} hiện chưa khả dụng.` });
+        res.status(404).json({ error: `Gói cước ${planCode} hiện chưa khả dụng.` });
         return;
       }
 
       const plan = planRows[0];
+      const isCombo = String(plan.plan_group || '').toUpperCase() === 'COMBO' || Number(plan.max_seats || 1) > 1;
+      const maxSeats = Math.max(1, Number(plan.max_seats || 1));
 
-      // Khóa các subscription hiện tại của user
+      // Khóa các subscription cá nhân hiện tại của user (với gói không phải Combo thì hết hạn gói cũ)
       const [oldSubs] = await conn.query<RowDataPacket[]>(
         `SELECT id, plan_id, status FROM subscriptions WHERE user_id = ? FOR UPDATE`,
         [req.user!.id]
       );
 
-      if (oldSubs.length > 0) {
+      if (!isCombo && oldSubs.length > 0) {
         await conn.query(
           `UPDATE subscriptions
            SET status = 'EXPIRED'
@@ -80,10 +174,17 @@ router.post(
         );
       }
 
-      const isFree = plan_code === 'FREE';
+      const isFree = planCode === 'FREE';
       const subStatus = isFree ? 'TRIAL' : 'ACTIVE';
-      const durationDays = isFree ? Number(plan.trial_days || 14) : months * 30;
-      const totalAmount = Number((Number(plan.monthly_price) * months).toFixed(2));
+      const durationDays = isFree
+        ? Number(plan.trial_days || 14)
+        : billingCycle === 'SEMESTER' && !parsed.data.months
+          ? 180
+          : months * 30;
+      const discountFactor = billingCycle === 'SEMESTER' && !isFree ? 0.8 : 1;
+      const totalAmount = Number(
+        (Number(plan.monthly_price) * months * discountFactor).toFixed(2)
+      );
 
       const [subRes] = await conn.query<ResultSetHeader>(
         `INSERT INTO subscriptions (user_id, plan_id, status, started_at, expires_at)
@@ -99,9 +200,46 @@ router.post(
           txCode,
           req.user!.id,
           totalAmount,
-          `Đăng ký gói ${plan.name} (${isFree ? `${durationDays} ngày dùng thử` : `${months} tháng`})`,
+          `Đăng ký ${plan.name} (${
+            isFree
+              ? `${durationDays} ngày dùng thử`
+              : billingCycle === 'SEMESTER'
+                ? `Học kỳ – tiết kiệm 20%`
+                : `${months} tháng`
+          })`,
         ]
       );
+
+      let comboGroupPayload: Record<string, unknown> | null = null;
+      let autoAddedIds: number[] = [];
+
+      if (isCombo) {
+        const provisioned = await provisionComboGroupInTransaction(conn, {
+          subscriptionId: subRes.insertId,
+          ownerId: req.user!.id,
+          ownerRole: req.user!.role,
+          ownerName: req.user!.full_name,
+          planId: Number(plan.id),
+          planCode,
+          planName: String(plan.name),
+          maxSeats,
+          durationDays,
+          customGroupName,
+        });
+        autoAddedIds = provisioned.auto_added_student_ids;
+        comboGroupPayload = {
+          id: provisioned.group_id,
+          subscription_id: subRes.insertId,
+          plan_code: planCode,
+          plan_name: String(plan.name),
+          effective_tier: String(plan.effective_tier || 'PLUS'),
+          group_name: provisioned.group_name,
+          invite_code: provisioned.invite_code,
+          max_seats: provisioned.max_seats,
+          status: 'ACTIVE',
+          expires_at: provisioned.expires_at,
+        };
+      }
 
       await conn.commit();
       conn.release();
@@ -109,29 +247,64 @@ router.post(
 
       await writeAuditLog({
         userId: req.user!.id,
-        action: 'SUBSCRIBE_PLAN',
-        targetTable: 'subscriptions',
-        targetId: subRes.insertId,
+        action: isCombo ? 'SUBSCRIBE_COMBO_PLAN' : 'SUBSCRIBE_PLAN',
+        targetTable: isCombo ? 'combo_groups' : 'subscriptions',
+        targetId: comboGroupPayload ? Number(comboGroupPayload.id) : subRes.insertId,
         newValue: {
-          plan_code,
+          plan_code: planCode,
           status: subStatus,
           months,
+          billing_cycle: billingCycle,
           amount: totalAmount,
           tx_code: txCode,
+          ...(comboGroupPayload ? { invite_code: comboGroupPayload.invite_code, max_seats: maxSeats } : {}),
         },
       });
+
+      if (comboGroupPayload) {
+        void sendNotification({
+          userId: req.user!.id,
+          type: 'SYSTEM',
+          title: `Kích hoạt thành công ${plan.name}!`,
+          body: `Nhóm 5 tài khoản đã sẵn sàng. Mã mời nhóm của bạn là ${comboGroupPayload.invite_code}. Bấm để quản lý và thêm thành viên ngay!`,
+          linkUrl: '/billing/combo',
+          createdBy: req.user!.id,
+        });
+
+        for (const sId of autoAddedIds) {
+          if (sId !== req.user!.id) {
+            void sendNotification({
+              userId: sId,
+              type: 'SYSTEM',
+              title: `Bạn vừa được cấp quyền ${plan.name}!`,
+              body: `${req.user!.full_name} đã kích hoạt ${plan.name} và tự động gán 1 suất thành viên cho tài khoản của bạn.`,
+              linkUrl: '/billing/combo',
+              createdBy: req.user!.id,
+            });
+          }
+        }
+      }
+
+      const membersMap = comboGroupPayload
+        ? await fetchComboGroupMembers([Number(comboGroupPayload.id)])
+        : new Map();
+      const members = comboGroupPayload
+        ? membersMap.get(Number(comboGroupPayload.id)) || []
+        : [];
 
       res.status(201).json({
         message: `Đã kích hoạt ${plan.name} thành công!`,
         subscription: {
           id: subRes.insertId,
-          plan_code,
+          plan_code: planCode,
           plan_name: String(plan.name),
+          effective_tier: String(plan.effective_tier || 'FREE'),
           status: subStatus,
           duration_days: durationDays,
           amount_paid: totalAmount,
           tx_code: txCode,
         },
+        ...(comboGroupPayload ? { combo_group: comboGroupPayload, members } : {}),
       });
     } catch (error) {
       if (conn) {
@@ -140,6 +313,523 @@ router.post(
       }
       console.error('[billing/subscribe] Error:', error);
       res.status(500).json({ error: 'Không thể nâng cấp gói cước lúc này.' });
+    }
+  }
+);
+
+// ============================================================================
+// QUẢN LÝ NHÓM COMBO 5 TÀI KHOẢN (/api/billing/combo/*)
+// ============================================================================
+
+// GET /api/billing/combo/mine
+router.get(
+  '/combo/mine',
+  authenticateJWT,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const userId = req.user!.id;
+
+      const [ownedRows] = await pool.query<RowDataPacket[]>(
+        `SELECT cg.id, cg.subscription_id, cg.owner_id, cg.group_name, cg.invite_code,
+                cg.max_seats, cg.status, cg.expires_at, cg.created_at,
+                sp.code AS plan_code, sp.name AS plan_name, sp.effective_tier,
+                sp.daily_ai_limit, sp.monthly_price, sp.badge_text
+         FROM combo_groups cg
+         INNER JOIN subscription_plans sp ON sp.id = cg.plan_id
+         WHERE cg.owner_id = ?
+         ORDER BY FIELD(cg.status, 'ACTIVE', 'EXPIRED', 'CANCELLED'), cg.expires_at DESC, cg.id DESC`,
+        [userId]
+      );
+
+      const ownedIds = ownedRows.map((r) => Number(r.id));
+      const membersMap = await fetchComboGroupMembers(ownedIds);
+
+      const ownedGroups = ownedRows.map((r) => {
+        const members = membersMap.get(Number(r.id)) || [];
+        return {
+          id: Number(r.id),
+          subscription_id: Number(r.subscription_id),
+          owner_id: Number(r.owner_id),
+          group_name: String(r.group_name),
+          invite_code: String(r.invite_code),
+          max_seats: Number(r.max_seats || 5),
+          used_seats: members.length,
+          status: String(r.status),
+          expires_at: r.expires_at,
+          created_at: r.created_at,
+          plan_code: String(r.plan_code),
+          plan_name: String(r.plan_name),
+          effective_tier: String(r.effective_tier || 'PLUS'),
+          daily_ai_limit: Number(r.daily_ai_limit || 50),
+          monthly_price: Number(r.monthly_price || 0),
+          badge_text: r.badge_text ? String(r.badge_text) : null,
+          members,
+        };
+      });
+
+      const [joinedRows] = await pool.query<RowDataPacket[]>(
+        `SELECT cg.id, cg.owner_id, cg.group_name, cg.invite_code, cg.max_seats,
+                cg.status, cg.expires_at, cgm.joined_at,
+                owner_u.full_name AS owner_name, owner_u.email AS owner_email,
+                sp.code AS plan_code, sp.name AS plan_name, sp.effective_tier, sp.daily_ai_limit,
+                (SELECT COUNT(*) FROM combo_group_members x WHERE x.group_id = cg.id) AS used_seats
+         FROM combo_group_members cgm
+         INNER JOIN combo_groups cg ON cg.id = cgm.group_id
+         INNER JOIN users owner_u ON owner_u.id = cg.owner_id
+         INNER JOIN subscription_plans sp ON sp.id = cg.plan_id
+         WHERE cgm.student_id = ?
+           AND cg.status = 'ACTIVE'
+           AND cg.expires_at > NOW()
+         ORDER BY CASE sp.effective_tier WHEN 'PRO' THEN 3 WHEN 'PLUS' THEN 2 ELSE 1 END DESC, cg.expires_at DESC
+         LIMIT 1`,
+        [userId]
+      );
+
+      const joinedGroup = joinedRows[0]
+        ? {
+            id: Number(joinedRows[0].id),
+            owner_id: Number(joinedRows[0].owner_id),
+            owner_name: String(joinedRows[0].owner_name),
+            owner_email: String(joinedRows[0].owner_email),
+            group_name: String(joinedRows[0].group_name),
+            max_seats: Number(joinedRows[0].max_seats || 5),
+            used_seats: Number(joinedRows[0].used_seats || 1),
+            status: String(joinedRows[0].status),
+            expires_at: joinedRows[0].expires_at,
+            joined_at: joinedRows[0].joined_at,
+            plan_code: String(joinedRows[0].plan_code),
+            plan_name: String(joinedRows[0].plan_name),
+            effective_tier: String(joinedRows[0].effective_tier || 'PLUS'),
+            daily_ai_limit: Number(joinedRows[0].daily_ai_limit || 50),
+          }
+        : null;
+
+      res.status(200).json({
+        owned_groups: ownedGroups,
+        joined_group: joinedGroup,
+      });
+    } catch (error) {
+      console.error('[billing/combo/mine] GET Error:', error);
+      res.status(500).json({ error: 'Không thể tải thông tin Nhóm Combo.' });
+    }
+  }
+);
+
+// POST /api/billing/combo/:groupId/members — Chủ nhóm thêm học sinh bằng email (SELECT ... FOR UPDATE)
+router.post(
+  '/combo/:groupId/members',
+  authenticateJWT,
+  async (req: Request, res: Response): Promise<void> => {
+    const groupId = Number(req.params.groupId);
+    if (!Number.isInteger(groupId) || groupId <= 0) {
+      res.status(400).json({ error: 'Mã nhóm Combo không hợp lệ.' });
+      return;
+    }
+
+    const parsed = addMemberSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Email học sinh không hợp lệ.',
+        details: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+
+    const targetEmail = parsed.data.email.toLowerCase();
+    let conn: PoolConnection | null = null;
+
+    try {
+      conn = await pool.getConnection();
+      await conn.beginTransaction();
+
+      const [grpRows] = await conn.query<RowDataPacket[]>(
+        `SELECT cg.*, sp.name AS plan_name, sp.code AS plan_code, sp.effective_tier
+         FROM combo_groups cg
+         INNER JOIN subscription_plans sp ON sp.id = cg.plan_id
+         WHERE cg.id = ?
+         FOR UPDATE`,
+        [groupId]
+      );
+
+      if (grpRows.length === 0) {
+        await conn.rollback();
+        conn.release();
+        res.status(404).json({ error: 'Không tìm thấy nhóm Combo.' });
+        return;
+      }
+
+      const grp = grpRows[0];
+      if (Number(grp.owner_id) !== req.user!.id && req.user!.role !== 'SUPER_ADMIN') {
+        await conn.rollback();
+        conn.release();
+        res.status(403).json({ error: 'Chỉ chủ nhóm mới có quyền thêm thành viên.' });
+        return;
+      }
+
+      if (grp.status !== 'ACTIVE' || new Date(grp.expires_at).getTime() <= Date.now()) {
+        await conn.rollback();
+        conn.release();
+        res.status(400).json({ error: 'Gói Combo này đã hết hạn hoặc bị hủy.' });
+        return;
+      }
+
+      const [userRows] = await conn.query<RowDataPacket[]>(
+        `SELECT u.id, u.full_name, u.email, u.is_active, r.code AS role_code
+         FROM users u
+         INNER JOIN roles r ON r.id = u.role_id
+         WHERE LOWER(u.email) = ?
+         LIMIT 1`,
+        [targetEmail]
+      );
+
+      if (userRows.length === 0) {
+        await conn.rollback();
+        conn.release();
+        res.status(404).json({ error: `Không tìm thấy tài khoản với email ${targetEmail}.` });
+        return;
+      }
+
+      const targetUser = userRows[0];
+      if (String(targetUser.role_code) !== 'STUDENT') {
+        await conn.rollback();
+        conn.release();
+        res.status(400).json({ error: 'Suất thành viên Combo chỉ cấp cho tài khoản Học sinh (STUDENT).' });
+        return;
+      }
+
+      if (!targetUser.is_active) {
+        await conn.rollback();
+        conn.release();
+        res.status(400).json({ error: 'Tài khoản học sinh này hiện đang bị khóa.' });
+        return;
+      }
+
+      const [existingMembers] = await conn.query<RowDataPacket[]>(
+        `SELECT student_id FROM combo_group_members WHERE group_id = ?`,
+        [groupId]
+      );
+
+      if (existingMembers.some((m) => Number(m.student_id) === Number(targetUser.id))) {
+        await conn.rollback();
+        conn.release();
+        res.status(409).json({ error: `Học sinh ${targetUser.full_name} đã có trong nhóm này rồi.` });
+        return;
+      }
+
+      const maxSeats = Number(grp.max_seats || 5);
+      if (existingMembers.length >= maxSeats) {
+        await conn.rollback();
+        conn.release();
+        res.status(400).json({
+          code: 'COMBO_SEATS_FULL',
+          error: `Nhóm đã sử dụng đủ ${maxSeats}/${maxSeats} suất thành viên. Hãy gỡ bớt 1 suất trống trước khi thêm mới.`,
+        });
+        return;
+      }
+
+      await conn.query(
+        `INSERT INTO combo_group_members (group_id, student_id, added_by)
+         VALUES (?, ?, ?)`,
+        [groupId, targetUser.id, req.user!.id]
+      );
+
+      await conn.commit();
+      conn.release();
+      conn = null;
+
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'COMBO_ADD_MEMBER',
+        targetTable: 'combo_group_members',
+        targetId: `${groupId}:${targetUser.id}`,
+        newValue: { group_id: groupId, student_id: targetUser.id, email: targetUser.email },
+      });
+
+      void sendNotification({
+        userId: Number(targetUser.id),
+        type: 'SYSTEM',
+        title: `Bạn vừa được cấp quyền ${grp.plan_name}!`,
+        body: `${req.user!.full_name} vừa thêm bạn vào nhóm "${grp.group_name}". Quyền lợi ${grp.effective_tier} đã được kích hoạt tự động cho tài khoản của bạn!`,
+        linkUrl: '/billing/combo',
+        createdBy: req.user!.id,
+      });
+
+      const membersMap = await fetchComboGroupMembers([groupId]);
+      res.status(201).json({
+        message: `Đã cấp quyền ${grp.plan_name} cho em ${targetUser.full_name}!`,
+        members: membersMap.get(groupId) || [],
+      });
+    } catch (error) {
+      if (conn) {
+        await conn.rollback();
+        conn.release();
+      }
+      console.error('[billing/combo/:groupId/members] POST Error:', error);
+      res.status(500).json({ error: 'Không thể thêm thành viên vào nhóm Combo.' });
+    }
+  }
+);
+
+// POST /api/billing/combo/join — Học sinh tự tham gia nhóm bằng mã mời (SELECT ... FOR UPDATE)
+router.post(
+  '/combo/join',
+  authenticateJWT,
+  requireRoles('STUDENT'),
+  async (req: Request, res: Response): Promise<void> => {
+    const parsed = joinComboSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Mã mời nhóm không hợp lệ.' });
+      return;
+    }
+
+    const inviteCode = parsed.data.invite_code.toUpperCase();
+    let conn: PoolConnection | null = null;
+
+    try {
+      conn = await pool.getConnection();
+      await conn.beginTransaction();
+
+      const [grpRows] = await conn.query<RowDataPacket[]>(
+        `SELECT cg.*, sp.name AS plan_name, sp.code AS plan_code, sp.effective_tier
+         FROM combo_groups cg
+         INNER JOIN subscription_plans sp ON sp.id = cg.plan_id
+         WHERE UPPER(cg.invite_code) = ?
+         FOR UPDATE`,
+        [inviteCode]
+      );
+
+      if (grpRows.length === 0) {
+        await conn.rollback();
+        conn.release();
+        res.status(404).json({ error: `Không tìm thấy nhóm Combo với mã mời "${inviteCode}".` });
+        return;
+      }
+
+      const grp = grpRows[0];
+      if (grp.status !== 'ACTIVE' || new Date(grp.expires_at).getTime() <= Date.now()) {
+        await conn.rollback();
+        conn.release();
+        res.status(400).json({ error: 'Nhóm Combo này đã hết hạn sử dụng.' });
+        return;
+      }
+
+      const [existingMembers] = await conn.query<RowDataPacket[]>(
+        `SELECT student_id FROM combo_group_members WHERE group_id = ?`,
+        [grp.id]
+      );
+
+      if (existingMembers.some((m) => Number(m.student_id) === req.user!.id)) {
+        await conn.rollback();
+        conn.release();
+        res.status(409).json({ error: 'Bạn đã là thành viên của nhóm Combo này rồi.' });
+        return;
+      }
+
+      const maxSeats = Number(grp.max_seats || 5);
+      if (existingMembers.length >= maxSeats) {
+        await conn.rollback();
+        conn.release();
+        res.status(400).json({
+          code: 'COMBO_SEATS_FULL',
+          error: `Nhóm "${grp.group_name}" đã kín đủ ${maxSeats}/${maxSeats} suất thành viên.`,
+        });
+        return;
+      }
+
+      await conn.query(
+        `INSERT INTO combo_group_members (group_id, student_id, added_by)
+         VALUES (?, ?, ?)`,
+        [grp.id, req.user!.id, req.user!.id]
+      );
+
+      await conn.commit();
+      conn.release();
+      conn = null;
+
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'COMBO_JOIN_BY_CODE',
+        targetTable: 'combo_group_members',
+        targetId: `${grp.id}:${req.user!.id}`,
+        newValue: { group_id: grp.id, invite_code: inviteCode },
+      });
+
+      void sendNotification({
+        userId: req.user!.id,
+        type: 'SYSTEM',
+        title: `Bạn đã tham gia ${grp.plan_name}!`,
+        body: `Quyền lợi ${grp.effective_tier} từ nhóm "${grp.group_name}" đã được kích hoạt tức thì cho tài khoản của bạn.`,
+        linkUrl: '/billing/combo',
+      });
+
+      if (Number(grp.owner_id) !== req.user!.id) {
+        void sendNotification({
+          userId: Number(grp.owner_id),
+          type: 'SOCIAL',
+          title: `${req.user!.full_name} vừa tham gia nhóm ${grp.group_name}`,
+          body: `Nhóm của bạn hiện đã dùng ${existingMembers.length + 1}/${maxSeats} suất thành viên.`,
+          linkUrl: '/billing/combo',
+          createdBy: req.user!.id,
+        });
+      }
+
+      res.status(200).json({
+        message: `Đã tham gia thành công nhóm "${grp.group_name}" (${grp.plan_name})!`,
+        group: {
+          id: Number(grp.id),
+          group_name: String(grp.group_name),
+          plan_code: String(grp.plan_code),
+          plan_name: String(grp.plan_name),
+          effective_tier: String(grp.effective_tier || 'PLUS'),
+          expires_at: grp.expires_at,
+        },
+      });
+    } catch (error) {
+      if (conn) {
+        await conn.rollback();
+        conn.release();
+      }
+      console.error('[billing/combo/join] POST Error:', error);
+      res.status(500).json({ error: 'Không thể tham gia nhóm Combo lúc này.' });
+    }
+  }
+);
+
+// DELETE /api/billing/combo/:groupId/members/:studentId — Gỡ thành viên hoặc tự rời nhóm
+router.delete(
+  '/combo/:groupId/members/:studentId',
+  authenticateJWT,
+  async (req: Request, res: Response): Promise<void> => {
+    const groupId = Number(req.params.groupId);
+    const studentId = Number(req.params.studentId);
+    if (!Number.isInteger(groupId) || groupId <= 0 || !Number.isInteger(studentId) || studentId <= 0) {
+      res.status(400).json({ error: 'Tham số nhóm hoặc học sinh không hợp lệ.' });
+      return;
+    }
+
+    try {
+      const [grpRows] = await pool.query<RowDataPacket[]>(
+        `SELECT cg.*, sp.name AS plan_name
+         FROM combo_groups cg
+         INNER JOIN subscription_plans sp ON sp.id = cg.plan_id
+         WHERE cg.id = ? LIMIT 1`,
+        [groupId]
+      );
+      if (grpRows.length === 0) {
+        res.status(404).json({ error: 'Không tìm thấy nhóm Combo.' });
+        return;
+      }
+
+      const grp = grpRows[0];
+      const isOwner = Number(grp.owner_id) === req.user!.id;
+      const isSelf = studentId === req.user!.id;
+      if (!isOwner && !isSelf && req.user!.role !== 'SUPER_ADMIN') {
+        res.status(403).json({ error: 'Bạn không có quyền gỡ thành viên này.' });
+        return;
+      }
+
+      const [del] = await pool.query<ResultSetHeader>(
+        `DELETE FROM combo_group_members WHERE group_id = ? AND student_id = ?`,
+        [groupId, studentId]
+      );
+      if (del.affectedRows === 0) {
+        res.status(404).json({ error: 'Thành viên không tồn tại trong nhóm này.' });
+        return;
+      }
+
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: isSelf ? 'COMBO_LEAVE_GROUP' : 'COMBO_REMOVE_MEMBER',
+        targetTable: 'combo_group_members',
+        targetId: `${groupId}:${studentId}`,
+      });
+
+      if (!isSelf) {
+        void sendNotification({
+          userId: studentId,
+          type: 'SYSTEM',
+          title: `Bạn đã được gỡ khỏi nhóm ${grp.group_name}`,
+          body: `Chủ nhóm đã thu hồi suất ${grp.plan_name} để điều chỉnh thành viên. Tài khoản của bạn sẽ trở về gói cá nhân hiện có.`,
+          linkUrl: '/billing/combo',
+          createdBy: req.user!.id,
+        });
+      }
+
+      res.status(200).json({
+        message: isSelf ? 'Bạn đã rời khỏi nhóm Combo.' : 'Đã gỡ thành viên khỏi nhóm và giải phóng 1 suất trống.',
+      });
+    } catch (error) {
+      console.error('[billing/combo/:groupId/members/:studentId] DELETE Error:', error);
+      res.status(500).json({ error: 'Không thể cập nhật thành viên nhóm.' });
+    }
+  }
+);
+
+// PATCH /api/billing/combo/:groupId — Đổi tên nhóm hoặc tạo lại mã mời mới
+router.patch(
+  '/combo/:groupId',
+  authenticateJWT,
+  async (req: Request, res: Response): Promise<void> => {
+    const groupId = Number(req.params.groupId);
+    if (!Number.isInteger(groupId) || groupId <= 0) {
+      res.status(400).json({ error: 'Mã nhóm Combo không hợp lệ.' });
+      return;
+    }
+
+    const parsed = updateComboGroupSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Dữ liệu cập nhật nhóm không hợp lệ.' });
+      return;
+    }
+
+    try {
+      const [grpRows] = await pool.query<RowDataPacket[]>(
+        `SELECT cg.*, sp.code AS plan_code
+         FROM combo_groups cg
+         INNER JOIN subscription_plans sp ON sp.id = cg.plan_id
+         WHERE cg.id = ? LIMIT 1`,
+        [groupId]
+      );
+      if (grpRows.length === 0) {
+        res.status(404).json({ error: 'Không tìm thấy nhóm Combo.' });
+        return;
+      }
+      const grp = grpRows[0];
+      if (Number(grp.owner_id) !== req.user!.id && req.user!.role !== 'SUPER_ADMIN') {
+        res.status(403).json({ error: 'Chỉ chủ nhóm mới có quyền chỉnh sửa nhóm.' });
+        return;
+      }
+
+      const updates: string[] = [];
+      const params: unknown[] = [];
+      let nextInviteCode = String(grp.invite_code);
+
+      if (parsed.data.group_name) {
+        updates.push('group_name = ?');
+        params.push(parsed.data.group_name);
+      }
+      if (parsed.data.regenerate_invite_code) {
+        nextInviteCode = await generateUniqueComboInviteCode(pool, String(grp.plan_code));
+        updates.push('invite_code = ?');
+        params.push(nextInviteCode);
+      }
+
+      if (updates.length === 0) {
+        res.status(400).json({ error: 'Không có thông tin cần cập nhật.' });
+        return;
+      }
+
+      params.push(groupId);
+      await pool.query(`UPDATE combo_groups SET ${updates.join(', ')} WHERE id = ?`, params);
+
+      res.status(200).json({
+        message: 'Đã cập nhật thông tin nhóm Combo!',
+        group_name: parsed.data.group_name || String(grp.group_name),
+        invite_code: nextInviteCode,
+      });
+    } catch (error) {
+      console.error('[billing/combo/:groupId] PATCH Error:', error);
+      res.status(500).json({ error: 'Không thể cập nhật thông tin nhóm Combo.' });
     }
   }
 );

@@ -50,6 +50,10 @@ interface DashboardSummary {
     daily_ai_limit: number;
     trial_days_remaining: number;
     is_trial_active: boolean;
+    effective_tier?: 'FREE' | 'PLUS' | 'PRO';
+    source?: 'PERSONAL' | 'COMBO';
+    combo_group_id?: number | null;
+    combo_group_name?: string | null;
   };
   recent_diagnoses: Array<{
     id: number;
@@ -189,7 +193,9 @@ function StudentDashboardContent() {
                 )}
                 {sub && (
                   <span className="rounded-full bg-amber-400/25 px-3 py-0.5 text-xs font-extrabold text-amber-200">
-                    {sub.plan_name}
+                    {sub.source === 'COMBO'
+                      ? `${sub.effective_tier || 'PLUS'} (Combo nhóm)`
+                      : sub.plan_name}
                     {sub.is_trial_active && sub.trial_days_remaining > 0
                       ? ` · Còn ${sub.trial_days_remaining} ngày thử`
                       : ''}
@@ -264,16 +270,28 @@ function StudentDashboardContent() {
             </div>
           </div>
 
-          <Link
-            href="/student/avatar"
-            className="flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100"
-          >
-            <span className="flex items-center gap-2">
-              <Palette className="h-4 w-4 text-amber-600" />
-              Mở tủ đồ Avatar Gen Z (12 món)
-            </span>
-            <ArrowRight className="h-4 w-4" />
-          </Link>
+          <div className="space-y-2">
+            <Link
+              href="/billing/combo"
+              className="flex items-center justify-between rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs font-extrabold text-indigo-900 transition hover:bg-indigo-100"
+            >
+              <span className="flex items-center gap-2">
+                <Users className="h-4 w-4 text-indigo-600" />
+                Quản lý / Tham gia Combo 5 người
+              </span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+            <Link
+              href="/student/avatar"
+              className="flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100"
+            >
+              <span className="flex items-center gap-2">
+                <Palette className="h-4 w-4 text-amber-600" />
+                Mở tủ đồ Avatar Gen Z (12 món)
+              </span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
         </div>
       </section>
 

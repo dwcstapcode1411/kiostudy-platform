@@ -553,6 +553,144 @@ export async function ensureProductionSchema(): Promise<void> {
       }
     }
   }
+
+  // 8. Mở rộng subscription_plans & tạo 2 bảng Gói Combo Nhóm 5 Tài Khoản (TiDB Cloud & MySQL 8.0 safe)
+  const [codeColRows] = await pool.query<mysql.RowDataPacket[]>(
+    `SELECT DATA_TYPE
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE()
+       AND TABLE_NAME = 'subscription_plans'
+       AND COLUMN_NAME = 'code'
+     LIMIT 1`
+  );
+  if (codeColRows.length > 0 && String(codeColRows[0].DATA_TYPE || '').toLowerCase() === 'enum') {
+    await pool.query(`ALTER TABLE subscription_plans MODIFY COLUMN code VARCHAR(50) NOT NULL`);
+  }
+
+  const planExtraCols: Array<{ name: string; ddl: string }> = [
+    { name: 'plan_group', ddl: "VARCHAR(20) NOT NULL DEFAULT 'INDIVIDUAL'" },
+    { name: 'effective_tier', ddl: "VARCHAR(20) NOT NULL DEFAULT 'FREE'" },
+    { name: 'max_seats', ddl: 'INT NOT NULL DEFAULT 1' },
+    { name: 'badge_text', ddl: 'VARCHAR(120) NULL' },
+  ];
+
+  for (const col of planExtraCols) {
+    const [exists] = await pool.query<mysql.RowDataPacket[]>(
+      `SELECT COLUMN_NAME
+       FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE()
+         AND TABLE_NAME = 'subscription_plans'
+         AND COLUMN_NAME = ?`,
+      [col.name]
+    );
+    if (exists.length === 0) {
+      await pool.query(`ALTER TABLE subscription_plans ADD COLUMN ${col.name} ${col.ddl}`);
+    }
+  }
+
+  // Đồng bộ metadata chuẩn cho các gói sẵn có (không ghi đè giá Admin đã tùy chỉnh)
+  await pool.query(`
+    UPDATE subscription_plans
+    SET plan_group = 'INDIVIDUAL', effective_tier = 'FREE', max_seats = 1,
+        badge_text = COALESCE(badge_text, 'Khởi đầu')
+    WHERE code = 'FREE'
+  `);
+  await pool.query(`
+    UPDATE subscription_plans
+    SET plan_group = 'INDIVIDUAL', effective_tier = 'PLUS', max_seats = 1,
+        badge_text = COALESCE(badge_text, 'Phổ biến nhất')
+    WHERE code = 'PLUS'
+  `);
+  await pool.query(`
+    UPDATE subscription_plans
+    SET plan_group = 'INDIVIDUAL', effective_tier = 'PRO', max_seats = 1,
+        badge_text = COALESCE(badge_text, 'Toàn diện')
+    WHERE code = 'PRO'
+  `);
+  await pool.query(`
+    UPDATE subscription_plans
+    SET plan_group = 'ADDON', effective_tier = 'FREE', max_seats = 1,
+        badge_text = COALESCE(badge_text, 'Phụ huynh')
+    WHERE code = 'PARENT_REPORT_ADDON'
+  `);
+  await pool.query(`
+    UPDATE subscription_plans
+    SET plan_group = 'ADDON', effective_tier = 'PLUS', max_seats = 1,
+        badge_text = COALESCE(badge_text, 'B2B School')
+    WHERE code = 'B2B_CLASS'
+  `);
+
+  // Tạo 2 bảng quản lý Nhóm 5 Tài khoản Combo
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS combo_groups (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      subscription_id INT NOT NULL,
+      owner_id INT NOT NULL,
+      plan_id INT NOT NULL,
+      group_name VARCHAR(120) NOT NULL,
+      invite_code VARCHAR(24) NOT NULL UNIQUE,
+      max_seats INT NOT NULL DEFAULT 5,
+      status ENUM('ACTIVE','EXPIRED','CANCELLED') NOT NULL DEFAULT 'ACTIVE',
+      expires_at DATETIME NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_combo_owner_status (owner_id, status, expires_at),
+      CONSTRAINT fk_combo_group_sub FOREIGN KEY (subscription_id) REFERENCES subscriptions(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+      CONSTRAINT fk_combo_group_owner FOREIGN KEY (owner_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+      CONSTRAINT fk_combo_group_plan FOREIGN KEY (plan_id) REFERENCES subscription_plans(id)
+        ON UPDATE CASCADE ON DELETE RESTRICT
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS combo_group_members (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      group_id INT NOT NULL,
+      student_id INT NOT NULL,
+      added_by INT NULL,
+      joined_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_combo_group_student (group_id, student_id),
+      INDEX idx_combo_member_student (student_id),
+      CONSTRAINT fk_combo_member_group FOREIGN KEY (group_id) REFERENCES combo_groups(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+      CONSTRAINT fk_combo_member_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+      CONSTRAINT fk_combo_member_added_by FOREIGN KEY (added_by) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  // Nạp 2 gói Combo Kết nối tri thức (chỉ INSERT IGNORE nếu chưa có, không ghi đè giá Admin đã sửa)
+  const comboPlusFeatures = JSON.stringify({
+    badge: 'Tiết kiệm so với mua lẻ',
+    highlights: [
+      'Cấp quyền sử dụng cho tối đa 5 tài khoản học sinh trong cùng gia đình hoặc nhóm bạn thân (tính năng tương đương gói Plus)',
+      '50 lượt sử dụng AI/ngày cho từng thành viên',
+      'Mở khóa toàn bộ kho đề luyện thi 6–12 & tủ đồ Avatar Plus (gồm Khung vòng đấu trường Quiz)',
+      'Quản lý 5 suất thành viên & chia sẻ mã mời nhóm linh hoạt',
+    ],
+  });
+
+  const comboProFeatures = JSON.stringify({
+    badge: 'Mức ưu đãi nhóm lớn',
+    highlights: [
+      'Cấp quyền cho 5 tài khoản học sinh với đầy đủ tính năng cố vấn 1-1 và hệ thống báo cáo chuyên sâu gửi riêng cho phụ huynh',
+      '100 lượt sử dụng AI/ngày cho từng thành viên',
+      'Đầy đủ tính năng Cố vấn 1-1 xác thực 3 bước & Hợp đồng 3 bên',
+      'Hệ thống báo cáo tiến bộ 3 trục chuyên sâu tự động mở khóa riêng cho phụ huynh từng thành viên',
+      'Mở khóa toàn bộ kho đề 6–12, tủ đồ Avatar & ưu tiên hỗ trợ nhóm',
+    ],
+  });
+
+  await pool.query(
+    `INSERT IGNORE INTO subscription_plans
+       (code, name, monthly_price, daily_ai_limit, trial_days, plan_group, effective_tier, max_seats, badge_text, features_json, is_active)
+     VALUES
+       ('COMBO_PLUS_5', 'Combo Kết nối tri thức Plus', 345000.00, 50, 0, 'COMBO', 'PLUS', 5, 'Tiết kiệm so với mua lẻ', ?, TRUE),
+       ('COMBO_PRO_5', 'Combo Kết nối tri thức Pro', 1785000.00, 100, 0, 'COMBO', 'PRO', 5, 'Mức ưu đãi nhóm lớn', ?, TRUE)`,
+    [comboPlusFeatures, comboProFeatures]
+  );
 }
 
 export async function checkDbConnection(): Promise<{
