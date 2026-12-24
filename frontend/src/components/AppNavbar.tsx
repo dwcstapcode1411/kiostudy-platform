@@ -5,6 +5,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
+  ArrowLeft,
   Award,
   BookOpen,
   BrainCircuit,
@@ -92,6 +93,7 @@ export default function AppNavbar() {
   const dropdownRef = useRef<HTMLDivElement | null>(null);
 
   const links = getNavLinks(user?.role);
+  const isAuthPage = pathname === '/auth' || pathname.startsWith('/auth');
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
@@ -141,31 +143,41 @@ export default function AppNavbar() {
           </div>
         </Link>
 
-        {/* Desktop Nav Pill Container */}
-        <nav className="hidden items-center gap-0.5 rounded-2xl bg-[#F2FAFF] p-1 ring-1 ring-[#D4EBF7] md:flex">
-          {links.map((item) => {
-            const Icon = item.icon;
-            const active = isLinkActive(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-bold transition-all lg:px-3 ${
-                  active
-                    ? 'bg-[#EAF8DF] text-[#356F12] shadow-sm ring-1 ring-[#C9EAA9]'
-                    : 'text-slate-600 hover:bg-white/80 hover:text-slate-900'
-                }`}
-              >
-                <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-[#3B7A14]' : 'text-slate-400'}`} />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
+        {/* Desktop Nav Pill Container — Ẩn hoàn toàn trên trang /auth để tập trung vào form */}
+        {!isAuthPage && (
+          <nav className="hidden items-center gap-0.5 rounded-2xl bg-[#F2FAFF] p-1 ring-1 ring-[#D4EBF7] md:flex">
+            {links.map((item) => {
+              const Icon = item.icon;
+              const active = isLinkActive(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-bold transition-all lg:px-3 ${
+                    active
+                      ? 'bg-[#EAF8DF] text-[#356F12] shadow-sm ring-1 ring-[#C9EAA9]'
+                      : 'text-slate-600 hover:bg-white/80 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-[#3B7A14]' : 'text-slate-400'}`} />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        )}
 
         {/* Right Actions */}
         <div className="flex shrink-0 items-center gap-2">
-          {user ? (
+          {isAuthPage ? (
+            <Link
+              href="/"
+              className="kio-btn-secondary min-h-[40px] px-4 py-2 text-xs font-extrabold"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+              <span>Trang chủ</span>
+            </Link>
+          ) : user ? (
             <>
               {user.role === 'STUDENT' && user.student_profile && (
                 <div className="hidden items-center gap-1.5 xl:flex">
@@ -314,20 +326,22 @@ export default function AppNavbar() {
             </div>
           )}
 
-          {/* Mobile Menu Toggle */}
-          <button
-            type="button"
-            onClick={() => setMobileOpen((v) => !v)}
-            className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-700 shadow-sm md:hidden"
-            aria-label="Mở menu điều hướng"
-          >
-            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
+          {/* Mobile Menu Toggle — Ẩn trên trang /auth */}
+          {!isAuthPage && (
+            <button
+              type="button"
+              onClick={() => setMobileOpen((v) => !v)}
+              className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2 text-slate-700 shadow-sm md:hidden"
+              aria-label="Mở menu điều hướng"
+            >
+              {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Mobile Dropdown */}
-      {mobileOpen && (
+      {/* Mobile Dropdown — Ẩn trên trang /auth */}
+      {!isAuthPage && mobileOpen && (
         <div className="animate-fade-in-up border-t border-slate-200/80 bg-white/95 px-4 py-3 backdrop-blur-xl md:hidden">
           {user?.role === 'STUDENT' && user.student_profile && (
             <div className="mb-2.5 flex items-center gap-2 rounded-2xl bg-slate-50 px-3 py-2">
