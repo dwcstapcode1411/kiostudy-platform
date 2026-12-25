@@ -4,6 +4,7 @@ import { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
 import { authenticateJWT } from '../../middleware/auth';
 import { awardStudentXpAndStreak } from '../../utils/studentStats';
+import { canViewPrivacyLevel, parsePrivacySettings } from '../../utils/privacy';
 
 const router = Router();
 
@@ -78,16 +79,20 @@ router.post('/match', authenticateJWT, async (req: Request, res: Response): Prom
       subject_grade_id: parsed.data.subject_grade_id ?? null,
     };
 
-    // Tìm các bạn học khác có hồ sơ student_profiles
+    // Tìm các bạn học khác có hồ sơ student_profiles (kèm thông tin Trường / Tỉnh-Thành phố & Quyền riêng tư)
     const [candidates] = await pool.query<RowDataPacket[]>(
-      `SELECT u.id, u.full_name, u.school_name,
+      `SELECT u.id, u.full_name, u.school_name, u.province_id, p.name AS province_name,
+              u.school_id, sch.name AS official_school_name, u.enrollment_mode, u.school_verify_status,
               sp.grade_level, sp.target_exam, sp.xp_points, sp.streak_days, sp.avatar_json,
+              sp.class_name, sp.privacy_settings_json,
               (SELECT d.concept_gap_pct FROM ai_diagnoses d WHERE d.student_id = u.id ORDER BY d.created_at DESC LIMIT 1) AS concept_gap_pct,
               (SELECT d.operation_gap_pct FROM ai_diagnoses d WHERE d.student_id = u.id ORDER BY d.created_at DESC LIMIT 1) AS operation_gap_pct,
               (SELECT d.comprehension_gap_pct FROM ai_diagnoses d WHERE d.student_id = u.id ORDER BY d.created_at DESC LIMIT 1) AS comprehension_gap_pct,
               (SELECT d.subject_grade_id FROM ai_diagnoses d WHERE d.student_id = u.id ORDER BY d.created_at DESC LIMIT 1) AS diag_subject_grade_id
        FROM users u
        INNER JOIN student_profiles sp ON sp.user_id = u.id
+       LEFT JOIN provinces p ON p.id = u.province_id
+       LEFT JOIN schools sch ON sch.id = u.school_id
        WHERE u.id <> ? AND u.is_active = TRUE`,
       [userId]
     );
@@ -96,7 +101,30 @@ router.post('/match', authenticateJWT, async (req: Request, res: Response): Prom
     const myO = Number(myDiag.operation_gap_pct ?? 34);
     const myR = Number(myDiag.comprehension_gap_pct ?? 33);
 
-    const scored = candidates.map((c) => {
+    const viewerObj = {
+      id: userId,
+      role: req.user!.role,
+      enrollment_mode: req.user!.enrollment_mode,
+      school_id: req.user!.school_id,
+      school_verify_status: req.user!.school_verify_status,
+    };
+
+    const visibleCandidates = candidates.filter((c) => {
+      const mode = String(c.enrollment_mode || 'INDEPENDENT');
+      const priv = parsePrivacySettings(c.privacy_settings_json, mode);
+      return canViewPrivacyLevel(
+        priv.identity,
+        {
+          id: Number(c.id),
+          enrollment_mode: mode,
+          school_id: c.school_id !== null ? Number(c.school_id) : null,
+          school_verify_status: String(c.school_verify_status || 'UNVERIFIED'),
+        },
+        viewerObj
+      );
+    });
+
+    const scored = visibleCandidates.map((c) => {
       const peerGrade = Number(c.grade_level || 10);
       const gradeDiff = Math.abs(peerGrade - myGrade);
       // Điểm khối lớp (tối đa 40 điểm)
@@ -112,28 +140,60 @@ router.post('/match', authenticateJWT, async (req: Request, res: Response): Prom
       }
       subjectGoalScore = Math.min(25, subjectGoalScore);
 
-      // Điểm bù trừ 3 trục lỗ hổng (tối đa 35 điểm):
-      // Hai bạn bù trừ tốt khi trục yếu của bạn này là trục mạnh của bạn kia (độ chênh lệch vừa phải -> cao)
+      // Điểm bù trừ 3 trục lỗ hổng (tối đa 35 điểm)
       const peerC = c.concept_gap_pct !== null ? Number(c.concept_gap_pct) : 25;
       const peerO = c.operation_gap_pct !== null ? Number(c.operation_gap_pct) : 45;
       const peerR = c.comprehension_gap_pct !== null ? Number(c.comprehension_gap_pct) : 30;
 
       const complementarityRaw =
         Math.abs(myC - peerC) + Math.abs(myO - peerO) + Math.abs(myR - peerR);
-      // Chuẩn hóa: độ lệch tổng từ 0..120 -> 15..35 điểm
       const complementarityScore = Math.min(35, Math.round(18 + (complementarityRaw / 120) * 17));
 
-      const compatibilityPct = Math.min(99, gradeScore + subjectGoalScore + complementarityScore);
+      const sameSchool = Boolean(
+        req.user!.enrollment_mode === 'SCHOOL' &&
+          req.user!.school_id &&
+          String(c.enrollment_mode) === 'SCHOOL' &&
+          String(c.school_verify_status) === 'VERIFIED' &&
+          c.school_id &&
+          Number(c.school_id) === Number(req.user!.school_id)
+      );
+      const sameProvince = Boolean(
+        req.user!.province_id &&
+          c.province_id &&
+          Number(c.province_id) === Number(req.user!.province_id)
+      );
+
+      const localityBonus = sameSchool ? 6 : sameProvince ? 3 : 0;
+      const compatibilityPct = Math.min(
+        99,
+        gradeScore + subjectGoalScore + complementarityScore + localityBonus
+      );
+
+      const isVerifiedSchool =
+        String(c.enrollment_mode) === 'SCHOOL' && String(c.school_verify_status) === 'VERIFIED';
+      const displayAffiliation = isVerifiedSchool
+        ? `${c.official_school_name || c.school_name || 'Trường học'}${c.class_name ? ` • Lớp ${c.class_name}` : ''}`
+        : `Học sinh tự do${c.province_name ? ` • ${c.province_name}` : ''}`;
+
+      const notePrefix = sameSchool
+        ? 'Cùng trường với bạn · '
+        : sameProvince
+          ? `Cùng ${c.province_name || 'Thành phố'} · `
+          : '';
 
       const note =
         gradeDiff === 0
-          ? `Cùng khối lớp ${peerGrade}, bù trừ tốt giữa 3 trục Khái niệm (${peerC}%) – Thao tác (${peerO}%) – Đọc hiểu (${peerR}%).`
-          : `Chênh ${gradeDiff} khối lớp, có thể hỗ trợ chéo phần bài tập nền tảng.`;
+          ? `${notePrefix}Cùng khối lớp ${peerGrade}, bù trừ tốt giữa 3 trục Khái niệm (${peerC}%) – Thao tác (${peerO}%) – Đọc hiểu (${peerR}%).`
+          : `${notePrefix}Chênh ${gradeDiff} khối lớp, có thể hỗ trợ chéo phần bài tập nền tảng.`;
 
       return {
         user_id: Number(c.id),
         full_name: String(c.full_name),
-        school_name: c.school_name ? String(c.school_name) : null,
+        school_name: displayAffiliation,
+        enrollment_mode: isVerifiedSchool ? 'SCHOOL' : 'INDEPENDENT',
+        same_school: sameSchool,
+        same_province: sameProvince,
+        priority_tier: sameSchool ? 2 : sameProvince ? 1 : 0,
         grade_level: peerGrade,
         target_exam: String(c.target_exam),
         xp_points: Number(c.xp_points || 0),
@@ -149,7 +209,12 @@ router.post('/match', authenticateJWT, async (req: Request, res: Response): Prom
       };
     });
 
-    scored.sort((a, b) => b.compatibility_pct - a.compatibility_pct);
+    // Ưu tiên bạn cùng trường trước -> bạn cùng Thành phố & cùng khối -> độ tương hợp cao nhất
+    scored.sort(
+      (a, b) =>
+        b.priority_tier - a.priority_tier ||
+        b.compatibility_pct - a.compatibility_pct
+    );
 
     res.status(200).json({
       my_grade_level: myGrade,

@@ -28,11 +28,35 @@ export interface AvatarItem {
   unlocked?: boolean;
 }
 
+export type PrivacyLevel = 'PUBLIC' | 'SCHOOL_ONLY' | 'PRIVATE';
+
+export interface StudentPrivacySettings {
+  identity: PrivacyLevel;
+  arena_stats: PrivacyLevel;
+  academic_scores: PrivacyLevel;
+  achievements: PrivacyLevel;
+}
+
 export interface AuthUser {
   id: number;
   full_name: string;
   email: string;
   school_name: string | null;
+  province_id?: number | null;
+  province_name?: string | null;
+  district_id?: number | null;
+  district_name?: string | null;
+  school_id?: number | null;
+  school_level?: string | null;
+  enrollment_mode?: 'SCHOOL' | 'INDEPENDENT';
+  school_verify_status?: 'UNVERIFIED' | 'PENDING' | 'VERIFIED';
+  class_name?: string | null;
+  academic_rank_label?: string | null;
+  academic_rank_verified?: boolean;
+  achievements_json?: string[];
+  bio?: string | null;
+  privacy_settings_json?: StudentPrivacySettings | null;
+  focus_mode?: boolean;
   is_active: boolean;
   role: RoleCode;
   role_name: string;
@@ -49,6 +73,13 @@ export interface AuthUser {
     arena_wins?: number;
     arena_matches?: number;
     arena_rank?: ArenaRankInfo;
+    class_name?: string | null;
+    academic_rank_label?: string | null;
+    academic_rank_verified?: boolean;
+    achievements_json?: string[];
+    bio?: string | null;
+    privacy_settings_json?: StudentPrivacySettings | null;
+    focus_mode?: boolean;
   } | null;
   mentor_profile?: {
     user_id: number;
@@ -80,6 +111,12 @@ export interface RegisterPayload {
   role_code: 'STUDENT' | 'PARENT' | 'MENTOR';
   grade_level?: number;
   school_name?: string;
+  enrollment_mode?: 'SCHOOL' | 'INDEPENDENT';
+  province_id?: number | null;
+  district_id?: number | null;
+  school_id?: number | null;
+  school_join_code?: string | null;
+  class_name?: string | null;
 }
 
 interface AuthContextValue {

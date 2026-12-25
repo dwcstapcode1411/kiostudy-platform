@@ -1,5 +1,6 @@
 import mysql, { Pool, PoolOptions, Connection, ConnectionOptions } from 'mysql2/promise';
 import dotenv from 'dotenv';
+import { ensureMultiSchoolCommunitySchema } from './multiSchoolSeed';
 
 dotenv.config();
 
@@ -691,6 +692,9 @@ export async function ensureProductionSchema(): Promise<void> {
        ('COMBO_PRO_5', 'Combo Kết nối tri thức Pro', 1785000.00, 100, 0, 'COMBO', 'PRO', 5, 'Mức ưu đãi nhóm lớn', ?, TRUE)`,
     [comboPlusFeatures, comboProFeatures]
   );
+
+  // 9. Phân hệ Mạng lưới Đa trường – Khu vực, Học sinh Tự do, Quyền riêng tư 3 nấc & Kudos
+  await ensureMultiSchoolCommunitySchema(pool);
 }
 
 export async function checkDbConnection(): Promise<{

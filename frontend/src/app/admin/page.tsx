@@ -7,6 +7,7 @@ import {
   BellRing,
   BookOpen,
   BrainCircuit,
+  Building2,
   ChevronLeft,
   ChevronRight,
   CreditCard,
@@ -33,6 +34,7 @@ import AdminCurriculumTab from '@/components/admin/AdminCurriculumTab';
 import AdminAvatarTab from '@/components/admin/AdminAvatarTab';
 import AdminContractsMentorsTab from '@/components/admin/AdminContractsMentorsTab';
 import AdminNotificationsTab from '@/components/admin/AdminNotificationsTab';
+import AdminSchoolsTab from '@/components/admin/AdminSchoolsTab';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/ToastProvider';
 import ConfirmModal from '@/components/ui/ConfirmModal';
@@ -105,6 +107,7 @@ type AdminTabKey =
   | 'curriculum'
   | 'avatar'
   | 'users'
+  | 'schools'
   | 'contracts'
   | 'notifications'
   | 'system';
@@ -450,9 +453,10 @@ function AdminPortalContent() {
     { key: 'curriculum', label: '3. Kho Đề thi & Học liệu', icon: BookOpen },
     { key: 'avatar', label: '4. Cửa hàng Avatar & XP', icon: Palette },
     { key: 'users', label: '5. Người dùng & Tài sản', icon: Users },
-    { key: 'contracts', label: '6. Hợp đồng & Cố vấn', icon: Award },
-    { key: 'notifications', label: '7. Thông báo hệ thống', icon: BellRing },
-    { key: 'system', label: '8. Cấu hình & Audit Logs', icon: Sliders },
+    { key: 'schools', label: '6. Trường học & Khu vực', icon: Building2 },
+    { key: 'contracts', label: '7. Hợp đồng & Cố vấn', icon: Award },
+    { key: 'notifications', label: '8. Thông báo hệ thống', icon: BellRing },
+    { key: 'system', label: '9. Cấu hình & Audit Logs', icon: Sliders },
   ];
 
   return (
@@ -857,7 +861,12 @@ function AdminPortalContent() {
         </div>
       )}
 
-      {/* TAB 6: CONTRACTS & MENTORS */}
+      {/* TAB 6: TRƯỜNG HỌC & KHU VỰC */}
+      {activeTab === 'schools' && (
+        <AdminSchoolsTab users={users} onRefreshUsers={loadAll} />
+      )}
+
+      {/* TAB 7: CONTRACTS & MENTORS */}
       {activeTab === 'contracts' && <AdminContractsMentorsTab />}
 
       {/* TAB 7: NOTIFICATIONS BROADCAST */}

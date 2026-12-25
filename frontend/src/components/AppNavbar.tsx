@@ -11,6 +11,7 @@ import {
   BrainCircuit,
   Building2,
   ChevronDown,
+  Compass,
   FileSignature,
   Flame,
   LayoutDashboard,
@@ -19,6 +20,7 @@ import {
   Menu,
   MoonStar,
   Palette,
+  Settings,
   Shield,
   Sparkles,
   Swords,
@@ -50,6 +52,7 @@ function getNavLinks(role?: RoleCode): NavLinkItem[] {
         { href: '/ai-studio', label: 'AI Studio', icon: BrainCircuit },
         { href: '/social', label: 'Học nhóm', icon: Users },
         { href: '/arena', label: 'Đấu trường', icon: Swords },
+        { href: '/community', label: 'Cộng đồng', icon: Compass },
         { href: '/mentors', label: 'Cố vấn', icon: Award },
       ];
     case 'PARENT':
@@ -67,12 +70,14 @@ function getNavLinks(role?: RoleCode): NavLinkItem[] {
     case 'SCHOOL_ADMIN':
       return [
         { href: '/school', label: 'Nhà trường', icon: Building2 },
+        { href: '/community', label: 'Cộng đồng', icon: Compass },
         { href: '/curriculum', label: 'Kho đề', icon: BookOpen },
       ];
     case 'SUPER_ADMIN':
       return [
         { href: '/admin', label: 'Quản trị', icon: Shield },
         { href: '/school', label: 'Nhà trường', icon: Building2 },
+        { href: '/community', label: 'Cộng đồng', icon: Compass },
         { href: '/curriculum', label: 'Kho đề', icon: BookOpen },
       ];
   }
@@ -108,7 +113,13 @@ export default function AppNavbar() {
 
   function isLinkActive(href: string) {
     if (href === '/') return pathname === '/';
-    if (href === '/student') return pathname === '/student' || pathname === '/student/avatar';
+    if (href === '/student') {
+      return (
+        pathname === '/student' ||
+        pathname === '/student/avatar' ||
+        pathname === '/student/settings'
+      );
+    }
     return pathname === href || pathname.startsWith(`${href}/`);
   }
 
@@ -147,7 +158,7 @@ export default function AppNavbar() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-bold transition-all lg:px-3 ${
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1.5 text-[11px] font-bold transition-all xl:gap-1.5 xl:px-2.5 xl:text-xs ${
                     active
                       ? 'bg-[#EAF8DF] text-[#356F12] shadow-sm ring-1 ring-[#C9EAA9]'
                       : 'text-slate-600 hover:bg-white/80 hover:text-slate-900'
@@ -258,6 +269,14 @@ export default function AppNavbar() {
                           >
                             <MoonStar className="h-4 w-4 text-indigo-600" />
                             <span>Nhật ký trưởng thành</span>
+                          </Link>
+                          <Link
+                            href="/student/settings"
+                            onClick={() => setMenuOpen(false)}
+                            className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-700"
+                          >
+                            <Settings className="h-4 w-4 text-meadow-700" />
+                            <span>Hồ sơ, Trường học &amp; Riêng tư</span>
                           </Link>
                         </>
                       )}

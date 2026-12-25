@@ -6,6 +6,10 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- Standard: GDPT 2018 (Grades 6-12) | Engine: InnoDB | Charset: utf8mb4_unicode_ci
 -- ============================================================================
 
+DROP TABLE IF EXISTS student_kudos;
+DROP TABLE IF EXISTS schools;
+DROP TABLE IF EXISTS districts;
+DROP TABLE IF EXISTS provinces;
 DROP TABLE IF EXISTS combo_group_members;
 DROP TABLE IF EXISTS combo_groups;
 DROP TABLE IF EXISTS growth_journal_parent_digests;
@@ -51,6 +55,39 @@ CREATE TABLE roles (
     name VARCHAR(100) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE provinces (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(32) NOT NULL UNIQUE,
+    name VARCHAR(120) NOT NULL,
+    region ENUM('NORTH','CENTRAL','SOUTH') NOT NULL DEFAULT 'NORTH'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE districts (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    province_id INT NOT NULL,
+    name VARCHAR(120) NOT NULL,
+    UNIQUE KEY uq_province_district (province_id, name),
+    CONSTRAINT fk_districts_province FOREIGN KEY (province_id) REFERENCES provinces(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE schools (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    province_id INT NOT NULL,
+    district_id INT NULL,
+    school_level ENUM('THCS','THPT','INTERLEVEL') NOT NULL DEFAULT 'THPT',
+    name VARCHAR(180) NOT NULL,
+    join_code VARCHAR(24) NOT NULL UNIQUE,
+    is_verified BOOLEAN NOT NULL DEFAULT TRUE,
+    created_by INT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_schools_location (province_id, district_id, school_level, is_verified),
+    CONSTRAINT fk_schools_province FOREIGN KEY (province_id) REFERENCES provinces(id)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_schools_district FOREIGN KEY (district_id) REFERENCES districts(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE users (
     id INT AUTO_INCREMENT PRIMARY KEY,
     role_id INT NOT NULL,
@@ -59,10 +96,42 @@ CREATE TABLE users (
     phone_encrypted VARCHAR(255) NULL,
     password_hash VARCHAR(255) NOT NULL,
     school_name VARCHAR(200) NULL,
+    province_id INT NULL,
+    district_id INT NULL,
+    school_id INT NULL,
+    enrollment_mode VARCHAR(20) NOT NULL DEFAULT 'INDEPENDENT',
+    school_verify_status VARCHAR(20) NOT NULL DEFAULT 'UNVERIFIED',
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_users_school_scope (school_id, enrollment_mode, school_verify_status),
+    INDEX idx_users_province (province_id, enrollment_mode),
     CONSTRAINT fk_users_role FOREIGN KEY (role_id) REFERENCES roles(id)
-        ON UPDATE CASCADE ON DELETE RESTRICT
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT fk_users_province FOREIGN KEY (province_id) REFERENCES provinces(id)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_users_district FOREIGN KEY (district_id) REFERENCES districts(id)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_users_school FOREIGN KEY (school_id) REFERENCES schools(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE schools
+    ADD CONSTRAINT fk_schools_creator FOREIGN KEY (created_by) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL;
+
+CREATE TABLE student_kudos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    sender_id INT NOT NULL,
+    receiver_id INT NOT NULL,
+    kudos_type ENUM('INSPIRING','CONSISTENT','EXAM_MASTER','HELPFUL_PEER') NOT NULL,
+    kudos_date DATE NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_daily_kudos (sender_id, receiver_id, kudos_date),
+    INDEX idx_kudos_receiver (receiver_id, kudos_type),
+    CONSTRAINT fk_kudos_sender FOREIGN KEY (sender_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_kudos_receiver FOREIGN KEY (receiver_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE parent_student_links (
@@ -90,6 +159,13 @@ CREATE TABLE student_profiles (
     arena_points INT NOT NULL DEFAULT 0,
     arena_wins INT NOT NULL DEFAULT 0,
     arena_matches INT NOT NULL DEFAULT 0,
+    class_name VARCHAR(32) NULL,
+    academic_rank_label VARCHAR(60) NULL,
+    academic_rank_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    achievements_json JSON NULL,
+    bio VARCHAR(240) NULL,
+    privacy_settings_json JSON NULL,
+    focus_mode BOOLEAN NOT NULL DEFAULT FALSE,
     INDEX idx_student_arena_points (arena_points DESC),
     CONSTRAINT chk_student_grade CHECK (grade_level BETWEEN 6 AND 12),
     CONSTRAINT fk_student_profiles_user FOREIGN KEY (user_id) REFERENCES users(id)

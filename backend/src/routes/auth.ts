@@ -12,6 +12,13 @@ import {
 } from '../middleware/auth';
 import { getEffectiveUserPlan } from '../utils/subscription';
 import { getArenaRankInfo } from '../utils/arenaRank';
+import {
+  DEFAULT_INDEPENDENT_PRIVACY,
+  DEFAULT_SCHOOL_PRIVACY,
+  parseAchievementsJson,
+  parsePrivacySettings,
+  sanitizePlainText,
+} from '../utils/privacy';
 
 const router = Router();
 
@@ -22,7 +29,13 @@ const registerSchema = z.object({
   role_code: z.enum(['STUDENT', 'PARENT', 'MENTOR']).default('STUDENT'),
   school_name: z.string().trim().max(200).optional().nullable(),
   phone: z.string().trim().max(30).optional().nullable(),
-  grade_level: z.coerce.number().int().min(6).max(12).optional().default(10),
+  grade_level: z.coerce.number().int().min(6, 'Khối lớp từ 6 đến 12').max(12, 'Khối lớp từ 6 đến 12').optional(),
+  province_id: z.coerce.number().int().positive().optional().nullable(),
+  district_id: z.coerce.number().int().positive().optional().nullable(),
+  school_id: z.coerce.number().int().positive().optional().nullable(),
+  school_join_code: z.string().trim().max(32).optional().nullable(),
+  class_name: z.string().trim().max(32).optional().nullable(),
+  enrollment_mode: z.enum(['SCHOOL', 'INDEPENDENT']).optional(),
   target_exam: z
     .enum(['MIDTERM', 'FINAL', 'GRADE10', 'THPTQG', 'HSG'])
     .optional()
@@ -60,12 +73,19 @@ function encodePhoneDemo(phone?: string | null): string | null {
   return `enc_v1_${Buffer.from(trimmed, 'utf8').toString('base64')}`;
 }
 
-async function fetchFullUserProfile(userId: number) {
+export async function fetchFullUserProfile(userId: number) {
   const [userRows] = await pool.query<RowDataPacket[]>(
     `SELECT u.id, u.full_name, u.email, u.school_name, u.is_active, u.created_at,
+            u.province_id, p.name AS province_name,
+            u.district_id, d.name AS district_name,
+            u.school_id, sch.name AS official_school_name, sch.school_level,
+            u.enrollment_mode, u.school_verify_status,
             r.code AS role_code, r.name AS role_name
      FROM users u
      INNER JOIN roles r ON r.id = u.role_id
+     LEFT JOIN provinces p ON p.id = u.province_id
+     LEFT JOIN districts d ON d.id = u.district_id
+     LEFT JOIN schools sch ON sch.id = u.school_id
      WHERE u.id = ?
      LIMIT 1`,
     [userId]
@@ -74,8 +94,24 @@ async function fetchFullUserProfile(userId: number) {
   if (userRows.length === 0) return null;
   const baseUser = userRows[0];
   const roleCode = baseUser.role_code as RoleCode;
+  const enrollmentMode: 'SCHOOL' | 'INDEPENDENT' =
+    String(baseUser.enrollment_mode || 'INDEPENDENT') === 'SCHOOL' ? 'SCHOOL' : 'INDEPENDENT';
+  const schoolVerifyStatus: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' = (['UNVERIFIED', 'PENDING', 'VERIFIED'].includes(
+    String(baseUser.school_verify_status)
+  )
+    ? String(baseUser.school_verify_status)
+    : 'UNVERIFIED') as 'UNVERIFIED' | 'PENDING' | 'VERIFIED';
 
-  let studentProfile: RowDataPacket | null = null;
+  const resolvedSchoolName =
+    enrollmentMode === 'INDEPENDENT' && roleCode === 'STUDENT'
+      ? null
+      : baseUser.official_school_name
+        ? String(baseUser.official_school_name)
+        : baseUser.school_name
+          ? String(baseUser.school_name)
+          : null;
+
+  let studentProfile: Record<string, unknown> | null = null;
   let mentorProfile: RowDataPacket | null = null;
   let parentLinks: RowDataPacket[] = [];
   let inviteCode: string | null = null;
@@ -83,21 +119,31 @@ async function fetchFullUserProfile(userId: number) {
   if (roleCode === 'STUDENT') {
     const [spRows] = await pool.query<RowDataPacket[]>(
       `SELECT user_id, grade_level, target_exam, xp_points, streak_days, last_study_date, avatar_json,
-              arena_points, arena_wins, arena_matches
+              arena_points, arena_wins, arena_matches,
+              class_name, academic_rank_label, academic_rank_verified,
+              achievements_json, bio, privacy_settings_json, focus_mode
        FROM student_profiles
        WHERE user_id = ?
        LIMIT 1`,
       [userId]
     );
     if (spRows[0]) {
-      const arenaPoints = Number(spRows[0].arena_points || 0);
+      const sp = spRows[0];
+      const arenaPoints = Number(sp.arena_points || 0);
       studentProfile = {
-        ...spRows[0],
+        ...sp,
         arena_points: arenaPoints,
-        arena_wins: Number(spRows[0].arena_wins || 0),
-        arena_matches: Number(spRows[0].arena_matches || 0),
+        arena_wins: Number(sp.arena_wins || 0),
+        arena_matches: Number(sp.arena_matches || 0),
         arena_rank: getArenaRankInfo(arenaPoints),
-      } as RowDataPacket;
+        class_name: sp.class_name ? String(sp.class_name) : null,
+        academic_rank_label: sp.academic_rank_label ? String(sp.academic_rank_label) : null,
+        academic_rank_verified: Boolean(sp.academic_rank_verified),
+        achievements_json: parseAchievementsJson(sp.achievements_json),
+        bio: sp.bio ? String(sp.bio) : null,
+        privacy_settings_json: parsePrivacySettings(sp.privacy_settings_json, enrollmentMode),
+        focus_mode: Boolean(sp.focus_mode),
+      };
     } else {
       studentProfile = null;
     }
@@ -144,7 +190,26 @@ async function fetchFullUserProfile(userId: number) {
     id: Number(baseUser.id),
     full_name: String(baseUser.full_name),
     email: String(baseUser.email),
-    school_name: baseUser.school_name ? String(baseUser.school_name) : null,
+    province_id: baseUser.province_id !== null ? Number(baseUser.province_id) : null,
+    province_name: baseUser.province_name ? String(baseUser.province_name) : null,
+    district_id: baseUser.district_id !== null ? Number(baseUser.district_id) : null,
+    district_name: baseUser.district_name ? String(baseUser.district_name) : null,
+    school_id: baseUser.school_id !== null ? Number(baseUser.school_id) : null,
+    school_name: resolvedSchoolName,
+    school_level: baseUser.school_level ? String(baseUser.school_level) : null,
+    enrollment_mode: enrollmentMode,
+    school_verify_status: schoolVerifyStatus,
+    class_name: studentProfile ? (studentProfile.class_name as string | null) : null,
+    academic_rank_label: studentProfile
+      ? (studentProfile.academic_rank_label as string | null)
+      : null,
+    academic_rank_verified: studentProfile
+      ? Boolean(studentProfile.academic_rank_verified)
+      : false,
+    achievements_json: studentProfile ? studentProfile.achievements_json : [],
+    bio: studentProfile ? (studentProfile.bio as string | null) : null,
+    privacy_settings_json: studentProfile ? studentProfile.privacy_settings_json : null,
+    focus_mode: studentProfile ? Boolean(studentProfile.focus_mode) : false,
     is_active: Boolean(baseUser.is_active),
     role: roleCode,
     role_name: String(baseUser.role_name),
@@ -202,34 +267,146 @@ router.post('/register', async (req: Request, res: Response): Promise<void> => {
       return;
     }
     const roleId = Number(roleRows[0].id);
+
+    // Xử lý đăng ký 2 nhánh cho vai trò STUDENT (SCHOOL vs INDEPENDENT)
+    let resolvedProvinceId: number | null = data.province_id ?? null;
+    let resolvedDistrictId: number | null = null;
+    let resolvedSchoolId: number | null = null;
+    let resolvedSchoolName: string | null = data.school_name ? sanitizePlainText(data.school_name, 200) : null;
+    let resolvedEnrollmentMode: 'SCHOOL' | 'INDEPENDENT' = 'INDEPENDENT';
+    let resolvedVerifyStatus: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' = 'UNVERIFIED';
+    let resolvedClassName: string | null = null;
+    let resolvedGradeLevel = data.grade_level ?? 10;
+
+    if (data.role_code === 'STUDENT') {
+      if (!data.grade_level || data.grade_level < 6 || data.grade_level > 12) {
+        res.status(400).json({ error: 'Học sinh vui lòng chọn khối lớp từ 6 đến 12.' });
+        return;
+      }
+      resolvedGradeLevel = data.grade_level;
+
+      const joinCodeUpper = data.school_join_code ? data.school_join_code.trim().toUpperCase() : '';
+      const mode: 'SCHOOL' | 'INDEPENDENT' =
+        data.enrollment_mode ??
+        (joinCodeUpper || data.school_id ? 'SCHOOL' : 'INDEPENDENT');
+
+      if (mode === 'SCHOOL') {
+        resolvedEnrollmentMode = 'SCHOOL';
+        resolvedClassName = sanitizePlainText(data.class_name, 32);
+
+        if (joinCodeUpper) {
+          const [schRows] = await pool.query<RowDataPacket[]>(
+            `SELECT id, province_id, district_id, name
+             FROM schools
+             WHERE UPPER(join_code) = ?
+             LIMIT 1`,
+            [joinCodeUpper]
+          );
+          if (schRows.length === 0) {
+            res.status(400).json({
+              error: 'Mã mời trường không chính xác. Vui lòng kiểm tra lại hoặc chọn trường từ danh sách.',
+            });
+            return;
+          }
+          resolvedSchoolId = Number(schRows[0].id);
+          resolvedProvinceId = Number(schRows[0].province_id);
+          resolvedDistrictId =
+            schRows[0].district_id !== null ? Number(schRows[0].district_id) : null;
+          resolvedSchoolName = String(schRows[0].name);
+          resolvedVerifyStatus = 'VERIFIED';
+        } else if (data.school_id) {
+          const [schRows] = await pool.query<RowDataPacket[]>(
+            `SELECT id, province_id, district_id, name
+             FROM schools
+             WHERE id = ?
+             LIMIT 1`,
+            [data.school_id]
+          );
+          if (schRows.length === 0) {
+            res.status(400).json({ error: 'Trường học đã chọn không tồn tại trong danh mục.' });
+            return;
+          }
+          resolvedSchoolId = Number(schRows[0].id);
+          resolvedProvinceId = Number(schRows[0].province_id);
+          resolvedDistrictId =
+            schRows[0].district_id !== null ? Number(schRows[0].district_id) : null;
+          resolvedSchoolName = String(schRows[0].name);
+          resolvedVerifyStatus = 'PENDING';
+        } else {
+          res.status(400).json({
+            error: 'Vui lòng nhập Mã mời trường hoặc chọn trường học trong danh sách.',
+          });
+          return;
+        }
+      } else {
+        // Nhánh INDEPENDENT (Học sinh tự do theo Thành phố)
+        if (!resolvedProvinceId) {
+          res.status(400).json({
+            error: 'Vui lòng chọn Tỉnh/Thành phố nơi bạn đang sinh sống & học tập.',
+          });
+          return;
+        }
+        const [provRows] = await pool.query<RowDataPacket[]>(
+          `SELECT id FROM provinces WHERE id = ? LIMIT 1`,
+          [resolvedProvinceId]
+        );
+        if (provRows.length === 0) {
+          res.status(400).json({ error: 'Tỉnh/Thành phố đã chọn không hợp lệ.' });
+          return;
+        }
+        resolvedEnrollmentMode = 'INDEPENDENT';
+        resolvedDistrictId = null;
+        resolvedSchoolId = null;
+        resolvedSchoolName = null;
+        resolvedClassName = null;
+        resolvedVerifyStatus = 'UNVERIFIED';
+      }
+    }
+
     const passwordHash = await bcrypt.hash(data.password, 10);
 
     conn = await pool.getConnection();
     await conn.beginTransaction();
 
     const [insertUserRes] = await conn.query<ResultSetHeader>(
-      `INSERT INTO users (role_id, full_name, email, phone_encrypted, password_hash, school_name, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, TRUE)`,
+      `INSERT INTO users
+         (role_id, full_name, email, phone_encrypted, password_hash, school_name,
+          province_id, district_id, school_id, enrollment_mode, school_verify_status, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE)`,
       [
         roleId,
         data.full_name,
         emailLower,
         encodePhoneDemo(data.phone),
         passwordHash,
-        data.school_name || 'THPT Phan Huy Chú – Đống Đa',
+        resolvedSchoolName,
+        resolvedProvinceId,
+        resolvedDistrictId,
+        resolvedSchoolId,
+        resolvedEnrollmentMode,
+        resolvedVerifyStatus,
       ]
     );
     const newUserId = insertUserRes.insertId;
 
     if (data.role_code === 'STUDENT') {
+      const initialPrivacy =
+        resolvedEnrollmentMode === 'SCHOOL'
+          ? DEFAULT_SCHOOL_PRIVACY
+          : DEFAULT_INDEPENDENT_PRIVACY;
+
       await conn.query(
-        `INSERT INTO student_profiles (user_id, grade_level, target_exam, xp_points, streak_days, avatar_json)
-         VALUES (?, ?, ?, 50, 1, ?)`,
+        `INSERT INTO student_profiles
+           (user_id, grade_level, target_exam, xp_points, streak_days, avatar_json,
+            class_name, privacy_settings_json, focus_mode)
+         VALUES (?, ?, ?, 50, 1, ?, ?, ?, FALSE)`,
         [
           newUserId,
-          data.grade_level,
+          resolvedGradeLevel,
           data.target_exam,
           JSON.stringify({ hair: 1, face: 3, outfit: 5, accessory: 7, frame: 10 }),
+          resolvedClassName,
+          JSON.stringify(initialPrivacy),
         ]
       );
 

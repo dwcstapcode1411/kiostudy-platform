@@ -307,3 +307,90 @@ INSERT INTO system_feature_flags (flag_key, is_enabled, description) VALUES
 ('PII_MASKING_ENABLED', TRUE, 'Tự động che SĐT/Zalo/Email trong tin nhắn giữa HS và Cố vấn'),
 ('PARENT_REPORT_ADDON_ENABLED', TRUE, 'Bật báo cáo tuần dành riêng cho tài khoản Phụ huynh'),
 ('B2B_SCHOOL_MODE', TRUE, 'Bật phân hệ quản trị Ban chuyên môn trường THPT');
+
+-- 19. Provinces, Districts, Multi-School Directory & Public Exemplary Students
+INSERT IGNORE INTO provinces (id, code, name, region) VALUES
+(1, 'HN', 'Thành phố Hà Nội', 'NORTH'),
+(2, 'HCM', 'Thành phố Hồ Chí Minh', 'SOUTH'),
+(3, 'DN', 'Thành phố Đà Nẵng', 'CENTRAL'),
+(4, 'HP', 'Thành phố Hải Phòng', 'NORTH'),
+(5, 'CT', 'Thành phố Cần Thơ', 'SOUTH'),
+(6, 'BN', 'Tỉnh Bắc Ninh', 'NORTH'),
+(7, 'NA', 'Tỉnh Nghệ An', 'CENTRAL'),
+(8, 'TTH', 'Tỉnh Thừa Thiên Huế', 'CENTRAL'),
+(9, 'BD', 'Tỉnh Bình Dương', 'SOUTH'),
+(10, 'DNI', 'Tỉnh Đồng Nai', 'SOUTH');
+
+INSERT IGNORE INTO districts (id, province_id, name) VALUES
+(1, 1, 'Quận Đống Đa'),
+(2, 1, 'Quận Cầu Giấy'),
+(3, 1, 'Quận Ba Đình'),
+(4, 1, 'Quận Hoàn Kiếm'),
+(5, 1, 'Quận Hà Đông'),
+(6, 1, 'Quận Hai Bà Trưng'),
+(7, 2, 'Quận 1'),
+(8, 2, 'Quận 5'),
+(9, 2, 'Quận Tân Bình'),
+(10, 2, 'Thành phố Thủ Đức'),
+(11, 3, 'Quận Hải Châu'),
+(12, 3, 'Quận Sơn Trà'),
+(13, 4, 'Quận Ngô Quyền'),
+(14, 5, 'Quận Bình Thủy'),
+(15, 6, 'Thành phố Bắc Ninh'),
+(16, 7, 'Thành phố Vinh'),
+(17, 8, 'Thành phố Huế'),
+(18, 9, 'Thành phố Thủ Dầu Một'),
+(19, 10, 'Thành phố Biên Hòa');
+
+INSERT IGNORE INTO schools (id, province_id, district_id, school_level, name, join_code, is_verified) VALUES
+(1, 1, 1, 'THPT', 'THPT Phan Huy Chú – Đống Đa', 'PHC-DD-2026', TRUE),
+(2, 1, 3, 'THPT', 'THPT Chu Văn An', 'CVA-BD-2026', TRUE),
+(3, 1, 2, 'INTERLEVEL', 'THPT Chuyên Hà Nội – Amsterdam', 'AMS-CG-2026', TRUE),
+(4, 1, 4, 'THPT', 'THPT Việt Đức', 'VD-HK-2026', TRUE),
+(5, 1, 5, 'THPT', 'THPT Nguyễn Huệ – Hà Đông', 'NH-HD-2026', TRUE),
+(6, 1, 1, 'THPT', 'THPT Kim Liên', 'KL-DD-2026', TRUE),
+(7, 1, 6, 'THPT', 'THPT Thăng Long', 'TL-HBT-2026', TRUE),
+(8, 1, 2, 'THCS', 'THCS Cầu Giấy', 'CG-THCS-2026', TRUE),
+(9, 1, 3, 'THCS', 'THCS Giảng Võ', 'GV-THCS-2026', TRUE),
+(10, 1, 1, 'THCS', 'THCS Lê Quý Đôn – Đống Đa', 'LQD-DD-2026', TRUE),
+(11, 2, 8, 'THPT', 'THPT Lê Hồng Phong – TP.HCM', 'LHP-HCM-2026', TRUE),
+(12, 2, 9, 'THPT', 'THPT Nguyễn Thượng Hiền', 'NTH-HCM-2026', TRUE),
+(13, 2, 7, 'INTERLEVEL', 'THPT Chuyên Trần Đại Nghĩa', 'TDN-HCM-2026', TRUE),
+(14, 2, 7, 'THPT', 'THPT Bùi Thị Xuân', 'BTX-HCM-2026', TRUE),
+(15, 3, 12, 'THPT', 'THPT Chuyên Lê Quý Đôn – Đà Nẵng', 'LQD-DN-2026', TRUE),
+(16, 3, 11, 'THPT', 'THPT Phan Châu Trinh', 'PCT-DN-2026', TRUE),
+(17, 4, 13, 'THPT', 'THPT Chuyên Trần Phú – Hải Phòng', 'TP-HP-2026', TRUE),
+(18, 5, 14, 'THPT', 'THPT Chuyên Lý Tự Trọng – Cần Thơ', 'LTT-CT-2026', TRUE),
+(19, 6, 15, 'THPT', 'THPT Chuyên Bắc Ninh', 'CBN-BN-2026', TRUE),
+(20, 7, 16, 'THPT', 'THPT Chuyên Phan Bội Châu – Nghệ An', 'PBC-NA-2026', TRUE);
+
+UPDATE users
+SET province_id = 1, district_id = 1, school_id = 1, school_name = 'THPT Phan Huy Chú – Đống Đa',
+    enrollment_mode = 'SCHOOL', school_verify_status = 'VERIFIED'
+WHERE email IN ('hocsinh@kiostudy.vn', 'banhoc@kiostudy.vn', 'truong@kiostudy.vn');
+
+UPDATE student_profiles
+SET class_name = '10A5', academic_rank_label = 'Giỏi', academic_rank_verified = TRUE,
+    achievements_json = '["Top 5 Toán 10 học kỳ I","Chuỗi 7 ngày tự học Pomodoro"]',
+    bio = 'Yêu thích Toán & Vật lí, duy trì tự học Pomodoro mỗi tối.',
+    privacy_settings_json = '{"identity":"SCHOOL_ONLY","arena_stats":"SCHOOL_ONLY","academic_scores":"SCHOOL_ONLY","achievements":"PRIVATE"}'
+WHERE user_id = 1;
+
+UPDATE student_profiles
+SET class_name = '10A4', academic_rank_label = 'Giỏi', academic_rank_verified = TRUE,
+    achievements_json = '["Giải Nhì CLB Tin học trẻ"]',
+    bio = 'Thích ôn đề Tiếng Anh & Toán cùng bạn học 1:1.',
+    privacy_settings_json = '{"identity":"SCHOOL_ONLY","arena_stats":"SCHOOL_ONLY","academic_scores":"SCHOOL_ONLY","achievements":"PRIVATE"}'
+WHERE user_id = 2;
+
+INSERT IGNORE INTO users (id, role_id, full_name, email, password_hash, school_name, province_id, district_id, school_id, enrollment_mode, school_verify_status, is_active) VALUES
+(7, 1, 'Trần Ngọc Minh Anh', 'minhanh.cva@kiostudy.vn', '$2a$10$HyLv78MlOXzzeeHlbarwL.k7a2xulZQuu2QP3GF9.S3Qv26rnAfw2', 'THPT Chu Văn An', 1, 3, 2, 'SCHOOL', 'VERIFIED', TRUE),
+(8, 1, 'Vũ Hoàng Gia Hân', 'giahan.ams@kiostudy.vn', '$2a$10$HyLv78MlOXzzeeHlbarwL.k7a2xulZQuu2QP3GF9.S3Qv26rnAfw2', 'THPT Chuyên Hà Nội – Amsterdam', 1, 2, 3, 'SCHOOL', 'VERIFIED', TRUE),
+(9, 1, 'Phạm Quốc Bảo', 'quocbao.lhp@kiostudy.vn', '$2a$10$HyLv78MlOXzzeeHlbarwL.k7a2xulZQuu2QP3GF9.S3Qv26rnAfw2', 'THPT Lê Hồng Phong – TP.HCM', 2, 8, 11, 'SCHOOL', 'VERIFIED', TRUE),
+(10, 1, 'Nguyễn Khánh Linh', 'khanhlinh.tudo@kiostudy.vn', '$2a$10$HyLv78MlOXzzeeHlbarwL.k7a2xulZQuu2QP3GF9.S3Qv26rnAfw2', NULL, 1, NULL, NULL, 'INDEPENDENT', 'UNVERIFIED', TRUE);
+
+INSERT IGNORE INTO student_profiles (user_id, grade_level, target_exam, xp_points, streak_days, last_study_date, avatar_json, arena_points, arena_wins, arena_matches, class_name, academic_rank_label, academic_rank_verified, achievements_json, bio, privacy_settings_json, focus_mode) VALUES
+(7, 11, 'THPTQG', 2640, 18, CURDATE(), '{"hair":2,"face":4,"outfit":6,"accessory":8,"frame":11}', 5420, 9, 14, '11A1', 'Xuất sắc', TRUE, '["Giải Nhì HSG Toán cấp Thành phố","IELTS 7.5","Top 1 Đấu trường Tuần"]', 'Ôn thi THPTQG khối A1 — sẵn sàng chia sẻ sơ đồ tư duy Hàm số & Điện xoay chiều.', '{"identity":"PUBLIC","arena_stats":"PUBLIC","academic_scores":"PUBLIC","achievements":"PUBLIC"}', FALSE),
+(8, 12, 'HSG', 3850, 26, CURDATE(), '{"hair":1,"face":4,"outfit":6,"accessory":9,"frame":12}', 10450, 16, 22, '12 Toán 1', 'Xuất sắc', TRUE, '["Giải Nhất HSG Vật lí cấp Thành phố","SAT 1530","Chuỗi Streak 25+ ngày"]', 'Đam mê Vật lí & Toán ứng dụng, thích thi đấu Quiz tốc độ mỗi tối cuối tuần.', '{"identity":"PUBLIC","arena_stats":"PUBLIC","academic_scores":"PUBLIC","achievements":"PUBLIC"}', FALSE),
+(9, 11, 'THPTQG', 2390, 15, CURDATE(), '{"hair":1,"face":3,"outfit":6,"accessory":8,"frame":11}', 4680, 8, 13, '11CT1', 'Xuất sắc', TRUE, '["HCV Olympic 30/4 môn Hóa học","Top 3 Đấu trường Khu vực phía Nam"]', 'Yêu Hóa hữu cơ & Toán tổ hợp, tìm bạn học nhóm Pomodoro 50/10.', '{"identity":"PUBLIC","arena_stats":"PUBLIC","academic_scores":"PUBLIC","achievements":"PUBLIC"}', FALSE),
+(10, 9, 'GRADE10', 2150, 21, CURDATE(), '{"hair":2,"face":3,"outfit":6,"accessory":7,"frame":10}', 3760, 6, 11, NULL, 'Giỏi', FALSE, '["Tự học 21 ngày liên tiếp","Chinh phục 15 đề Toán vào lớp 10"]', 'Học sinh tự do lớp 9 tại Hà Nội, quyết tâm đỗ nguyện vọng 1 kỳ thi vào lớp 10!', '{"identity":"PUBLIC","arena_stats":"PUBLIC","academic_scores":"PUBLIC","achievements":"PUBLIC"}', FALSE);

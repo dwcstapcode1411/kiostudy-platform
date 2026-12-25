@@ -10,8 +10,43 @@ import {
 import { getEffectiveUserPlan, getUserEffectivePlan, hasPlanAccess } from '../../utils/studentStats';
 import { getArenaRankInfo } from '../../utils/arenaRank';
 import { sendNotification } from '../../utils/notify';
+import { fetchFullUserProfile } from '../../routes/auth';
+import {
+  parseAchievementsJson,
+  parsePrivacySettings,
+  sanitizePlainText,
+} from '../../utils/privacy';
 
 const router = Router();
+
+const privacyLevelEnum = z.enum(['PUBLIC', 'SCHOOL_ONLY', 'PRIVATE']);
+
+const profileSettingsSchema = z.object({
+  enrollment_mode: z.enum(['SCHOOL', 'INDEPENDENT']).optional(),
+  province_id: z.coerce.number().int().positive().optional().nullable(),
+  district_id: z.coerce.number().int().positive().optional().nullable(),
+  school_id: z.coerce.number().int().positive().optional().nullable(),
+  school_join_code: z.string().trim().max(32).optional().nullable(),
+  grade_level: z.coerce.number().int().min(6).max(12).optional(),
+  class_name: z.string().trim().max(32).optional().nullable(),
+  bio: z.string().trim().max(240).optional().nullable(),
+  academic_rank_label: z.string().trim().max(60).optional().nullable(),
+  achievements_json: z.array(z.string().max(100)).max(6).optional(),
+  privacy_settings_json: z
+    .object({
+      identity: privacyLevelEnum,
+      arena_stats: privacyLevelEnum,
+      academic_scores: privacyLevelEnum,
+      achievements: privacyLevelEnum,
+    })
+    .optional(),
+  focus_mode: z.boolean().optional(),
+});
+
+const joinSchoolByCodeSchema = z.object({
+  join_code: z.string().trim().min(3, 'Vui lòng nhập Mã mời trường').max(32),
+  class_name: z.string().trim().max(32).optional().nullable(),
+});
 
 const updateAvatarSchema = z.object({
   hair: z.coerce.number().int().positive().optional(),
@@ -593,10 +628,20 @@ router.get(
 
       if (targetStudentId) {
         const [spRows] = await pool.query<RowDataPacket[]>(
-          `SELECT user_id, grade_level, target_exam, xp_points, streak_days, last_study_date, avatar_json,
-                  arena_points, arena_wins, arena_matches
-           FROM student_profiles
-           WHERE user_id = ?
+          `SELECT sp.user_id, sp.grade_level, sp.target_exam, sp.xp_points, sp.streak_days, sp.last_study_date, sp.avatar_json,
+                  sp.arena_points, sp.arena_wins, sp.arena_matches,
+                  sp.class_name, sp.academic_rank_label, sp.academic_rank_verified,
+                  sp.achievements_json, sp.bio, sp.privacy_settings_json, sp.focus_mode,
+                  u.province_id, p.name AS province_name,
+                  u.district_id, d.name AS district_name,
+                  u.school_id, COALESCE(sch.name, u.school_name) AS resolved_school_name,
+                  u.enrollment_mode, u.school_verify_status
+           FROM student_profiles sp
+           INNER JOIN users u ON u.id = sp.user_id
+           LEFT JOIN provinces p ON p.id = u.province_id
+           LEFT JOIN districts d ON d.id = u.district_id
+           LEFT JOIN schools sch ON sch.id = u.school_id
+           WHERE sp.user_id = ?
            LIMIT 1`,
           [targetStudentId]
         );
@@ -682,6 +727,17 @@ router.get(
               arena_wins: arenaWins,
               arena_matches: arenaMatches,
               arena_rank: arenaRank,
+              focus_mode: Boolean(studentProfile.focus_mode),
+              academic_rank_verified: Boolean(studentProfile.academic_rank_verified),
+              achievements_json: parseAchievementsJson(studentProfile.achievements_json),
+              privacy_settings_json: parsePrivacySettings(
+                studentProfile.privacy_settings_json,
+                String(studentProfile.enrollment_mode || 'INDEPENDENT')
+              ),
+              school_name:
+                String(studentProfile.enrollment_mode) === 'INDEPENDENT'
+                  ? null
+                  : studentProfile.resolved_school_name || null,
             }
           : null,
         linked_students: linkedStudents,
@@ -692,6 +748,383 @@ router.get(
     } catch (error) {
       console.error('[users/dashboard-summary] Error:', error);
       res.status(500).json({ error: 'Không thể tải bảng tổng quan học tập.' });
+    }
+  }
+);
+
+// PUT /api/users/profile-settings — Cập nhật Chế độ Học tập (Trường vs Tự do), Quyền riêng tư 3 nấc & Focus Mode
+router.put(
+  '/profile-settings',
+  authenticateJWT,
+  requireRoles('STUDENT', 'SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const parsed = profileSettingsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Dữ liệu cài đặt hồ sơ không hợp lệ.',
+        details: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+
+    const d = parsed.data;
+    const userId = req.user!.id;
+
+    let conn: PoolConnection | null = null;
+    try {
+      conn = await pool.getConnection();
+      await conn.beginTransaction();
+
+      const [curRows] = await conn.query<RowDataPacket[]>(
+        `SELECT u.province_id, u.district_id, u.school_id, u.school_name,
+                u.enrollment_mode, u.school_verify_status,
+                sp.grade_level, sp.class_name, sp.bio,
+                sp.academic_rank_label, sp.academic_rank_verified,
+                sp.achievements_json, sp.privacy_settings_json, sp.focus_mode
+         FROM users u
+         INNER JOIN student_profiles sp ON sp.user_id = u.id
+         WHERE u.id = ?
+         FOR UPDATE`,
+        [userId]
+      );
+
+      if (curRows.length === 0) {
+        await conn.rollback();
+        conn.release();
+        res.status(404).json({ error: 'Không tìm thấy hồ sơ học sinh.' });
+        return;
+      }
+
+      const cur = curRows[0];
+      const oldMode: 'SCHOOL' | 'INDEPENDENT' =
+        String(cur.enrollment_mode || 'INDEPENDENT') === 'SCHOOL' ? 'SCHOOL' : 'INDEPENDENT';
+      const nextMode: 'SCHOOL' | 'INDEPENDENT' = d.enrollment_mode ?? oldMode;
+
+      let nextProvinceId: number | null =
+        d.province_id !== undefined
+          ? d.province_id
+          : cur.province_id !== null
+            ? Number(cur.province_id)
+            : null;
+      let nextDistrictId: number | null =
+        d.district_id !== undefined
+          ? d.district_id
+          : cur.district_id !== null
+            ? Number(cur.district_id)
+            : null;
+      let nextSchoolId: number | null =
+        d.school_id !== undefined
+          ? d.school_id
+          : cur.school_id !== null
+            ? Number(cur.school_id)
+            : null;
+      let nextSchoolName: string | null = cur.school_name ? String(cur.school_name) : null;
+      let nextVerifyStatus: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' = (['UNVERIFIED', 'PENDING', 'VERIFIED'].includes(
+        String(cur.school_verify_status)
+      )
+        ? String(cur.school_verify_status)
+        : 'UNVERIFIED') as 'UNVERIFIED' | 'PENDING' | 'VERIFIED';
+      let nextClassName: string | null =
+        d.class_name !== undefined
+          ? sanitizePlainText(d.class_name, 32)
+          : cur.class_name
+            ? String(cur.class_name)
+            : null;
+      let nextRankVerified = Boolean(cur.academic_rank_verified);
+
+      if (nextMode === 'INDEPENDENT') {
+        if (!nextProvinceId) {
+          await conn.rollback();
+          conn.release();
+          res.status(400).json({ error: 'Vui lòng chọn Tỉnh/Thành phố cho chế độ Học tự do.' });
+          return;
+        }
+        const [provRows] = await conn.query<RowDataPacket[]>(
+          `SELECT id FROM provinces WHERE id = ? LIMIT 1`,
+          [nextProvinceId]
+        );
+        if (provRows.length === 0) {
+          await conn.rollback();
+          conn.release();
+          res.status(400).json({ error: 'Tỉnh/Thành phố không tồn tại.' });
+          return;
+        }
+        nextDistrictId = null;
+        nextSchoolId = null;
+        nextSchoolName = null;
+        nextClassName = null;
+        nextVerifyStatus = 'UNVERIFIED';
+        nextRankVerified = false;
+      } else {
+        // nextMode === 'SCHOOL'
+        const joinCodeUpper = d.school_join_code ? d.school_join_code.trim().toUpperCase() : '';
+        if (joinCodeUpper) {
+          const [schRows] = await conn.query<RowDataPacket[]>(
+            `SELECT id, province_id, district_id, name FROM schools WHERE UPPER(join_code) = ? LIMIT 1`,
+            [joinCodeUpper]
+          );
+          if (schRows.length === 0) {
+            await conn.rollback();
+            conn.release();
+            res.status(400).json({ error: 'Mã mời trường không chính xác.' });
+            return;
+          }
+          const newSchId = Number(schRows[0].id);
+          if (cur.school_id === null || Number(cur.school_id) !== newSchId) {
+            nextRankVerified = false;
+          }
+          nextSchoolId = newSchId;
+          nextProvinceId = Number(schRows[0].province_id);
+          nextDistrictId = schRows[0].district_id !== null ? Number(schRows[0].district_id) : null;
+          nextSchoolName = String(schRows[0].name);
+          nextVerifyStatus = 'VERIFIED';
+        } else if (nextSchoolId) {
+          const [schRows] = await conn.query<RowDataPacket[]>(
+            `SELECT id, province_id, district_id, name FROM schools WHERE id = ? LIMIT 1`,
+            [nextSchoolId]
+          );
+          if (schRows.length === 0) {
+            await conn.rollback();
+            conn.release();
+            res.status(400).json({ error: 'Trường học đã chọn không tồn tại.' });
+            return;
+          }
+          nextProvinceId = Number(schRows[0].province_id);
+          nextDistrictId = schRows[0].district_id !== null ? Number(schRows[0].district_id) : null;
+          nextSchoolName = String(schRows[0].name);
+
+          const schoolChanged =
+            oldMode !== 'SCHOOL' ||
+            cur.school_id === null ||
+            Number(cur.school_id) !== Number(nextSchoolId);
+          if (schoolChanged) {
+            nextVerifyStatus = 'PENDING';
+            nextRankVerified = false;
+          }
+        } else {
+          await conn.rollback();
+          conn.release();
+          res.status(400).json({
+            error: 'Vui lòng chọn trường học hoặc nhập Mã mời trường để bật chế độ Kết nối Trường & Lớp.',
+          });
+          return;
+        }
+      }
+
+      const nextGrade = d.grade_level ?? Number(cur.grade_level || 10);
+      const nextBio =
+        d.bio !== undefined ? sanitizePlainText(d.bio, 240) : cur.bio ? String(cur.bio) : null;
+
+      let nextRankLabel: string | null = cur.academic_rank_label
+        ? String(cur.academic_rank_label)
+        : null;
+      if (d.academic_rank_label !== undefined) {
+        const cleanedRank = sanitizePlainText(d.academic_rank_label, 60);
+        if (cleanedRank !== nextRankLabel) {
+          nextRankVerified = false;
+        }
+        nextRankLabel = cleanedRank;
+      }
+
+      const nextAchievements =
+        d.achievements_json !== undefined
+          ? parseAchievementsJson(d.achievements_json, 6)
+          : parseAchievementsJson(cur.achievements_json, 6);
+
+      const nextPrivacy = parsePrivacySettings(
+        d.privacy_settings_json ?? cur.privacy_settings_json,
+        nextMode
+      );
+
+      const nextFocusMode =
+        d.focus_mode !== undefined ? Boolean(d.focus_mode) : Boolean(cur.focus_mode);
+
+      await conn.query(
+        `UPDATE users
+         SET province_id = ?,
+             district_id = ?,
+             school_id = ?,
+             school_name = ?,
+             enrollment_mode = ?,
+             school_verify_status = ?
+         WHERE id = ?`,
+        [
+          nextProvinceId,
+          nextDistrictId,
+          nextSchoolId,
+          nextSchoolName,
+          nextMode,
+          nextVerifyStatus,
+          userId,
+        ]
+      );
+
+      await conn.query(
+        `UPDATE student_profiles
+         SET grade_level = ?,
+             class_name = ?,
+             bio = ?,
+             academic_rank_label = ?,
+             academic_rank_verified = ?,
+             achievements_json = ?,
+             privacy_settings_json = ?,
+             focus_mode = ?
+         WHERE user_id = ?`,
+        [
+          nextGrade,
+          nextClassName,
+          nextBio,
+          nextRankLabel,
+          nextRankVerified,
+          JSON.stringify(nextAchievements),
+          JSON.stringify(nextPrivacy),
+          nextFocusMode,
+          userId,
+        ]
+      );
+
+      await conn.commit();
+      conn.release();
+      conn = null;
+
+      await writeAuditLog({
+        userId,
+        action: 'UPDATE_STUDENT_PROFILE_SETTINGS',
+        targetTable: 'student_profiles',
+        targetId: userId,
+        oldValue: {
+          enrollment_mode: oldMode,
+          school_id: cur.school_id,
+          school_verify_status: cur.school_verify_status,
+          focus_mode: Boolean(cur.focus_mode),
+        },
+        newValue: {
+          enrollment_mode: nextMode,
+          province_id: nextProvinceId,
+          school_id: nextSchoolId,
+          school_verify_status: nextVerifyStatus,
+          class_name: nextClassName,
+          privacy_settings_json: nextPrivacy,
+          focus_mode: nextFocusMode,
+        },
+      });
+
+      const updatedUser = await fetchFullUserProfile(userId);
+      res.status(200).json({
+        message: 'Đã lưu cài đặt hồ sơ & quyền riêng tư thành công!',
+        user: updatedUser,
+      });
+    } catch (error) {
+      if (conn) {
+        await conn.rollback();
+        conn.release();
+      }
+      console.error('[users/profile-settings] Error:', error);
+      res.status(500).json({ error: 'Không thể lưu cài đặt hồ sơ lúc này.' });
+    }
+  }
+);
+
+// POST /api/users/school/join-by-code — Xác thực trường tức thì bằng Mã mời trường (join_code)
+router.post(
+  '/school/join-by-code',
+  authenticateJWT,
+  requireRoles('STUDENT', 'SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const parsed = joinSchoolByCodeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Mã mời trường không hợp lệ.',
+        details: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+
+    const joinCode = parsed.data.join_code.trim().toUpperCase();
+    const className = sanitizePlainText(parsed.data.class_name, 32);
+    const userId = req.user!.id;
+
+    try {
+      const [schRows] = await pool.query<RowDataPacket[]>(
+        `SELECT s.id, s.province_id, s.district_id, s.name, p.name AS province_name
+         FROM schools s
+         INNER JOIN provinces p ON p.id = s.province_id
+         WHERE UPPER(s.join_code) = ?
+         LIMIT 1`,
+        [joinCode]
+      );
+
+      if (schRows.length === 0) {
+        res.status(404).json({
+          error: 'Không tìm thấy trường học khớp với mã mời này. Vui lòng kiểm tra lại với thầy cô hoặc Ban chuyên môn trường.',
+        });
+        return;
+      }
+
+      const sch = schRows[0];
+      const [oldUserRows] = await pool.query<RowDataPacket[]>(
+        `SELECT school_id, enrollment_mode, school_verify_status FROM users WHERE id = ? LIMIT 1`,
+        [userId]
+      );
+      const oldSchoolId = oldUserRows[0]?.school_id ? Number(oldUserRows[0].school_id) : null;
+
+      await pool.query(
+        `UPDATE users
+         SET province_id = ?,
+             district_id = ?,
+             school_id = ?,
+             school_name = ?,
+             enrollment_mode = 'SCHOOL',
+             school_verify_status = 'VERIFIED'
+         WHERE id = ?`,
+        [
+          Number(sch.province_id),
+          sch.district_id !== null ? Number(sch.district_id) : null,
+          Number(sch.id),
+          String(sch.name),
+          userId,
+        ]
+      );
+
+      await pool.query(
+        `UPDATE student_profiles
+         SET class_name = COALESCE(?, class_name),
+             academic_rank_verified = CASE WHEN ? = ? THEN academic_rank_verified ELSE FALSE END
+         WHERE user_id = ?`,
+        [className, oldSchoolId ?? -1, Number(sch.id), userId]
+      );
+
+      await writeAuditLog({
+        userId,
+        action: 'JOIN_SCHOOL_BY_CODE',
+        targetTable: 'users',
+        targetId: userId,
+        oldValue: oldUserRows[0] || null,
+        newValue: {
+          school_id: Number(sch.id),
+          school_name: String(sch.name),
+          class_name: className,
+          school_verify_status: 'VERIFIED',
+        },
+      });
+
+      void sendNotification({
+        userId,
+        type: 'ANNOUNCEMENT',
+        title: `Đã xác thực thành công tại ${sch.name}`,
+        body: `Hồ sơ học sinh của bạn đã được gắn huy hiệu xác thực chính thức tại ${sch.name}${className ? ` (Lớp ${className})` : ''}.`,
+        linkUrl: '/community',
+        createdBy: userId,
+      });
+
+      const updatedUser = await fetchFullUserProfile(userId);
+      res.status(200).json({
+        message: `Đã xác thực thành công tại ${sch.name}!`,
+        user: updatedUser,
+      });
+    } catch (error) {
+      console.error('[users/school/join-by-code] Error:', error);
+      res.status(500).json({ error: 'Không thể kết nối trường bằng mã mời lúc này.' });
     }
   }
 );

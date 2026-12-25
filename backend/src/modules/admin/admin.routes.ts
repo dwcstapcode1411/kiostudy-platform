@@ -20,6 +20,7 @@ const createAdminUserSchema = z.object({
   password: z.string().min(6).max(100),
   role_code: z.enum(['STUDENT', 'PARENT', 'MENTOR', 'SCHOOL_ADMIN', 'SUPER_ADMIN']),
   school_name: z.string().trim().max(200).optional().nullable(),
+  school_id: z.coerce.number().int().positive().optional().nullable(),
 });
 
 const updateAdminUserSchema = z.object({
@@ -27,6 +28,16 @@ const updateAdminUserSchema = z.object({
   is_active: z.boolean().optional(),
   full_name: z.string().trim().min(2).max(150).optional(),
   school_name: z.string().trim().max(200).optional().nullable(),
+  school_id: z.coerce.number().int().positive().optional().nullable(),
+});
+
+const adminSchoolSchema = z.object({
+  province_id: z.coerce.number().int().positive(),
+  district_id: z.coerce.number().int().positive().optional().nullable(),
+  school_level: z.enum(['THCS', 'THPT', 'INTERLEVEL']).default('THPT'),
+  name: z.string().trim().min(3).max(180),
+  join_code: z.string().trim().min(4).max(24).optional(),
+  is_verified: z.boolean().optional().default(true),
 });
 
 const updateFlagSchema = z.object({
@@ -118,9 +129,11 @@ router.get(
   async (_req: Request, res: Response): Promise<void> => {
     try {
       const [users] = await pool.query<RowDataPacket[]>(
-        `SELECT u.id, u.full_name, u.email, u.school_name, u.is_active, u.created_at,
+        `SELECT u.id, u.full_name, u.email, COALESCE(sch.name, u.school_name) AS school_name,
+                u.school_id, u.province_id, p.name AS province_name,
+                u.enrollment_mode, u.school_verify_status, u.is_active, u.created_at,
                 r.code AS role_code, r.name AS role_name,
-                sp.grade_level, sp.xp_points, sp.streak_days,
+                sp.grade_level, sp.class_name, sp.xp_points, sp.streak_days,
                 sp.arena_points, sp.arena_wins, sp.arena_matches,
                 mp.hourly_rate, mp.wallet_balance, mp.bonus_points, mp.verification_status,
                 (SELECT p.code
@@ -130,6 +143,8 @@ router.get(
                    ORDER BY sub.id DESC LIMIT 1) AS current_plan_code
          FROM users u
          INNER JOIN roles r ON r.id = u.role_id
+         LEFT JOIN schools sch ON sch.id = u.school_id
+         LEFT JOIN provinces p ON p.id = u.province_id
          LEFT JOIN student_profiles sp ON sp.user_id = u.id
          LEFT JOIN mentor_profiles mp ON mp.user_id = u.id
          ORDER BY u.id ASC`
@@ -196,11 +211,46 @@ router.post(
         return;
       }
 
+      let schoolId: number | null = d.school_id ?? null;
+      let provinceId: number | null = null;
+      let districtId: number | null = null;
+      let schoolName: string | null = d.school_name ?? null;
+      let enrollmentMode = 'INDEPENDENT';
+      let verifyStatus = 'UNVERIFIED';
+
+      if (schoolId) {
+        const [sRows] = await pool.query<RowDataPacket[]>(
+          `SELECT id, province_id, district_id, name FROM schools WHERE id = ? LIMIT 1`,
+          [schoolId]
+        );
+        if (sRows.length > 0) {
+          provinceId = Number(sRows[0].province_id);
+          districtId = sRows[0].district_id !== null ? Number(sRows[0].district_id) : null;
+          schoolName = String(sRows[0].name);
+          enrollmentMode = 'SCHOOL';
+          verifyStatus = 'VERIFIED';
+        } else {
+          schoolId = null;
+        }
+      }
+
       const passwordHash = await bcrypt.hash(d.password, 10);
       const [resUser] = await pool.query<ResultSetHeader>(
-        `INSERT INTO users (role_id, full_name, email, password_hash, school_name, is_active)
-         VALUES (?, ?, ?, ?, ?, TRUE)`,
-        [roleRows[0].id, d.full_name, emailLower, passwordHash, d.school_name ?? null]
+        `INSERT INTO users
+           (role_id, full_name, email, password_hash, school_name, province_id, district_id, school_id, enrollment_mode, school_verify_status, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE)`,
+        [
+          roleRows[0].id,
+          d.full_name,
+          emailLower,
+          passwordHash,
+          schoolName,
+          provinceId,
+          districtId,
+          schoolId,
+          enrollmentMode,
+          verifyStatus,
+        ]
       );
 
       await writeAuditLog({
@@ -281,7 +331,32 @@ router.put(
         updates.push('full_name = ?');
         params.push(d.full_name);
       }
-      if (d.school_name !== undefined) {
+      if (d.school_id !== undefined) {
+        if (d.school_id === null) {
+          updates.push('school_id = NULL');
+          updates.push("enrollment_mode = 'INDEPENDENT'");
+          updates.push("school_verify_status = 'UNVERIFIED'");
+        } else {
+          const [sRows] = await pool.query<RowDataPacket[]>(
+            `SELECT id, province_id, district_id, name FROM schools WHERE id = ? LIMIT 1`,
+            [d.school_id]
+          );
+          if (sRows.length === 0) {
+            res.status(404).json({ error: 'Trường học được gán không tồn tại.' });
+            return;
+          }
+          updates.push('school_id = ?');
+          params.push(Number(sRows[0].id));
+          updates.push('province_id = ?');
+          params.push(Number(sRows[0].province_id));
+          updates.push('district_id = ?');
+          params.push(sRows[0].district_id !== null ? Number(sRows[0].district_id) : null);
+          updates.push('school_name = ?');
+          params.push(String(sRows[0].name));
+          updates.push("enrollment_mode = 'SCHOOL'");
+          updates.push("school_verify_status = 'VERIFIED'");
+        }
+      } else if (d.school_name !== undefined) {
         updates.push('school_name = ?');
         params.push(d.school_name);
       }
@@ -1605,6 +1680,311 @@ router.get(
     } catch (error) {
       console.error('[admin/notifications/history] Error:', error);
       res.status(500).json({ error: 'Không thể tải lịch sử phát thông báo.' });
+    }
+  }
+);
+
+// ============================================================================
+// QUẢN LÝ DANH MỤC TRƯỜNG HỌC & KHU VỰC (/api/admin/schools — SUPER_ADMIN)
+// ============================================================================
+
+function generateAdminJoinCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  for (let i = 0; i < 6; i += 1) {
+    suffix += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `KIO-${suffix}`;
+}
+
+// GET /api/admin/schools
+router.get(
+  '/schools',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const provinceId = req.query.province_id ? Number(req.query.province_id) : null;
+      const verifyFilter = req.query.verified ? String(req.query.verified).toUpperCase() : 'ALL';
+      const q = req.query.q ? String(req.query.q).trim() : null;
+
+      const conditions: string[] = [];
+      const params: unknown[] = [];
+
+      if (provinceId && Number.isInteger(provinceId) && provinceId > 0) {
+        conditions.push('s.province_id = ?');
+        params.push(provinceId);
+      }
+      if (verifyFilter === 'TRUE' || verifyFilter === 'VERIFIED') {
+        conditions.push('s.is_verified = TRUE');
+      } else if (verifyFilter === 'FALSE' || verifyFilter === 'PENDING') {
+        conditions.push('s.is_verified = FALSE');
+      }
+      if (q) {
+        conditions.push('(s.name LIKE ? OR s.join_code LIKE ?)');
+        params.push(`%${q}%`, `%${q}%`);
+      }
+
+      const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT s.id, s.province_id, p.name AS province_name,
+                s.district_id, d.name AS district_name,
+                s.school_level, s.name, s.join_code, s.is_verified, s.created_at,
+                creator.full_name AS proposed_by_name,
+                (SELECT COUNT(*) FROM users u
+                   INNER JOIN roles r ON r.id = u.role_id
+                  WHERE u.school_id = s.id AND u.enrollment_mode = 'SCHOOL' AND r.code = 'STUDENT' AND u.school_verify_status = 'VERIFIED') AS verified_students_count,
+                (SELECT COUNT(*) FROM users u
+                   INNER JOIN roles r ON r.id = u.role_id
+                  WHERE u.school_id = s.id AND u.enrollment_mode = 'SCHOOL' AND r.code = 'STUDENT' AND u.school_verify_status = 'PENDING') AS pending_students_count,
+                (SELECT COUNT(*) FROM users u
+                   INNER JOIN roles r ON r.id = u.role_id
+                  WHERE u.school_id = s.id AND r.code = 'SCHOOL_ADMIN') AS school_admins_count
+         FROM schools s
+         INNER JOIN provinces p ON p.id = s.province_id
+         LEFT JOIN districts d ON d.id = s.district_id
+         LEFT JOIN users creator ON creator.id = s.created_by
+         ${whereClause}
+         ORDER BY s.is_verified ASC, p.name ASC, s.name ASC`,
+        params
+      );
+
+      res.status(200).json({
+        schools: rows.map((r) => ({
+          id: Number(r.id),
+          province_id: Number(r.province_id),
+          province_name: String(r.province_name),
+          district_id: r.district_id !== null ? Number(r.district_id) : null,
+          district_name: r.district_name ? String(r.district_name) : null,
+          school_level: String(r.school_level),
+          name: String(r.name),
+          join_code: String(r.join_code),
+          is_verified: Boolean(r.is_verified),
+          proposed_by_name: r.proposed_by_name ? String(r.proposed_by_name) : null,
+          verified_students_count: Number(r.verified_students_count || 0),
+          pending_students_count: Number(r.pending_students_count || 0),
+          school_admins_count: Number(r.school_admins_count || 0),
+          created_at: r.created_at,
+        })),
+      });
+    } catch (error) {
+      console.error('[admin/schools] GET Error:', error);
+      res.status(500).json({ error: 'Không thể tải danh mục trường học.' });
+    }
+  }
+);
+
+// POST /api/admin/schools
+router.post(
+  '/schools',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const parsed = adminSchoolSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Thông tin trường học không hợp lệ.',
+        details: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+
+    const d = parsed.data;
+    const joinCode = (d.join_code ? d.join_code.toUpperCase() : generateAdminJoinCode()).trim();
+
+    try {
+      const [dupCode] = await pool.query<RowDataPacket[]>(
+        `SELECT id FROM schools WHERE UPPER(join_code) = ? LIMIT 1`,
+        [joinCode]
+      );
+      if (dupCode.length > 0) {
+        res.status(409).json({ error: `Mã mời trường "${joinCode}" đã được sử dụng.` });
+        return;
+      }
+
+      const [ins] = await pool.query<ResultSetHeader>(
+        `INSERT INTO schools (province_id, district_id, school_level, name, join_code, is_verified, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          d.province_id,
+          d.district_id ?? null,
+          d.school_level,
+          d.name,
+          joinCode,
+          d.is_verified,
+          req.user!.id,
+        ]
+      );
+
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_CREATE_SCHOOL',
+        targetTable: 'schools',
+        targetId: ins.insertId,
+        newValue: { ...d, join_code: joinCode },
+      });
+
+      res.status(201).json({
+        message: `Đã thêm trường "${d.name}" thành công!`,
+        school_id: ins.insertId,
+        join_code: joinCode,
+      });
+    } catch (error) {
+      console.error('[admin/schools] POST Error:', error);
+      res.status(500).json({ error: 'Không thể tạo trường học mới.' });
+    }
+  }
+);
+
+// PUT /api/admin/schools/:id
+router.put(
+  '/schools/:id',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const schoolId = Number(req.params.id);
+    if (!Number.isInteger(schoolId) || schoolId <= 0) {
+      res.status(400).json({ error: 'Mã trường không hợp lệ.' });
+      return;
+    }
+
+    const updateSchema = adminSchoolSchema.partial();
+    const parsed = updateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Dữ liệu cập nhật trường không hợp lệ.' });
+      return;
+    }
+
+    const d = parsed.data;
+    try {
+      const [oldRows] = await pool.query<RowDataPacket[]>(
+        `SELECT * FROM schools WHERE id = ? LIMIT 1`,
+        [schoolId]
+      );
+      if (oldRows.length === 0) {
+        res.status(404).json({ error: 'Không tìm thấy trường học.' });
+        return;
+      }
+
+      const updates: string[] = [];
+      const params: unknown[] = [];
+
+      if (d.province_id !== undefined) {
+        updates.push('province_id = ?');
+        params.push(d.province_id);
+      }
+      if (d.district_id !== undefined) {
+        updates.push('district_id = ?');
+        params.push(d.district_id);
+      }
+      if (d.school_level !== undefined) {
+        updates.push('school_level = ?');
+        params.push(d.school_level);
+      }
+      if (d.name !== undefined) {
+        updates.push('name = ?');
+        params.push(d.name);
+      }
+      if (d.join_code !== undefined) {
+        const cleanCode = d.join_code.toUpperCase().trim();
+        const [dup] = await pool.query<RowDataPacket[]>(
+          `SELECT id FROM schools WHERE UPPER(join_code) = ? AND id <> ? LIMIT 1`,
+          [cleanCode, schoolId]
+        );
+        if (dup.length > 0) {
+          res.status(409).json({ error: `Mã mời trường "${cleanCode}" đã thuộc về trường khác.` });
+          return;
+        }
+        updates.push('join_code = ?');
+        params.push(cleanCode);
+      }
+      if (d.is_verified !== undefined) {
+        updates.push('is_verified = ?');
+        params.push(d.is_verified);
+      }
+
+      if (updates.length === 0) {
+        res.status(400).json({ error: 'Không có thay đổi nào cần lưu.' });
+        return;
+      }
+
+      params.push(schoolId);
+      await pool.query(`UPDATE schools SET ${updates.join(', ')} WHERE id = ?`, params);
+
+      if (d.name !== undefined) {
+        await pool.query(`UPDATE users SET school_name = ? WHERE school_id = ?`, [
+          d.name,
+          schoolId,
+        ]);
+      }
+
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_UPDATE_SCHOOL',
+        targetTable: 'schools',
+        targetId: schoolId,
+        oldValue: oldRows[0],
+        newValue: d,
+      });
+
+      res.status(200).json({
+        message: 'Đã cập nhật thông tin trường học thành công!',
+      });
+    } catch (error) {
+      console.error('[admin/schools/:id] PUT Error:', error);
+      res.status(500).json({ error: 'Không thể cập nhật trường học.' });
+    }
+  }
+);
+
+// DELETE /api/admin/schools/:id
+router.delete(
+  '/schools/:id',
+  authenticateJWT,
+  requireRoles('SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const schoolId = Number(req.params.id);
+    if (!Number.isInteger(schoolId) || schoolId <= 0) {
+      res.status(400).json({ error: 'Mã trường không hợp lệ.' });
+      return;
+    }
+
+    try {
+      const [oldRows] = await pool.query<RowDataPacket[]>(
+        `SELECT * FROM schools WHERE id = ? LIMIT 1`,
+        [schoolId]
+      );
+      if (oldRows.length === 0) {
+        res.status(404).json({ error: 'Không tìm thấy trường học.' });
+        return;
+      }
+
+      await pool.query(
+        `UPDATE users
+         SET school_id = NULL,
+             school_name = NULL,
+             enrollment_mode = 'INDEPENDENT',
+             school_verify_status = 'UNVERIFIED'
+         WHERE school_id = ?`,
+        [schoolId]
+      );
+
+      await pool.query(`DELETE FROM schools WHERE id = ?`, [schoolId]);
+
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADMIN_DELETE_SCHOOL',
+        targetTable: 'schools',
+        targetId: schoolId,
+        oldValue: oldRows[0],
+      });
+
+      res.status(200).json({
+        message: `Đã xóa trường "${oldRows[0].name}" khỏi danh mục.`,
+      });
+    } catch (error) {
+      console.error('[admin/schools/:id] DELETE Error:', error);
+      res.status(500).json({ error: 'Không thể xóa trường học.' });
     }
   }
 );

@@ -4,13 +4,19 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
+  BellOff,
   BookOpen,
   BrainCircuit,
   Check,
+  CheckCircle2,
+  Clock,
+  Compass,
   Copy,
   Flame,
+  MapPin,
   MoonStar,
   Palette,
+  Settings,
   Sparkles,
   Swords,
   Trophy,
@@ -18,6 +24,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth, type AvatarConfig } from '@/contexts/AuthContext';
+import { useToast } from '@/components/ui/ToastProvider';
 import AvatarSvg from '@/components/AvatarSvg';
 import RichContent from '@/components/RichContent';
 import RoleGuard from '@/components/RoleGuard';
@@ -47,6 +54,12 @@ interface DashboardSummary {
     avatar_json: AvatarConfig | null;
     arena_points?: number;
     arena_rank?: ArenaRankInfo;
+    class_name?: string | null;
+    school_name?: string | null;
+    province_name?: string | null;
+    enrollment_mode?: 'SCHOOL' | 'INDEPENDENT';
+    school_verify_status?: 'UNVERIFIED' | 'PENDING' | 'VERIFIED';
+    focus_mode?: boolean;
   } | null;
   subscription: {
     plan_code: string;
@@ -88,11 +101,13 @@ export default function StudentDashboardPage() {
 }
 
 function StudentDashboardContent() {
-  const { user, loading: authLoading, avatarItems } = useAuth();
+  const { user, loading: authLoading, avatarItems, refreshUser } = useAuth();
+  const toast = useToast();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [togglingFocus, setTogglingFocus] = useState(false);
 
   useEffect(() => {
     if (authLoading) return;
@@ -155,6 +170,44 @@ function StudentDashboardContent() {
   const latestDiag = summary?.recent_diagnoses?.[0] || null;
   const sub = summary?.subscription;
 
+  const isFocusMode = Boolean(
+    summary?.student_profile?.focus_mode ?? user.focus_mode ?? user.student_profile?.focus_mode
+  );
+  const enrollmentMode =
+    summary?.student_profile?.enrollment_mode || user.enrollment_mode || 'INDEPENDENT';
+  const verifyStatus =
+    summary?.student_profile?.school_verify_status || user.school_verify_status || 'UNVERIFIED';
+  const displaySchoolName = summary?.student_profile?.school_name || user.school_name;
+  const displayClassName = summary?.student_profile?.class_name || user.class_name;
+  const displayProvinceName =
+    summary?.student_profile?.province_name || user.province_name || 'Thành phố của bạn';
+
+  async function handleQuickDisableFocusMode() {
+    setTogglingFocus(true);
+    try {
+      await apiFetch('/api/users/profile-settings', {
+        method: 'PUT',
+        body: { focus_mode: false },
+      });
+      await refreshUser();
+      setSummary((prev) =>
+        prev
+          ? {
+              ...prev,
+              student_profile: prev.student_profile
+                ? { ...prev.student_profile, focus_mode: false }
+                : prev.student_profile,
+            }
+          : prev
+      );
+      toast.success('Đã tắt Chế độ Chỉ tập trung học.');
+    } catch {
+      toast.error('Không thể cập nhật chế độ tập trung.');
+    } finally {
+      setTogglingFocus(false);
+    }
+  }
+
   const greetingByHour = (() => {
     const h = new Date().getHours();
     if (h < 12) return 'Chào buổi sáng';
@@ -167,6 +220,26 @@ function StudentDashboardContent() {
       {error && (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-700">
           {error}
+        </div>
+      )}
+
+      {isFocusMode && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-2.5 text-xs font-semibold text-amber-950">
+          <span className="inline-flex items-center gap-2">
+            <BellOff className="h-4 w-4 text-amber-700" />
+            <span>
+              <strong>Đang bật Chế độ Chỉ tập trung học:</strong> Đã ẩn các bảng xếp hạng &amp; gợi ý
+              cộng đồng để bạn tập trung tối đa.
+            </span>
+          </span>
+          <button
+            type="button"
+            disabled={togglingFocus}
+            onClick={() => void handleQuickDisableFocusMode()}
+            className="rounded-xl bg-white px-3 py-1 text-xs font-extrabold text-amber-900 shadow-sm ring-1 ring-amber-300 hover:bg-amber-100"
+          >
+            {togglingFocus ? 'Đang tắt...' : 'Tắt chế độ tập trung'}
+          </button>
         </div>
       )}
 
@@ -221,9 +294,31 @@ function StudentDashboardContent() {
               <h1 className="font-display mt-2.5 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
                 {greetingByHour}, {user.full_name}!
               </h1>
-              <p className="mt-1 text-xs font-semibold text-slate-700 sm:text-sm">
-                {user.school_name || 'THPT Phan Huy Chú – Đống Đa'} · Học tập có khó, có bạn đây!
-              </p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-700">
+                {enrollmentMode === 'SCHOOL' && verifyStatus === 'VERIFIED' ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100/90 px-2.5 py-0.5 font-extrabold text-emerald-800 ring-1 ring-emerald-300">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                    {displaySchoolName}
+                    {displayClassName ? ` • Lớp ${displayClassName}` : ''}
+                  </span>
+                ) : enrollmentMode === 'SCHOOL' ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100/90 px-2.5 py-0.5 font-extrabold text-amber-800 ring-1 ring-amber-300">
+                    <Clock className="h-3.5 w-3.5 text-amber-600" />
+                    {displaySchoolName || 'Trường học'} (Chờ trường duyệt)
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-100/90 px-2.5 py-0.5 font-extrabold text-sky-900 ring-1 ring-sky-300">
+                    <MapPin className="h-3.5 w-3.5 text-sky-600" />
+                    Học sinh tự do • {displayProvinceName}
+                  </span>
+                )}
+                <Link
+                  href="/student/settings"
+                  className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-extrabold text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-white hover:text-meadow-800"
+                >
+                  <Settings className="h-3 w-3" /> Cài đặt Trường &amp; Riêng tư
+                </Link>
+              </div>
             </div>
 
             <WildlifeMascot animal="elephant" size={82} className="hidden xl:block" />
@@ -295,8 +390,18 @@ function StudentDashboardContent() {
 
           <div className="space-y-2">
             <Link
+              href="/student/settings"
+              className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-extrabold text-emerald-900 transition hover:bg-emerald-100"
+            >
+              <span className="flex items-center gap-2">
+                <Settings className="h-4 w-4 text-emerald-700" />
+                Hồ sơ, Trường học &amp; Quyền riêng tư
+              </span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+            <Link
               href="/billing/combo"
-              className="flex items-center justify-between rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs font-extrabold text-indigo-900 transition hover:bg-indigo-100"
+              className="flex items-center justify-between rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs font-extrabold text-indigo-900 transition hover:bg-indigo-100"
             >
               <span className="flex items-center gap-2">
                 <Users className="h-4 w-4 text-indigo-600" />
@@ -306,7 +411,7 @@ function StudentDashboardContent() {
             </Link>
             <Link
               href="/student/avatar"
-              className="flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100"
+              className="flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-extrabold text-amber-900 transition hover:bg-amber-100"
             >
               <span className="flex items-center gap-2">
                 <Palette className="h-4 w-4 text-amber-600" />
@@ -388,7 +493,7 @@ function StudentDashboardContent() {
               Kho đề GDPT 2018 (6–12)
             </h3>
             <p className="mt-0.5 text-xs leading-snug text-slate-600">
-              Bài giảng chuẩn KaTeX &amp; đề luyện thi đủ 3 dạng câu hỏi.
+              Bài giảng chuẩn LaTeX &amp; đề luyện thi đủ 3 dạng câu hỏi.
             </p>
           </div>
           <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-meadow-700" />
@@ -431,7 +536,7 @@ function StudentDashboardContent() {
         </Link>
 
         <Link
-          href="/arena?tab=leaderboard"
+          href={isFocusMode ? '/arena' : '/arena?tab=leaderboard'}
           className="kio-card-hover group flex items-center gap-4 p-4"
         >
           <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#FDB827] to-[#F59E0B] text-[#3B2408] shadow-sm">
@@ -440,9 +545,9 @@ function StudentDashboardContent() {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-extrabold text-slate-900 group-hover:text-[#B45309]">
-                Đấu trường &amp; Bảng xếp hạng
+                {isFocusMode ? 'Luyện tốc độ Quiz cá nhân' : 'Đấu trường & Bảng xếp hạng'}
               </h3>
-              {(summary?.arena_rank || user.student_profile?.arena_rank) && (
+              {!isFocusMode && (summary?.arena_rank || user.student_profile?.arena_rank) && (
                 <RankBadge
                   tierCode={(summary?.arena_rank || user.student_profile?.arena_rank)!.tier.code}
                   size="sm"
@@ -450,14 +555,34 @@ function StudentDashboardContent() {
               )}
             </div>
             <p className="kio-num mt-0.5 text-xs leading-snug text-slate-600">
-              {(summary?.arena_points ?? user.student_profile?.arena_points ?? 0).toLocaleString('vi-VN')} điểm Đấu trường · Thi tốc độ leo Top 3.
+              {isFocusMode
+                ? 'Tự luyện phản xạ câu hỏi trắc nghiệm không hiển thị bảng xếp hạng.'
+                : `${(summary?.arena_points ?? user.student_profile?.arena_points ?? 0).toLocaleString('vi-VN')} điểm Đấu trường · Thi tốc độ leo Top 3.`}
             </p>
           </div>
           <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#B45309]" />
         </Link>
+        {!isFocusMode && (
+          <Link
+            href="/community"
+            className="kio-card-hover group flex items-center gap-4 p-4 sm:col-span-2"
+          >
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-sky-600 text-white shadow-sm">
+              <Compass className="h-6 w-6" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-extrabold text-slate-900 group-hover:text-indigo-700">
+                Cộng đồng Học thuật · Bạn cùng trường &amp; Gương mặt Tiêu biểu Thành phố
+              </h3>
+              <p className="mt-0.5 text-xs leading-snug text-slate-600">
+                Kết nối bạn cùng trường, khám phá học sinh tiêu biểu Thành phố, gửi lời cổ vũ 1 chạm
+                và xem Bảng xếp hạng Liên trường.
+              </p>
+            </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-indigo-700" />
+          </Link>
+        )}
       </section>
-
-      {/* Dải cổ vũ nhẹ nhàng với bạn Rái cá & Thỏ */}
       <section className="flex flex-wrap items-center justify-between gap-4 rounded-[28px] border-2 border-[#D4EBF7] bg-white px-5 py-3.5 shadow-kio-sm">
         <div className="flex items-center gap-3">
           <WildlifeMascot animal="otter" size={56} />

@@ -16,6 +16,11 @@ export interface AuthenticatedUser {
   full_name: string;
   role: RoleCode;
   school_name: string | null;
+  province_id: number | null;
+  district_id: number | null;
+  school_id: number | null;
+  enrollment_mode: 'SCHOOL' | 'INDEPENDENT';
+  school_verify_status: 'UNVERIFIED' | 'PENDING' | 'VERIFIED';
 }
 
 declare global {
@@ -68,7 +73,9 @@ export async function authenticateJWT(
     }
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT u.id, u.email, u.full_name, u.school_name, u.is_active, r.code AS role_code
+      `SELECT u.id, u.email, u.full_name, u.school_name, u.is_active,
+              u.province_id, u.district_id, u.school_id, u.enrollment_mode, u.school_verify_status,
+              r.code AS role_code
        FROM users u
        INNER JOIN roles r ON r.id = u.role_id
        WHERE u.id = ?
@@ -90,6 +97,16 @@ export async function authenticateJWT(
       full_name: String(userRow.full_name),
       role: userRow.role_code as RoleCode,
       school_name: userRow.school_name ? String(userRow.school_name) : null,
+      province_id: userRow.province_id !== null ? Number(userRow.province_id) : null,
+      district_id: userRow.district_id !== null ? Number(userRow.district_id) : null,
+      school_id: userRow.school_id !== null ? Number(userRow.school_id) : null,
+      enrollment_mode:
+        String(userRow.enrollment_mode || 'INDEPENDENT') === 'SCHOOL' ? 'SCHOOL' : 'INDEPENDENT',
+      school_verify_status: (['UNVERIFIED', 'PENDING', 'VERIFIED'].includes(
+        String(userRow.school_verify_status)
+      )
+        ? String(userRow.school_verify_status)
+        : 'UNVERIFIED') as 'UNVERIFIED' | 'PENDING' | 'VERIFIED',
     };
 
     next();
@@ -143,7 +160,9 @@ export async function optionalAuthenticateJWT(
     }
 
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT u.id, u.email, u.full_name, u.school_name, u.is_active, r.code AS role_code
+      `SELECT u.id, u.email, u.full_name, u.school_name, u.is_active,
+              u.province_id, u.district_id, u.school_id, u.enrollment_mode, u.school_verify_status,
+              r.code AS role_code
        FROM users u
        INNER JOIN roles r ON r.id = u.role_id
        WHERE u.id = ?
@@ -159,6 +178,16 @@ export async function optionalAuthenticateJWT(
         full_name: String(userRow.full_name),
         role: userRow.role_code as RoleCode,
         school_name: userRow.school_name ? String(userRow.school_name) : null,
+        province_id: userRow.province_id !== null ? Number(userRow.province_id) : null,
+        district_id: userRow.district_id !== null ? Number(userRow.district_id) : null,
+        school_id: userRow.school_id !== null ? Number(userRow.school_id) : null,
+        enrollment_mode:
+          String(userRow.enrollment_mode || 'INDEPENDENT') === 'SCHOOL' ? 'SCHOOL' : 'INDEPENDENT',
+        school_verify_status: (['UNVERIFIED', 'PENDING', 'VERIFIED'].includes(
+          String(userRow.school_verify_status)
+        )
+          ? String(userRow.school_verify_status)
+          : 'UNVERIFIED') as 'UNVERIFIED' | 'PENDING' | 'VERIFIED',
       };
     }
   } catch {

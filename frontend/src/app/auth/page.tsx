@@ -1,18 +1,22 @@
 'use client';
 
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Award,
   BrainCircuit,
+  Building2,
   Eye,
   EyeOff,
   GraduationCap,
+  KeyRound,
   Loader2,
   Lock,
   LogIn,
   Mail,
+  MapPin,
+  PlusCircle,
   ShieldCheck,
   Sparkles,
   Trophy,
@@ -20,10 +24,31 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
-import { ApiError } from '@/lib/api';
+import { apiFetch, ApiError } from '@/lib/api';
 import { getRoleHomePath, useAuth, type RoleCode } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/ToastProvider';
 import { MeadowHeroBackdrop, WildlifeMascot } from '@/components/theme/WildlifeTheme';
+
+interface ProvinceOption {
+  id: number;
+  code: string;
+  name: string;
+}
+
+interface DistrictOption {
+  id: number;
+  province_id: number;
+  name: string;
+}
+
+interface SchoolOption {
+  id: number;
+  province_id: number;
+  district_id: number | null;
+  district_name: string | null;
+  school_level: string;
+  name: string;
+}
 
 function canRoleAccessPath(role: RoleCode, path: string): boolean {
   const cleanPath = path.split('?')[0].split('#')[0];
@@ -32,6 +57,9 @@ function canRoleAccessPath(role: RoleCode, path: string): boolean {
   if (cleanPath.startsWith('/parent')) return role === 'PARENT' || role === 'SUPER_ADMIN';
   if (cleanPath.startsWith('/mentor-portal')) return role === 'MENTOR' || role === 'SUPER_ADMIN';
   if (cleanPath.startsWith('/student')) return role === 'STUDENT' || role === 'SUPER_ADMIN';
+  if (cleanPath.startsWith('/community')) {
+    return role === 'STUDENT' || role === 'SCHOOL_ADMIN' || role === 'SUPER_ADMIN';
+  }
   if (cleanPath.startsWith('/billing/combo')) {
     return role === 'STUDENT' || role === 'PARENT' || role === 'SUPER_ADMIN';
   }
@@ -39,7 +67,7 @@ function canRoleAccessPath(role: RoleCode, path: string): boolean {
 }
 
 function AuthFormContent() {
-  const { login, register } = useAuth();
+  const { login, register, refreshUser } = useAuth();
   const toast = useToast();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -66,6 +94,64 @@ function AuthFormContent() {
   const [regPassword, setRegPassword] = useState('');
   const [regRole, setRegRole] = useState<'STUDENT' | 'PARENT' | 'MENTOR'>(initialRole);
   const [regGrade, setRegGrade] = useState(10);
+
+  // Đăng ký 2 nhánh cho Học sinh: Kết nối Trường & Lớp vs Học tự do theo Thành phố
+  const [enrollmentMode, setEnrollmentMode] = useState<'SCHOOL' | 'INDEPENDENT'>('SCHOOL');
+  const [schoolInputMethod, setSchoolInputMethod] = useState<'CODE' | 'SELECT' | 'PROPOSE'>('SELECT');
+  const [provinces, setProvinces] = useState<ProvinceOption[]>([]);
+  const [districts, setDistricts] = useState<DistrictOption[]>([]);
+  const [schools, setSchools] = useState<SchoolOption[]>([]);
+  const [regProvinceId, setRegProvinceId] = useState<string>('');
+  const [regDistrictId, setRegDistrictId] = useState<string>('');
+  const [regSchoolLevel, setRegSchoolLevel] = useState<'ALL' | 'THCS' | 'THPT'>('ALL');
+  const [regSchoolId, setRegSchoolId] = useState<string>('');
+  const [regJoinCode, setRegJoinCode] = useState<string>('');
+  const [regClassName, setRegClassName] = useState<string>('');
+  const [proposeSchoolName, setProposeSchoolName] = useState<string>('');
+
+  useEffect(() => {
+    async function loadProvinces() {
+      try {
+        const res = await apiFetch<{ provinces: ProvinceOption[] }>('/api/locations/provinces', {
+          skipAuth: true,
+        });
+        const list = res.provinces || [];
+        setProvinces(list);
+        if (list.length > 0 && !regProvinceId) {
+          setRegProvinceId(String(list[0].id));
+        }
+      } catch {
+        // ignore
+      }
+    }
+    void loadProvinces();
+  }, [regProvinceId]);
+
+  useEffect(() => {
+    if (!regProvinceId || regRole !== 'STUDENT' || enrollmentMode !== 'SCHOOL') return;
+    async function loadDistrictsAndSchools() {
+      try {
+        const qs = new URLSearchParams({ province_id: regProvinceId });
+        if (regDistrictId) qs.set('district_id', regDistrictId);
+        if (regSchoolLevel !== 'ALL') qs.set('level', regSchoolLevel);
+
+        const [dRes, sRes] = await Promise.all([
+          apiFetch<{ districts: DistrictOption[] }>(
+            `/api/locations/districts?province_id=${regProvinceId}`,
+            { skipAuth: true }
+          ),
+          apiFetch<{ schools: SchoolOption[] }>(`/api/locations/schools?${qs.toString()}`, {
+            skipAuth: true,
+          }),
+        ]);
+        setDistricts(dRes.districts || []);
+        setSchools(sRes.schools || []);
+      } catch {
+        // ignore
+      }
+    }
+    void loadDistrictsAndSchools();
+  }, [regProvinceId, regDistrictId, regSchoolLevel, regRole, enrollmentMode]);
 
   const [loading, setLoading] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -130,6 +216,24 @@ function AuthFormContent() {
     if (regPassword.length < 6) {
       errs.regPassword = 'Mật khẩu cần tối thiểu 6 ký tự.';
     }
+    if (regRole === 'STUDENT') {
+      const usingJoinCode =
+        enrollmentMode === 'SCHOOL' &&
+        schoolInputMethod === 'CODE' &&
+        regJoinCode.trim().length > 0;
+      if (!usingJoinCode && !regProvinceId) {
+        errs.regProvince = 'Vui lòng chọn Tỉnh/Thành phố.';
+      }
+      if (enrollmentMode === 'SCHOOL') {
+        if (schoolInputMethod === 'CODE' && !regJoinCode.trim()) {
+          errs.regSchool = 'Vui lòng nhập Mã mời Trường (VD: PHC-DD-2026).';
+        } else if (schoolInputMethod === 'SELECT' && !regSchoolId) {
+          errs.regSchool = 'Vui lòng chọn Trường học hoặc chuyển sang Học tự do.';
+        } else if (schoolInputMethod === 'PROPOSE' && proposeSchoolName.trim().length < 4) {
+          errs.regSchool = 'Vui lòng nhập tên trường muốn đề xuất (tối thiểu 4 ký tự).';
+        }
+      }
+    }
     if (Object.keys(errs).length > 0) {
       setInputErrors(errs);
       return;
@@ -138,13 +242,78 @@ function AuthFormContent() {
 
     setLoading(true);
     try {
+      const isProposingNewSchool =
+        regRole === 'STUDENT' &&
+        enrollmentMode === 'SCHOOL' &&
+        schoolInputMethod === 'PROPOSE';
+
       const created = await register({
         full_name: fullName.trim(),
         email: regEmail.trim(),
         password: regPassword,
         role_code: regRole,
         grade_level: regRole === 'STUDENT' ? regGrade : undefined,
+        enrollment_mode:
+          regRole === 'STUDENT'
+            ? isProposingNewSchool
+              ? 'INDEPENDENT'
+              : enrollmentMode
+            : undefined,
+        province_id: regRole === 'STUDENT' && regProvinceId ? Number(regProvinceId) : undefined,
+        district_id:
+          regRole === 'STUDENT' && enrollmentMode === 'SCHOOL' && regDistrictId
+            ? Number(regDistrictId)
+            : undefined,
+        school_id:
+          regRole === 'STUDENT' &&
+          enrollmentMode === 'SCHOOL' &&
+          schoolInputMethod === 'SELECT' &&
+          regSchoolId
+            ? Number(regSchoolId)
+            : undefined,
+        school_join_code:
+          regRole === 'STUDENT' &&
+          enrollmentMode === 'SCHOOL' &&
+          schoolInputMethod === 'CODE' &&
+          regJoinCode.trim()
+            ? regJoinCode.trim().toUpperCase()
+            : undefined,
+        class_name:
+          regRole === 'STUDENT' && enrollmentMode === 'SCHOOL' && regClassName.trim()
+            ? regClassName.trim()
+            : undefined,
       });
+
+      if (isProposingNewSchool && regProvinceId) {
+        try {
+          const propRes = await apiFetch<{ school: { id: number } }>(
+            '/api/locations/schools/propose',
+            {
+              method: 'POST',
+              body: {
+                province_id: Number(regProvinceId),
+                district_id: regDistrictId ? Number(regDistrictId) : null,
+                school_level: regGrade <= 9 ? 'THCS' : 'THPT',
+                name: proposeSchoolName.trim(),
+              },
+            }
+          );
+          await apiFetch('/api/users/profile-settings', {
+            method: 'PUT',
+            body: {
+              enrollment_mode: 'SCHOOL',
+              province_id: Number(regProvinceId),
+              district_id: regDistrictId ? Number(regDistrictId) : null,
+              school_id: propRes.school.id,
+              class_name: regClassName.trim() || null,
+            },
+          });
+          await refreshUser();
+        } catch {
+          // Giữ tài khoản đăng ký thành công ở chế độ tự do nếu đề xuất trùng
+        }
+      }
+
       toast.success('Đăng ký tài khoản KIOSTUDY thành công!');
       router.push(resolvePostAuthDestination(created.role));
     } catch (err) {
@@ -413,24 +582,251 @@ function AuthFormContent() {
               </div>
 
               {regRole === 'STUDENT' && (
-                <div>
-                  <label className="kio-label">Khối lớp</label>
-                  <div className="grid grid-cols-7 gap-1.5">
-                    {[6, 7, 8, 9, 10, 11, 12].map((g) => (
+                <div className="space-y-3.5 rounded-2xl border border-slate-200/90 bg-slate-50/60 p-3.5">
+                  <div>
+                    <label className="kio-label">Tỉnh / Thành phố *</label>
+                    <select
+                      value={regProvinceId}
+                      onChange={(e) => {
+                        setRegProvinceId(e.target.value);
+                        setRegDistrictId('');
+                        setRegSchoolId('');
+                        if (inputErrors.regProvince) {
+                          setInputErrors((p) => ({ ...p, regProvince: '' }));
+                        }
+                      }}
+                      className="kio-input text-xs font-semibold"
+                    >
+                      <option value="">-- Chọn Tỉnh / Thành phố --</option>
+                      {provinces.map((p) => (
+                        <option key={p.id} value={String(p.id)}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    {inputErrors.regProvince && (
+                      <p className="kio-field-error">{inputErrors.regProvince}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="kio-label">Khối lớp (6–12) *</label>
+                    <div className="grid grid-cols-7 gap-1.5">
+                      {[6, 7, 8, 9, 10, 11, 12].map((g) => (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() => setRegGrade(g)}
+                          className={`kio-num min-h-[38px] rounded-xl border py-1.5 text-xs font-bold transition ${
+                            regGrade === g
+                              ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+                          }`}
+                        >
+                          {g}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 2 Thẻ chọn chế độ: Kết nối Trường & Lớp vs Học tự do */}
+                  <div>
+                    <label className="kio-label">Chế độ tham gia học tập</label>
+                    <div className="grid gap-2 sm:grid-cols-2">
                       <button
-                        key={g}
                         type="button"
-                        onClick={() => setRegGrade(g)}
-                        className={`kio-num min-h-[40px] rounded-xl border py-2 text-xs font-bold transition ${
-                          regGrade === g
-                            ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+                        onClick={() => setEnrollmentMode('SCHOOL')}
+                        className={`flex flex-col items-start rounded-xl border-2 p-2.5 text-left transition ${
+                          enrollmentMode === 'SCHOOL'
+                            ? 'border-meadow-600 bg-meadow-50/90 text-slate-900'
+                            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
                         }`}
                       >
-                        {g}
+                        <span className="flex items-center gap-1.5 text-xs font-extrabold text-meadow-800">
+                          <Building2 className="h-3.5 w-3.5" /> Kết nối Trường &amp; Lớp
+                        </span>
+                        <span className="mt-0.5 text-[11px] leading-snug text-slate-600">
+                          Nhận huy hiệu trường, xem bạn cùng trường &amp; BXH trường
+                        </span>
                       </button>
-                    ))}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEnrollmentMode('INDEPENDENT');
+                          setInputErrors((p) => ({ ...p, regSchool: '' }));
+                        }}
+                        className={`flex flex-col items-start rounded-xl border-2 p-2.5 text-left transition ${
+                          enrollmentMode === 'INDEPENDENT'
+                            ? 'border-sky-600 bg-sky-50/90 text-slate-900'
+                            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5 text-xs font-extrabold text-sky-800">
+                          <MapPin className="h-3.5 w-3.5" /> Học tự do (Chỉ chọn Thành phố)
+                        </span>
+                        <span className="mt-0.5 text-[11px] leading-snug text-slate-600">
+                          Đăng ký nhanh, không cần khai trường lớp, riêng tư mặc định
+                        </span>
+                      </button>
+                    </div>
                   </div>
+
+                  {enrollmentMode === 'SCHOOL' && (
+                    <div className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-extrabold">
+                        <button
+                          type="button"
+                          onClick={() => setSchoolInputMethod('SELECT')}
+                          className={`rounded-lg px-2.5 py-1 transition ${
+                            schoolInputMethod === 'SELECT'
+                              ? 'bg-indigo-600 text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          Chọn từ danh sách trường
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSchoolInputMethod('CODE')}
+                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 transition ${
+                            schoolInputMethod === 'CODE'
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          <KeyRound className="h-3 w-3" /> Nhập Mã mời Trường
+                        </button>
+                      </div>
+
+                      {schoolInputMethod === 'CODE' ? (
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-[11px] font-bold text-slate-700">
+                              Mã mời Trường *
+                            </label>
+                            <input
+                              type="text"
+                              value={regJoinCode}
+                              onChange={(e) => setRegJoinCode(e.target.value.toUpperCase())}
+                              placeholder="VD: PHC-DD-2026"
+                              className="kio-input font-mono text-xs font-extrabold uppercase"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[11px] font-bold text-slate-700">
+                              Tên lớp (VD: 10A5)
+                            </label>
+                            <input
+                              type="text"
+                              value={regClassName}
+                              onChange={(e) => setRegClassName(e.target.value)}
+                              placeholder="VD: 10A5"
+                              className="kio-input text-xs font-semibold"
+                            />
+                          </div>
+                        </div>
+                      ) : schoolInputMethod === 'SELECT' ? (
+                        <div className="space-y-2">
+                          <div className="grid grid-cols-2 gap-2">
+                            <select
+                              value={regDistrictId}
+                              onChange={(e) => {
+                                setRegDistrictId(e.target.value);
+                                setRegSchoolId('');
+                              }}
+                              className="kio-input text-xs font-semibold"
+                            >
+                              <option value="">Tất cả Quận/Huyện</option>
+                              {districts.map((d) => (
+                                <option key={d.id} value={String(d.id)}>
+                                  {d.name}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              value={regSchoolLevel}
+                              onChange={(e) => {
+                                setRegSchoolLevel(e.target.value as 'ALL' | 'THCS' | 'THPT');
+                                setRegSchoolId('');
+                              }}
+                              className="kio-input text-xs font-semibold"
+                            >
+                              <option value="ALL">Mọi cấp học</option>
+                              <option value="THCS">THCS (6–9)</option>
+                              <option value="THPT">THPT (10–12)</option>
+                            </select>
+                          </div>
+
+                          <div className="grid gap-2 sm:grid-cols-3">
+                            <select
+                              value={regSchoolId}
+                              onChange={(e) => setRegSchoolId(e.target.value)}
+                              className="kio-input text-xs font-semibold sm:col-span-2"
+                            >
+                              <option value="">-- Chọn Trường học --</option>
+                              {schools.map((s) => (
+                                <option key={s.id} value={String(s.id)}>
+                                  {s.name}
+                                  {s.district_name ? ` (${s.district_name})` : ''}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              value={regClassName}
+                              onChange={(e) => setRegClassName(e.target.value)}
+                              placeholder="Lớp (VD: 10A5)"
+                              className="kio-input text-xs font-semibold"
+                            />
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setSchoolInputMethod('PROPOSE')}
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline"
+                          >
+                            <PlusCircle className="h-3 w-3" /> Không thấy trường của bạn? Đề xuất thêm trường
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-extrabold text-indigo-700">
+                              Đề xuất thêm trường mới vào danh mục
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setSchoolInputMethod('SELECT')}
+                              className="text-[11px] font-bold text-slate-500 hover:underline"
+                            >
+                              Quay lại chọn danh sách
+                            </button>
+                          </div>
+                          <div className="grid gap-2 sm:grid-cols-3">
+                            <input
+                              type="text"
+                              value={proposeSchoolName}
+                              onChange={(e) => setProposeSchoolName(e.target.value)}
+                              placeholder="Nhập tên trường (VD: THPT Yên Hòa)"
+                              className="kio-input text-xs font-semibold sm:col-span-2"
+                            />
+                            <input
+                              type="text"
+                              value={regClassName}
+                              onChange={(e) => setRegClassName(e.target.value)}
+                              placeholder="Lớp (VD: 10A2)"
+                              className="kio-input text-xs font-semibold"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {inputErrors.regSchool && (
+                        <p className="kio-field-error">{inputErrors.regSchool}</p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 

@@ -17,6 +17,9 @@ import adminRouter from './modules/admin/admin.routes';
 import aiRouter from './modules/ai-engine/ai.routes';
 import notificationsRouter from './modules/notifications/notifications.routes';
 import journalRouter from './modules/journal/journal.routes';
+import locationsRouter from './modules/locations/locations.routes';
+import communityRouter from './modules/community/community.routes';
+import schoolRouter from './modules/school/school.routes';
 
 const app = express();
 app.disable('x-powered-by');
@@ -111,6 +114,9 @@ app.use('/api/admin', adminRouter);
 app.use('/api/ai', aiRateLimiter, aiRouter);
 app.use('/api/notifications', notificationsRouter);
 app.use('/api/journal', journalRouter);
+app.use('/api/locations', locationsRouter);
+app.use('/api/community', communityRouter);
+app.use('/api/school', schoolRouter);
 
 app.use((_req: Request, res: Response) => {
   res.status(404).json({

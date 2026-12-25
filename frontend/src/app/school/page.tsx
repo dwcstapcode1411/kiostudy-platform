@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   ArrowRight,
   Award,
+  BarChart3,
   BookOpen,
   Building2,
   CheckCircle2,
@@ -18,11 +19,16 @@ import {
   ShieldCheck,
   Swords,
   Trash2,
+  Users,
   XCircle,
 } from 'lucide-react';
 import { apiFetch, ApiError, formatVnd } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import RoleGuard from '@/components/RoleGuard';
+import {
+  SchoolAnalyticsView,
+  SchoolStudentsManager,
+} from '@/components/school/SchoolStudentsTabs';
 import AiExamScannerModal from '@/components/curriculum/AiExamScannerModal';
 import ExamEditorModal from '@/components/curriculum/ExamEditorModal';
 import { PageSkeleton } from '@/components/ui/Skeleton';
@@ -89,7 +95,9 @@ export default function SchoolPortalPage() {
 function SchoolPortalContent() {
   const { user } = useAuth();
   const toast = useToast();
-  const [activeTab, setActiveTab] = useState<'mentors' | 'curriculum' | 'arena'>('mentors');
+  const [activeTab, setActiveTab] = useState<
+    'students' | 'analytics' | 'mentors' | 'curriculum' | 'arena'
+  >('students');
   const [loading, setLoading] = useState(true);
 
   const [mentors, setMentors] = useState<MentorProfileRow[]>([]);
@@ -327,15 +335,17 @@ function SchoolPortalContent() {
             {user?.full_name}
           </h1>
           <p className="mt-1 text-xs font-medium text-slate-700 sm:text-sm">
-            Kiểm duyệt Cố vấn giáo viên bước 3, chuẩn hóa ngân hàng đề GDPT 2018 và tổ chức giải đấu
-            học thuật cấp trường.
+            Quản trị danh sách học sinh trường, thống kê học thuật ẩn danh, kiểm duyệt Cố vấn bước 3
+            và chuẩn hóa ngân hàng đề GDPT 2018.
           </p>
 
           <div className="mt-5 inline-flex flex-wrap gap-1.5 rounded-2xl border-2 border-[#EFE0C9] bg-white/95 p-1.5 shadow-kio-sm">
             {[
-              { key: 'mentors' as const, label: '1. Kiểm duyệt Cố vấn (Bước 3)', icon: Award },
-              { key: 'curriculum' as const, label: '2. Ngân hàng Học liệu & Đề thi', icon: BookOpen },
-              { key: 'arena' as const, label: '3. Giải đấu Học thuật Trường / CLB', icon: Swords },
+              { key: 'students' as const, label: '1. Danh sách Học sinh Trường', icon: Users },
+              { key: 'analytics' as const, label: '2. Thống kê Học thuật Trường', icon: BarChart3 },
+              { key: 'mentors' as const, label: '3. Kiểm duyệt Cố vấn (Bước 3)', icon: Award },
+              { key: 'curriculum' as const, label: '4. Ngân hàng Học liệu & Đề thi', icon: BookOpen },
+              { key: 'arena' as const, label: '5. Giải đấu Học thuật Trường / CLB', icon: Swords },
             ].map((t) => {
               const Icon = t.icon;
               return (
@@ -358,7 +368,13 @@ function SchoolPortalContent() {
         </div>
       </section>
 
-      {/* TAB 1: MENTORS */}
+      {/* TAB 1: DANH SÁCH HỌC SINH TRƯỜNG */}
+      {activeTab === 'students' && <SchoolStudentsManager />}
+
+      {/* TAB 2: THỐNG KÊ HỌC THUẬT TRƯỜNG */}
+      {activeTab === 'analytics' && <SchoolAnalyticsView />}
+
+      {/* TAB 3: MENTORS */}
       {activeTab === 'mentors' && (
         <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
