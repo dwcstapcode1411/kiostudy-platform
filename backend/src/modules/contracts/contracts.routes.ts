@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import multer from 'multer';
 import { z } from 'zod';
 import { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
@@ -11,8 +12,22 @@ import { gradeAndPersistReverseProof } from '../ai-engine/aiService';
 import { sanitizeMaskedMessage } from './piiFilter';
 import { emitContractChatMessage } from '../realtime/socket';
 import { sendNotification } from '../../utils/notify';
+import { assertChannelAccess } from './chatAttachments.routes';
 
 const router = Router();
+
+const ALLOWED_CHAT_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+]);
+
+const chatUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 4 * 1024 * 1024 },
+});
 
 const trialSessionSchema = z.object({
   mentor_id: z.coerce.number().int().positive(),
@@ -31,7 +46,7 @@ const createContractSchema = z.object({
   mode: z.enum(['ONE_ON_ONE', 'CLUSTER_1_N']).default('ONE_ON_ONE'),
   session_count: z.coerce.number().int().min(1).max(12).default(4),
   price_per_session: z.coerce.number().min(50000).max(5000000),
-  platform_fee_pct: z.coerce.number().min(10).max(15).optional().default(12),
+  platform_fee_pct: z.coerce.number().min(5).max(15).optional().default(12),
   trial_session_id: z.coerce.number().int().positive().optional().nullable(),
 });
 
@@ -339,6 +354,17 @@ router.post(
       }
 
       const contractCode = generateCode('HD-KIO');
+      const [mentorPlanRows] = await pool.query<RowDataPacket[]>(
+        `SELECT COALESCE(sp.platform_fee_discount_pct, 0) AS discount_pct
+         FROM mentor_profiles mp
+         LEFT JOIN subscription_plans sp ON sp.code = mp.active_mentor_plan_code AND sp.target_role = 'MENTOR'
+         WHERE mp.user_id = ?
+         LIMIT 1`,
+        [d.mentor_id]
+      );
+      const discountPct = Number(mentorPlanRows[0]?.discount_pct || 0);
+      const effectiveFeePct = Math.max(5, Number((d.platform_fee_pct - discountPct).toFixed(2)));
+
       const [result] = await pool.query<ResultSetHeader>(
         `INSERT INTO contracts_3party
           (contract_code, student_id, parent_id, mentor_id, subject_grade_id, mode,
@@ -353,7 +379,7 @@ router.post(
           d.mode,
           d.session_count,
           d.price_per_session,
-          d.platform_fee_pct,
+          effectiveFeePct,
           d.trial_session_id ?? null,
         ]
       );
@@ -370,7 +396,8 @@ router.post(
           mentor_id: d.mentor_id,
           session_count: d.session_count,
           price_per_session: d.price_per_session,
-          platform_fee_pct: d.platform_fee_pct,
+          platform_fee_pct: effectiveFeePct,
+          mentor_fee_discount_pct: discountPct,
         },
       });
 
@@ -382,7 +409,8 @@ router.post(
           status: 'PENDING_SIGN',
           session_count: d.session_count,
           price_per_session: d.price_per_session,
-          platform_fee_pct: d.platform_fee_pct,
+          platform_fee_pct: effectiveFeePct,
+          mentor_fee_discount_pct: discountPct,
           total_escrow_required: d.session_count * d.price_per_session,
         },
       });
@@ -739,15 +767,23 @@ router.get(
   authenticateJWT,
   async (req: Request, res: Response): Promise<void> => {
     const channelKey = String(req.params.channelKey || '').trim();
-    if (!channelKey || channelKey.length > 64) {
+    if (!channelKey || channelKey.length > 120) {
       res.status(400).json({ error: 'Mã kênh chat không hợp lệ.' });
       return;
     }
 
+    const category = String(req.query.category || 'ALL').toUpperCase();
+
     try {
+      const access = await assertChannelAccess(channelKey, req.user);
+      if (!access.allowed && req.user!.role !== 'SCHOOL_ADMIN') {
+        res.status(403).json({ error: 'Bạn không có quyền xem kênh trao đổi bài tập này.' });
+        return;
+      }
+
       const [rows] = await pool.query<RowDataPacket[]>(
         `SELECT mm.id, mm.channel_key, mm.sender_id, mm.receiver_id,
-                mm.content_sanitized, mm.blocked_pii, mm.created_at,
+                mm.content_sanitized, mm.blocked_pii, mm.message_type, mm.metadata_json, mm.created_at,
                 s.full_name AS sender_name, r.full_name AS receiver_name
          FROM masked_messages mm
          INNER JOIN users s ON s.id = mm.sender_id
@@ -757,13 +793,270 @@ router.get(
         [channelKey]
       );
 
+      // TUYỆT ĐỐI KHÔNG SELECT file_data khi tải danh sách tin nhắn
+      const [attRows] = await pool.query<RowDataPacket[]>(
+        `SELECT ca.id, ca.message_id, ca.channel_key, ca.uploader_id, ca.category,
+                ca.file_name, ca.mime_type, ca.file_size, ca.external_url,
+                ca.safety_flagged, ca.safety_note, ca.expires_at, ca.created_at,
+                EXISTS (
+                  SELECT 1 FROM mentor_ai_gradings mag
+                  WHERE mag.attachment_id = ca.id AND mag.status = 'PUBLISHED'
+                ) AS is_graded
+         FROM chat_attachments ca
+         WHERE ca.channel_key = ?
+         ORDER BY ca.id ASC`,
+        [channelKey]
+      );
+
+      const attByMsg = new Map<number, Record<string, unknown>[]>();
+      for (const a of attRows) {
+        const mid = Number(a.message_id);
+        if (!attByMsg.has(mid)) attByMsg.set(mid, []);
+        attByMsg.get(mid)!.push({
+          id: Number(a.id),
+          message_id: mid,
+          category: String(a.category),
+          file_name: String(a.file_name),
+          mime_type: String(a.mime_type),
+          file_size: Number(a.file_size || 0),
+          safety_flagged: Boolean(a.safety_flagged),
+          safety_note: a.safety_note ? String(a.safety_note) : null,
+          is_graded: Boolean(a.is_graded),
+          download_url: `/api/chat/attachments/${Number(a.id)}`,
+          created_at: a.created_at,
+        });
+      }
+
+      let messages = rows.map((m) => {
+        let parsedMeta: Record<string, unknown> | null = null;
+        if (m.metadata_json) {
+          if (typeof m.metadata_json === 'object') {
+            parsedMeta = m.metadata_json as Record<string, unknown>;
+          } else if (typeof m.metadata_json === 'string') {
+            try {
+              parsedMeta = JSON.parse(m.metadata_json) as Record<string, unknown>;
+            } catch {
+              parsedMeta = null;
+            }
+          }
+        }
+        return {
+          ...m,
+          blocked_pii: Boolean(m.blocked_pii),
+          message_type: String(m.message_type || 'TEXT'),
+          metadata_json: parsedMeta,
+          attachments: attByMsg.get(Number(m.id)) || [],
+        };
+      });
+
+      if (category === 'GRADING') {
+        messages = messages.filter((m) => m.message_type === 'AI_GRADING_CARD');
+      } else if (['ASSIGNMENT', 'SUBMISSION', 'MATERIAL'].includes(category)) {
+        messages = messages.filter((m) =>
+          m.attachments.some((att) => att.category === category)
+        );
+      }
+
       res.status(200).json({
         channel_key: channelKey,
-        messages: rows.map((m) => ({ ...m, blocked_pii: Boolean(m.blocked_pii) })),
+        category,
+        messages,
       });
     } catch (error) {
       console.error('[contracts/chat] GET Error:', error);
       res.status(500).json({ error: 'Không thể tải lịch sử trò chuyện an toàn.' });
+    }
+  }
+);
+
+// POST /api/contracts/chat/:channelKey/upload — Gửi ảnh bài tập / PDF / DOCX (RAM-only -> MEDIUMBLOB <= 4MB)
+router.post(
+  '/chat/:channelKey/upload',
+  authenticateJWT,
+  (req: Request, res: Response, next) => {
+    chatUpload.single('file')(req, res, (err: unknown) => {
+      if (err) {
+        const msg =
+          err instanceof Error && err.message.includes('File too large')
+            ? 'Tệp đính kèm vượt quá giới hạn 4MB. Vui lòng nén ảnh hoặc chọn tệp nhỏ hơn.'
+            : 'Không thể đọc tệp đính kèm tải lên.';
+        res.status(400).json({ error: msg });
+        return;
+      }
+      next();
+    });
+  },
+  async (req: Request, res: Response): Promise<void> => {
+    const channelKey = String(req.params.channelKey || '').trim();
+    if (!channelKey || channelKey.length > 120) {
+      res.status(400).json({ error: 'Mã kênh chat không hợp lệ.' });
+      return;
+    }
+
+    const file = req.file;
+    if (!file || !file.buffer || file.buffer.length === 0) {
+      res.status(400).json({ error: 'Vui lòng chọn một ảnh (JPG/PNG/WebP) hoặc tệp PDF/DOCX.' });
+      return;
+    }
+
+    if (!ALLOWED_CHAT_MIMES.has(file.mimetype)) {
+      res.status(400).json({
+        error: 'Định dạng tệp không được hỗ trợ. Chỉ chấp nhận JPG, PNG, WebP, PDF hoặc DOCX.',
+      });
+      return;
+    }
+
+    if (file.size > 4 * 1024 * 1024) {
+      res.status(400).json({ error: 'Kích thước tệp tối đa là 4MB.' });
+      return;
+    }
+
+    const rawCategory = String(req.body?.category || 'SUBMISSION').toUpperCase();
+    const category: 'ASSIGNMENT' | 'SUBMISSION' | 'MATERIAL' = ['ASSIGNMENT', 'SUBMISSION', 'MATERIAL'].includes(
+      rawCategory
+    )
+      ? (rawCategory as 'ASSIGNMENT' | 'SUBMISSION' | 'MATERIAL')
+      : 'SUBMISSION';
+
+    try {
+      const access = await assertChannelAccess(channelKey, req.user);
+      if (!access.allowed) {
+        res.status(403).json({ error: 'Bạn không có quyền gửi tệp trong kênh chat hợp đồng này.' });
+        return;
+      }
+
+      let receiverId = Number(req.body?.receiver_id || 0);
+      if ((!Number.isInteger(receiverId) || receiverId <= 0) && access.contract) {
+        receiverId =
+          req.user!.id === access.contract.mentor_id
+            ? access.contract.student_id
+            : access.contract.mentor_id;
+      }
+      if (!Number.isInteger(receiverId) || receiverId <= 0) {
+        res.status(400).json({ error: 'Thiếu mã người nhận cho tệp đính kèm.' });
+        return;
+      }
+
+      const rawCaption = String(req.body?.caption || '').trim();
+      const defaultCaption =
+        category === 'ASSIGNMENT'
+          ? `Đã giao bài tập: ${file.originalname}`
+          : category === 'MATERIAL'
+            ? `Đã chia sẻ tài liệu: ${file.originalname}`
+            : `Đã nộp bài làm: ${file.originalname}`;
+
+      const { content_sanitized, blocked_pii } = sanitizeMaskedMessage(
+        (rawCaption || defaultCaption).slice(0, 1500)
+      );
+
+      // Kiểm tra tên file có chứa SĐT / link ngoài không
+      const fileNameCheck = sanitizeMaskedMessage(file.originalname);
+      const safetyFlagged = fileNameCheck.blocked_pii;
+      const safetyNote = safetyFlagged
+        ? 'Tên tệp có dấu hiệu chứa số điện thoại hoặc liên kết ngoài.'
+        : null;
+
+      const conn = await pool.getConnection();
+      let messageId = 0;
+      let attachmentId = 0;
+      try {
+        await conn.beginTransaction();
+
+        const [msgRes] = await conn.query<ResultSetHeader>(
+          `INSERT INTO masked_messages
+             (channel_key, sender_id, receiver_id, content_sanitized, blocked_pii, message_type, metadata_json)
+           VALUES (?, ?, ?, ?, ?, 'ATTACHMENT', ?)`,
+          [
+            channelKey,
+            req.user!.id,
+            receiverId,
+            content_sanitized,
+            blocked_pii || safetyFlagged,
+            JSON.stringify({ category, file_name: file.originalname, mime_type: file.mimetype }),
+          ]
+        );
+        messageId = msgRes.insertId;
+
+        const [attRes] = await conn.query<ResultSetHeader>(
+          `INSERT INTO chat_attachments
+             (message_id, channel_key, uploader_id, category, file_name, mime_type, file_size,
+              file_data, safety_flagged, safety_note, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 60 DAY))`,
+          [
+            messageId,
+            channelKey,
+            req.user!.id,
+            category,
+            file.originalname.slice(0, 200),
+            file.mimetype,
+            file.size,
+            file.buffer,
+            safetyFlagged,
+            safetyNote,
+          ]
+        );
+        attachmentId = attRes.insertId;
+
+        await conn.commit();
+      } catch (txErr) {
+        await conn.rollback();
+        throw txErr;
+      } finally {
+        conn.release();
+      }
+
+      const attachmentMeta = {
+        id: attachmentId,
+        message_id: messageId,
+        category,
+        file_name: file.originalname.slice(0, 200),
+        mime_type: file.mimetype,
+        file_size: file.size,
+        safety_flagged: safetyFlagged,
+        safety_note: safetyNote,
+        is_graded: false,
+        download_url: `/api/chat/attachments/${attachmentId}`,
+        created_at: new Date().toISOString(),
+      };
+
+      const createdPayload = {
+        id: messageId,
+        channel_key: channelKey,
+        sender_id: req.user!.id,
+        sender_name: req.user!.full_name,
+        receiver_id: receiverId,
+        content_sanitized,
+        blocked_pii: blocked_pii || safetyFlagged,
+        message_type: 'ATTACHMENT',
+        metadata_json: { category, file_name: attachmentMeta.file_name, mime_type: file.mimetype },
+        attachments: [attachmentMeta],
+        created_at: new Date().toISOString(),
+      };
+
+      emitContractChatMessage(channelKey, createdPayload);
+
+      void sendNotification({
+        userId: receiverId,
+        type: 'CONTRACT',
+        title:
+          category === 'SUBMISSION'
+            ? 'Học sinh vừa nộp bài làm mới'
+            : category === 'ASSIGNMENT'
+              ? 'Cố vấn vừa giao bài tập mới'
+              : 'Có tài liệu học tập mới trong phòng chat',
+        body: `${req.user!.full_name} vừa gửi tệp "${attachmentMeta.file_name}".`,
+        linkUrl: access.contract ? `/contracts/${access.contract.id}` : '/contracts',
+        createdBy: req.user!.id,
+      });
+
+      res.status(201).json({
+        message: 'Đã gửi tệp đính kèm thành công!',
+        data: createdPayload,
+        attachment: attachmentMeta,
+      });
+    } catch (error) {
+      console.error('[contracts/chat/upload] Error:', error);
+      res.status(500).json({ error: 'Không thể tải tệp đính kèm lên lúc này.' });
     }
   }
 );
@@ -993,7 +1286,7 @@ router.patch(
         const contract = contractRows[0];
         const pricePerSession = Number(contract.price_per_session);
         const currentEscrow = Number(contract.escrow_balance);
-        const feePct = Math.min(15, Math.max(10, Number(contract.platform_fee_pct || 12)));
+        const feePct = Math.min(15, Math.max(5, Number(contract.platform_fee_pct || 12)));
 
         if (currentEscrow < pricePerSession) {
           await conn.rollback();

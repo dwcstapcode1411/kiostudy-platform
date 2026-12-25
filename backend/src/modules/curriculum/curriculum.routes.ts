@@ -13,6 +13,7 @@ import {
   getUserEffectivePlan,
   isTierLocked,
 } from '../../utils/studentStats';
+import { advanceCoopQuests, recordBuddyStudyFromExam } from '../../utils/coopRewards';
 import { aiTutorProvider } from '../ai-engine/aiProvider';
 import { normalizeExamLatex } from '../../utils/latex';
 import { sendNotification } from '../../utils/notify';
@@ -628,6 +629,12 @@ router.post(
       );
 
       const updatedStats = await awardStudentXpAndStreak(req.user!.id, xpEarned);
+
+      // Cập nhật Chuỗi ngày cùng học (khi cả 2 bạn học đều nộp đề trong ngày) & Nhiệm vụ Tổ đội (đề >= 7.5đ)
+      void recordBuddyStudyFromExam(req.user!.id);
+      if (score >= 7.5) {
+        void advanceCoopQuests(req.user!.id, 'EXAMS_HIGH_SCORE', 1);
+      }
 
       res.status(201).json({
         message: 'Đã chấm điểm bài luyện thi thành công!',

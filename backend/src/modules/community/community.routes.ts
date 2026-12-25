@@ -831,6 +831,57 @@ router.get('/students/:id', async (req: Request, res: Response): Promise<void> =
       }
     }
 
+    // Trạng thái kết nối Bạn học & Theo dõi giữa người xem và mục tiêu
+    const [followerCntRows] = await pool.query<RowDataPacket[]>(
+      `SELECT COUNT(*) AS cnt FROM user_follows WHERE following_id = ?`,
+      [targetId]
+    );
+    const followerCount = Number(followerCntRows[0]?.cnt || 0);
+    let isFollowing = false;
+    let friendshipStatus: 'NONE' | 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'BLOCKED' = 'NONE';
+    let friendshipId: number | null = null;
+    let isRequester = false;
+    let buddyStreak = 0;
+    let isBlocked = false;
+    let blockedByMe = false;
+
+    if (viewer.id !== targetId) {
+      const [fFollow] = await pool.query<RowDataPacket[]>(
+        `SELECT id FROM user_follows WHERE follower_id = ? AND following_id = ? LIMIT 1`,
+        [viewer.id, targetId]
+      );
+      isFollowing = fFollow.length > 0;
+
+      const uA = Math.min(viewer.id, targetId);
+      const uB = Math.max(viewer.id, targetId);
+      const [frRows] = await pool.query<RowDataPacket[]>(
+        `SELECT f.id, f.requester_id, f.status, COALESCE(sbs.current_streak, 0) AS buddy_streak
+         FROM friendships f
+         LEFT JOIN study_buddy_streaks sbs ON sbs.user_a_id = f.user_a_id AND sbs.user_b_id = f.user_b_id
+         WHERE f.user_a_id = ? AND f.user_b_id = ?
+         LIMIT 1`,
+        [uA, uB]
+      );
+      if (frRows.length > 0) {
+        const rawStatus = String(frRows[0].status || 'NONE');
+        friendshipId = Number(frRows[0].id);
+        friendshipStatus = rawStatus as 'NONE' | 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'BLOCKED';
+        isRequester = Number(frRows[0].requester_id) === viewer.id;
+        buddyStreak = Number(frRows[0].buddy_streak || 0);
+        if (rawStatus === 'BLOCKED') {
+          isBlocked = true;
+          blockedByMe = isRequester;
+        }
+      }
+    }
+
+    const [allowRows] = await pool.query<RowDataPacket[]>(
+      `SELECT allow_friend_requests FROM student_profiles WHERE user_id = ? LIMIT 1`,
+      [targetId]
+    );
+    const allowFriendRequests =
+      allowRows[0]?.allow_friend_requests !== 0 && allowRows[0]?.allow_friend_requests !== false;
+
     res.status(200).json({
       student_id: targetId,
       is_self: viewer.id === targetId,
@@ -846,6 +897,23 @@ router.get('/students/:id', async (req: Request, res: Response): Promise<void> =
       already_kudosed_today: todayRows.length > 0,
       today_kudos_type: todayRows[0]?.kudos_type || null,
       match_compatibility: matchCompatibility,
+      relationship_state: {
+        is_following: isFollowing,
+        follower_count: followerCount,
+        friendship_status: friendshipStatus,
+        friendship_id: friendshipId,
+        is_requester: isRequester,
+        buddy_streak: buddyStreak,
+        can_request_friend:
+          viewer.id !== targetId &&
+          viewer.role === 'STUDENT' &&
+          allowFriendRequests &&
+          !isBlocked &&
+          (friendshipStatus === 'NONE' || friendshipStatus === 'DECLINED'),
+        allow_friend_requests: allowFriendRequests,
+        is_blocked: isBlocked,
+        blocked_by_me: blockedByMe,
+      },
     });
   } catch (error) {
     console.error('[community/students/:id] Error:', error);

@@ -5,6 +5,7 @@ import { pool } from '../../config/db';
 import { authenticateJWT, requireRoles } from '../../middleware/auth';
 import { awardStudentXpAndStreak } from '../../utils/studentStats';
 import { sendNotification } from '../../utils/notify';
+import { advanceCoopQuests } from '../../utils/coopRewards';
 import { aiTutorProvider } from '../ai-engine/aiProvider';
 
 const router = Router();
@@ -741,6 +742,10 @@ router.patch(
       await conn.commit();
       conn.release();
       conn = null;
+
+      if (resolved && xpGained > 0) {
+        void advanceCoopQuests(studentId, 'JOURNAL_GAPS_SOLVED', 1);
+      }
 
       res.status(200).json({
         message: resolved

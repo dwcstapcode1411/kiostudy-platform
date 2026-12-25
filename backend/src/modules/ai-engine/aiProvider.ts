@@ -141,6 +141,35 @@ export interface JournalWeeklyReflectionOutput {
   formatted_note: string;
 }
 
+export interface MentorHomeworkGradingInput {
+  subject_name?: string | null;
+  assignment_title?: string | null;
+  answer_key_text?: string | null;
+  rubric_text?: string | null;
+  submission_text?: string | null;
+  attachments?: ScanExamAttachment[];
+  include_practice?: boolean;
+  include_lesson_plan?: boolean;
+}
+
+export interface MentorHomeworkGradingOutput {
+  extracted_work_summary: string;
+  suggested_score: number;
+  score_breakdown: Array<{ item: string; score: number; max_score: number; comment: string }>;
+  three_axis_errors: {
+    concept_pct: number;
+    operation_pct: number;
+    reading_pct: number;
+  };
+  specific_mistakes: Array<{ step: string; issue: string; fix_hint: string }>;
+  praise_points: string[];
+  mentor_feedback_draft: string;
+  parent_report_snippet: string;
+  targeted_practice: Array<{ question: string; hint: string; answer: string }>;
+  lesson_plan_30m: string | null;
+  contains_contact_pii: boolean;
+}
+
 export interface IAiTutorProvider {
   diagnose(input: DiagnoseInput): Promise<AiCallResult<DiagnoseOutput>>;
   reviewLecture(input: ReviewLectureInput): Promise<AiCallResult<ReviewLectureOutput>>;
@@ -150,6 +179,9 @@ export interface IAiTutorProvider {
   generateJournalWeeklyReflection(
     input: JournalWeeklyReflectionInput
   ): Promise<AiCallResult<JournalWeeklyReflectionOutput>>;
+  gradeStudentHomeworkForMentor(
+    input: MentorHomeworkGradingInput
+  ): Promise<AiCallResult<MentorHomeworkGradingOutput>>;
 }
 
 const SYSTEM_GUARDRAIL_PROMPT = `
@@ -979,6 +1011,212 @@ Hãy trả về JSON đúng cấu trúc:
         recurring_blindspot: recurringBlindspot,
         next_small_step: nextSmallStep,
         formatted_note: formatted,
+      },
+    };
+  }
+
+  async gradeStudentHomeworkForMentor(
+    input: MentorHomeworkGradingInput
+  ): Promise<AiCallResult<MentorHomeworkGradingOutput>> {
+    const subject = input.subject_name || 'Toán / Khoa học tự nhiên';
+    const title = input.assignment_title || 'Bài tập về nhà';
+
+    const prompt = `
+Bạn là Trợ lý AI Chấm bài Chuyên sâu (Mentor AI Grading Copilot) hỗ trợ Cố vấn giáo viên trên KIOSTUDY (chương trình GDPT 2018 lớp 6–12).
+Môn học: ${subject}
+Tên bài tập: ${title}
+${input.answer_key_text ? `Đáp án mẫu / Lời giải chuẩn từ Cố vấn:\n${input.answer_key_text.slice(0, 3000)}` : ''}
+${input.rubric_text ? `Thang điểm / Tiêu chí chấm:\n${input.rubric_text.slice(0, 1500)}` : ''}
+${input.submission_text ? `Nội dung bài làm dạng chữ của học sinh:\n${input.submission_text.slice(0, 4000)}` : ''}
+
+QUY TẮC BẮT BUỘC:
+- Mọi công thức Toán/Lý/Hóa phải viết bằng LaTeX chuẩn KaTeX bọc trong $...$ (ví dụ $\\frac{a}{b}$, $\\vec{F}_1$, $x^2 - 4x + 3 = 0$), tuyệt đối không dùng \\(...\\).
+- Kiểm tra xem trong ảnh/tệp bài làm có lộ số điện thoại (09x/03x/08x/07x/05x), Zalo, Facebook, link liên hệ ngoài hệ thống không -> đặt "contains_contact_pii": true nếu phát hiện.
+- Trả về DUY NHẤT JSON hợp lệ theo đúng cấu trúc:
+{
+  "extracted_work_summary": "Tóm tắt ngắn gọn bài làm học sinh đã trình bày",
+  "suggested_score": 8.0,
+  "score_breakdown": [
+    { "item": "Câu / Phần 1", "score": 4.0, "max_score": 5.0, "comment": "Nhận xét chi tiết từng bước" }
+  ],
+  "three_axis_errors": { "concept_pct": 30, "operation_pct": 50, "reading_pct": 20 },
+  "specific_mistakes": [
+    { "step": "Bước biến đổi", "issue": "Chỉ rõ lỗi sai", "fix_hint": "Gợi ý sửa tư duy ngắn gọn" }
+  ],
+  "praise_points": ["Điểm làm tốt đáng khen 1", "Điểm làm tốt 2"],
+  "mentor_feedback_draft": "Lời nhận xét sư phạm ấm áp, khích lệ gửi trực tiếp cho học sinh",
+  "parent_report_snippet": "2-3 câu tóm tắt tiến độ & điểm cần đồng hành gửi Phụ huynh",
+  "targeted_practice": ${
+    input.include_practice
+      ? `[{"question": "Bài tập củng cố 1 đúng lỗ hổng", "hint": "Gợi ý bước đầu", "answer": "Đáp án cuối"}, {"question": "Bài tập củng cố 2", "hint": "Gợi ý", "answer": "Đáp án"}]`
+      : '[]'
+  },
+  "lesson_plan_30m": ${
+    input.include_lesson_plan
+      ? '"Giáo án gợi ý 30 phút cho buổi dạy kèm kế tiếp (0-5p ôn lỗi sai, 5-20p luyện bài tương tự, 20-30p Bằng chứng ngược)"'
+      : 'null'
+  },
+  "contains_contact_pii": false
+}
+`;
+
+    const geminiRes = await this.callGeminiJson<Record<string, unknown>>(
+      prompt,
+      input.attachments && input.attachments.length > 0 ? input.attachments : undefined
+    );
+    if (geminiRes?.parsed) {
+      const p = geminiRes.parsed;
+      const rawScore = Number(p.suggested_score);
+      const suggestedScore = Number.isFinite(rawScore)
+        ? Math.min(10, Math.max(0, Number(rawScore.toFixed(2))))
+        : 7.5;
+
+      const rawAxes = (p.three_axis_errors || {}) as Record<string, unknown>;
+      const c = Math.max(0, Math.round(Number(rawAxes.concept_pct ?? 35)));
+      const o = Math.max(0, Math.round(Number(rawAxes.operation_pct ?? 45)));
+      const r = Math.max(0, Math.round(Number(rawAxes.reading_pct ?? 20)));
+      const sum = c + o + r || 100;
+      const conceptPct = Math.round((c / sum) * 100);
+      const operationPct = Math.round((o / sum) * 100);
+      const readingPct = Math.max(0, 100 - conceptPct - operationPct);
+
+      const scoreBreakdown = Array.isArray(p.score_breakdown)
+        ? p.score_breakdown.slice(0, 10).map((b: unknown) => {
+            const obj = (b || {}) as Record<string, unknown>;
+            return {
+              item: normalizeLatexText(String(obj.item || 'Phần bài làm')),
+              score: Number(obj.score || 0),
+              max_score: Number(obj.max_score || 10),
+              comment: normalizeLatexText(String(obj.comment || '')),
+            };
+          })
+        : [];
+
+      const specificMistakes = Array.isArray(p.specific_mistakes)
+        ? p.specific_mistakes.slice(0, 8).map((m: unknown) => {
+            const obj = (m || {}) as Record<string, unknown>;
+            return {
+              step: normalizeLatexText(String(obj.step || 'Bước làm')),
+              issue: normalizeLatexText(String(obj.issue || '')),
+              fix_hint: normalizeLatexText(String(obj.fix_hint || '')),
+            };
+          })
+        : [];
+
+      const praisePoints = Array.isArray(p.praise_points)
+        ? p.praise_points.slice(0, 5).map((x: unknown) => normalizeLatexText(String(x || '')))
+        : ['Trình bày sạch sẽ, có ý thức hoàn thành bài tập đúng hạn.'];
+
+      const targetedPractice =
+        input.include_practice && Array.isArray(p.targeted_practice)
+          ? p.targeted_practice.slice(0, 3).map((tp: unknown) => {
+              const obj = (tp || {}) as Record<string, unknown>;
+              return {
+                question: normalizeLatexText(String(obj.question || '')),
+                hint: normalizeLatexText(String(obj.hint || '')),
+                answer: normalizeLatexText(String(obj.answer || '')),
+              };
+            })
+          : [];
+
+      return {
+        ai_provider_mode: 'GEMINI',
+        model_used: geminiRes.model,
+        data: {
+          extracted_work_summary: normalizeLatexText(
+            String(p.extracted_work_summary || `Đã đọc và phân tích bài làm "${title}".`)
+          ),
+          suggested_score: suggestedScore,
+          score_breakdown: scoreBreakdown,
+          three_axis_errors: {
+            concept_pct: conceptPct,
+            operation_pct: operationPct,
+            reading_pct: readingPct,
+          },
+          specific_mistakes: specificMistakes,
+          praise_points: praisePoints,
+          mentor_feedback_draft: normalizeLatexText(
+            String(
+              p.mentor_feedback_draft ||
+                'Em đã nắm được hướng làm chính của bài tập. Hãy chú ý rà soát lại bước biến đổi và kiểm tra điều kiện trước khi kết luận nhé!'
+            )
+          ),
+          parent_report_snippet: normalizeLatexText(
+            String(
+              p.parent_report_snippet ||
+                `Con đã hoàn thành bài "${title}" với mức điểm đề xuất ${suggestedScore}/10. Cố vấn sẽ tiếp tục rèn độ cẩn thận ở bước tính toán trong buổi tới.`
+            )
+          ),
+          targeted_practice: targetedPractice,
+          lesson_plan_30m:
+            input.include_lesson_plan && p.lesson_plan_30m
+              ? normalizeLatexText(String(p.lesson_plan_30m))
+              : null,
+          contains_contact_pii: Boolean(p.contains_contact_pii),
+        },
+      };
+    }
+
+    // Rule-based fallback khi không gọi được Gemini API
+    const textCombined = `${input.submission_text || ''} ${input.answer_key_text || ''}`;
+    const containsPii = /(0[35789]\d{8}|zalo|facebook\.com|fb\.com|t\.me)/i.test(textCombined);
+
+    return {
+      ai_provider_mode: 'FALLBACK',
+      model_used: 'mentor-copilot-rule-v1',
+      data: {
+        extracted_work_summary: `Đã tiếp nhận bài làm "${title}" (${subject}) gồm ${input.attachments?.length || 0} tệp đính kèm để Cố vấn rà soát nhanh.`,
+        suggested_score: 7.75,
+        score_breakdown: [
+          {
+            item: 'Phương pháp & thiết lập bài toán',
+            score: 4.0,
+            max_score: 5.0,
+            comment: 'Học sinh xác định đúng hướng tiếp cận và công thức nền tảng.',
+          },
+          {
+            item: 'Trình bày & biến đổi kết quả',
+            score: 3.75,
+            max_score: 5.0,
+            comment: 'Cần kiểm tra kỹ dấu và đơn vị ở bước kết luận cuối cùng.',
+          },
+        ],
+        three_axis_errors: {
+          concept_pct: 25,
+          operation_pct: 55,
+          reading_pct: 20,
+        },
+        specific_mistakes: [
+          {
+            step: 'Bước rút gọn & kiểm tra điều kiện',
+            issue: 'Có nguy cơ bỏ sót bước đối chiếu điều kiện xác định hoặc đổi dấu khi chuyển vế.',
+            fix_hint: 'Tập thói quen gạch chân giả thiết quan trọng và thử ngược kết quả vào đề bài.',
+          },
+        ],
+        praise_points: [
+          'Nộp bài đầy đủ, có tinh thần chủ động ôn luyện.',
+          'Nắm được khung phương pháp giải chính của chuyên đề.',
+        ],
+        mentor_feedback_draft: `Bài "${title}" của em đạt hướng làm tốt (đề xuất 7.75/10). Em hãy xem lại phần nhận xét từng bước và làm lại bước biến đổi bị vướng trước buổi học tới nhé!`,
+        parent_report_snippet: `Con đã hoàn thành và nộp bài "${title}" (${subject}) đúng tiến độ, đạt mức đề xuất 7.75/10. Trong buổi tới, Cố vấn sẽ cùng con củng cố độ chính xác ở bước biến đổi.`,
+        targeted_practice: input.include_practice
+          ? [
+              {
+                question: `Bài tập củng cố 1 (${subject}): Giải lại dạng toán tương tự "${title}" và nêu rõ điều kiện áp dụng trước khi tính.`,
+                hint: 'Viết điều kiện xác định ngay dòng đầu tiên trước khi biến đổi.',
+                answer: 'Đối chiếu kết quả với điều kiện đầu bài.',
+              },
+              {
+                question: `Bài tập củng cố 2 (${subject}): Tự đặt 1 câu hỏi "vì sao?" cho bước biến đổi dễ nhầm nhất trong bài vừa làm.`,
+                hint: 'Giải thích ngắn gọn trong 2–3 câu bằng lời của em.',
+                answer: 'Trình bày rõ bản chất quy tắc sử dụng.',
+              },
+            ]
+          : [],
+        lesson_plan_30m: input.include_lesson_plan
+          ? '0–5 phút: Cùng học sinh đọc lại lỗi biến đổi trong bài vừa nộp. 5–20 phút: Luyện 2 bài tương tự theo mức độ tăng dần. 20–30 phút: Học sinh tự giảng lại cách làm (Bằng chứng ngược) để nghiệm thu.'
+          : null,
+        contains_contact_pii: containsPii,
       },
     };
   }

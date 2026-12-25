@@ -4,6 +4,12 @@ import { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
 import { authenticateJWT } from '../../middleware/auth';
 import { awardStudentXpAndStreak } from '../../utils/studentStats';
+import {
+  advanceCoopQuests,
+  applyCoopBonusXp,
+  getAcceptedFriendIds,
+  recordBuddyStudyFromPomodoro,
+} from '../../utils/coopRewards';
 import { canViewPrivacyLevel, parsePrivacySettings } from '../../utils/privacy';
 
 const router = Router();
@@ -493,6 +499,9 @@ router.post(
       );
 
       let totalFocusedMinutes = minutes;
+      let roomMemberIds: number[] = [];
+      let myPeerVerifiedCount = 0;
+
       if (roomRows.length > 0) {
         const roomId = Number(roomRows[0].id);
         await pool.query(
@@ -502,22 +511,46 @@ router.post(
           [roomId, req.user!.id, minutes]
         );
         const [mRows] = await pool.query<RowDataPacket[]>(
-          `SELECT focused_minutes FROM study_room_members WHERE room_id = ? AND user_id = ? LIMIT 1`,
-          [roomId, req.user!.id]
+          `SELECT user_id, focused_minutes, peer_verified_count FROM study_room_members WHERE room_id = ?`,
+          [roomId]
         );
-        totalFocusedMinutes = Number(mRows[0]?.focused_minutes || minutes);
+        roomMemberIds = mRows.map((m) => Number(m.user_id));
+        const mine = mRows.find((m) => Number(m.user_id) === req.user!.id);
+        totalFocusedMinutes = Number(mine?.focused_minutes || minutes);
+        myPeerVerifiedCount = Number(mine?.peer_verified_count || 0);
       }
 
       const xpEarned = Math.min(60, Math.max(10, Math.round(minutes * 1.2)));
       const stats = await awardStudentXpAndStreak(req.user!.id, xpEarned);
 
+      // Engine Đồng đội & Chống cày ảo:
+      // 1) Bonus +25% XP Đồng đội (tối đa 3 lần/ngày) khi hoàn thành >= 25 phút cùng >= 1 bạn học thân (tổng >= 2 bạn) & có tick xác nhận chéo
+      let coopBonus: { awarded: boolean; bonus_xp: number; count_today: number; max_per_day: number } | null = null;
+      if (minutes >= 25 && myPeerVerifiedCount >= 1 && roomMemberIds.length >= 2) {
+        const friendIds = new Set(await getAcceptedFriendIds(req.user!.id));
+        const hasAcceptedFriend = roomMemberIds.some((id) => id !== req.user!.id && friendIds.has(id));
+        if (hasAcceptedFriend) {
+          coopBonus = await applyCoopBonusXp(req.user!.id, xpEarned);
+        }
+      }
+
+      // 2) Chuỗi ngày cùng học thực chất (Buddy Streak) & Nhiệm vụ Tổ đội Tuần
+      const buddyStreak = await recordBuddyStudyFromPomodoro(req.user!.id, roomMemberIds, minutes);
+      await advanceCoopQuests(req.user!.id, 'POMODORO_MINUTES', minutes);
+
+      const finalXpEarned = xpEarned + (coopBonus?.awarded ? coopBonus.bonus_xp : 0);
+
       res.status(200).json({
-        message: `Đã lưu ${minutes} phút tập trung Pomodoro (+${xpEarned} XP)!`,
+        message: coopBonus?.awarded
+          ? `Đã lưu ${minutes} phút tập trung Pomodoro (+${xpEarned} XP & +${coopBonus.bonus_xp} Bonus XP Đồng đội)!`
+          : `Đã lưu ${minutes} phút tập trung Pomodoro (+${xpEarned} XP)!`,
         minutes_added: minutes,
         total_focused_minutes: totalFocusedMinutes,
-        xp_earned: xpEarned,
-        xp_points: stats?.xp_points ?? null,
+        xp_earned: finalXpEarned,
+        xp_points: stats?.xp_points !== undefined ? stats.xp_points + (coopBonus?.awarded ? coopBonus.bonus_xp : 0) : null,
         streak_days: stats?.streak_days ?? null,
+        coop_bonus: coopBonus,
+        buddy_streak: buddyStreak,
       });
     } catch (error) {
       console.error('[social/rooms/:id/focus-log] Error:', error);

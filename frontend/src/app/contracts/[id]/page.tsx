@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import type { Socket } from 'socket.io-client';
 import {
   ArrowLeft,
@@ -27,6 +27,7 @@ import RoleGuard from '@/components/RoleGuard';
 import { useToast } from '@/components/ui/ToastProvider';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
+import MultimediaChatBox from '@/components/contracts/MultimediaChatBox';
 
 interface ContractDetail {
   id: number;
@@ -117,6 +118,7 @@ function getLifecycleStep(c: ContractDetail): number {
 
 function ContractDetailPageContent() {
   const params = useParams();
+  const router = useRouter();
   const contractId = String(params?.id || '');
   const { user, loading: authLoading } = useAuth();
   const toast = useToast();
@@ -663,72 +665,19 @@ function ContractDetailPageContent() {
           )}
         </section>
 
-        {/* Realtime Safe Chat (Masked-Phone Proxy) */}
-        <section className="flex h-[560px] flex-col rounded-3xl border border-slate-200 bg-white shadow-sm lg:col-span-5">
-          <div className="border-b border-slate-200 p-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                <span>Trao đổi an toàn trực tiếp</span>
-              </div>
-              <span className="h-2 w-2 rounded-full bg-emerald-500" title="Đang kết nối" />
-            </div>
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              Hệ thống tự động ẩn SĐT, mạng xã hội và liên kết ngoài để bảo vệ học sinh.
-            </p>
-          </div>
-
-          <div className="flex-1 space-y-3 overflow-y-auto p-4">
-            {messages.map((m) => {
-              const isMine = m.sender_id === user.id;
-              return (
-                <div
-                  key={m.id}
-                  className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
-                >
-                  <div className="mb-1 flex items-center gap-1.5 text-[10px] font-bold text-slate-400">
-                    <span>{m.sender_name}</span>
-                    <span>·</span>
-                    <span>
-                      {new Date(m.created_at).toLocaleTimeString('vi-VN', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
-                  </div>
-                  <div
-                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
-                      isMine ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-800'
-                    }`}
-                  >
-                    {m.content_sanitized}
-                  </div>
-                  {m.blocked_pii && (
-                    <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                      <ShieldAlert className="h-3 w-3" /> Đã ẩn thông tin liên hệ ngoài vì an toàn học đường
-                    </span>
-                  )}
-                </div>
+        {/* Realtime Multimedia Safe Chat (Masked-Phone Proxy + Attachments + AI Grading Cards) */}
+        <section className="lg:col-span-5">
+          <MultimediaChatBox
+            channelKey={`contract_${contract.id}`}
+            receiverId={
+              user.id === contract.mentor_id ? contract.student_id : contract.mentor_id
+            }
+            onTriggerAiGrade={(att) => {
+              router.push(
+                `/mentor-portal?tab=ai-grading&attachmentId=${att.id}&contractId=${contract.id}&studentId=${contract.student_id}&channelKey=contract_${contract.id}`
               );
-            })}
-          </div>
-
-          <form onSubmit={(e) => void handleSendChat(e)} className="flex gap-2 border-t border-slate-200 p-3">
-            <input
-              type="text"
-              value={chatText}
-              onChange={(e) => setChatText(e.target.value)}
-              placeholder="Nhắn tin trao đổi bài học..."
-              className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={sendingChat || !chatText.trim()}
-              className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-indigo-700 disabled:opacity-50"
-            >
-              <Send className="h-3.5 w-3.5" /> Gửi
-            </button>
-          </form>
+            }}
+          />
         </section>
       </div>
 

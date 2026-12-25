@@ -17,9 +17,14 @@ import {
   Sparkles,
   Swords,
   Trophy,
+  UserCheck,
+  UserMinus,
+  UserPlus,
   Users,
   X,
   Zap,
+  Ban,
+  MoreVertical,
 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth, type AvatarConfig } from '@/contexts/AuthContext';
@@ -88,6 +93,18 @@ interface StudentProfileData {
     compatibility_pct: number;
     hint: string;
   } | null;
+  relationship_state?: {
+    is_following: boolean;
+    follower_count: number;
+    friendship_status: 'NONE' | 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'BLOCKED';
+    friendship_id: number | null;
+    is_requester: boolean;
+    buddy_streak: number;
+    can_request_friend: boolean;
+    allow_friend_requests: boolean;
+    is_blocked: boolean;
+    blocked_by_me: boolean;
+  };
 }
 
 const KUDOS_BUTTONS: Array<{
@@ -153,6 +170,8 @@ export default function StudentProfileModal({
   const [profile, setProfile] = useState<StudentProfileData | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [sendingKudos, setSendingKudos] = useState<KudosType | null>(null);
+  const [socialBusy, setSocialBusy] = useState<boolean>(false);
+  const [menuOpen, setMenuOpen] = useState<boolean>(false);
 
   const loadProfile = useCallback(async () => {
     if (!studentId) return;
@@ -217,6 +236,104 @@ export default function StudentProfileModal({
       toast.error(err instanceof ApiError ? err.message : 'Không thể gửi lời cổ vũ.');
     } finally {
       setSendingKudos(null);
+    }
+  }
+
+  async function handleToggleFollow() {
+    if (!studentId || !profile?.relationship_state) return;
+    setSocialBusy(true);
+    try {
+      const isFollowing = profile.relationship_state.is_following;
+      const res = await apiFetch<{ message: string; is_following: boolean; follower_count: number }>(
+        `/api/social/follow/${studentId}`,
+        { method: isFollowing ? 'DELETE' : 'POST' }
+      );
+      setProfile((prev) =>
+        prev && prev.relationship_state
+          ? {
+              ...prev,
+              relationship_state: {
+                ...prev.relationship_state,
+                is_following: res.is_following,
+                follower_count: res.follower_count,
+              },
+            }
+          : prev
+      );
+      toast.success(res.message);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể cập nhật trạng thái theo dõi.');
+    } finally {
+      setSocialBusy(false);
+    }
+  }
+
+  async function handleFriendRequest() {
+    if (!studentId) return;
+    setSocialBusy(true);
+    try {
+      const res = await apiFetch<{ message: string; friendship_id: number; status: string }>(
+        `/api/social/friends/request/${studentId}`,
+        { method: 'POST' }
+      );
+      toast.success(res.message);
+      await loadProfile();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể gửi lời mời kết bạn học.');
+    } finally {
+      setSocialBusy(false);
+    }
+  }
+
+  async function handleRespondFriend(action: 'ACCEPTED' | 'DECLINED') {
+    const fId = profile?.relationship_state?.friendship_id;
+    if (!fId) return;
+    setSocialBusy(true);
+    try {
+      const res = await apiFetch<{ message: string }>(`/api/social/friends/${fId}/respond`, {
+        method: 'PATCH',
+        body: { action },
+      });
+      toast.success(res.message);
+      await loadProfile();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể xử lý lời mời kết bạn.');
+    } finally {
+      setSocialBusy(false);
+    }
+  }
+
+  async function handleUnfriend() {
+    if (!studentId) return;
+    setSocialBusy(true);
+    setMenuOpen(false);
+    try {
+      const res = await apiFetch<{ message: string }>(`/api/social/friends/${studentId}`, {
+        method: 'DELETE',
+      });
+      toast.success(res.message);
+      await loadProfile();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể hủy kết bạn học.');
+    } finally {
+      setSocialBusy(false);
+    }
+  }
+
+  async function handleBlockUser() {
+    if (!studentId) return;
+    setSocialBusy(true);
+    setMenuOpen(false);
+    try {
+      const res = await apiFetch<{ message: string }>(`/api/social/users/${studentId}/block`, {
+        method: 'POST',
+      });
+      toast.success(res.message);
+      await loadProfile();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể chặn tài khoản này.');
+    } finally {
+      setSocialBusy(false);
     }
   }
 
@@ -309,6 +426,132 @@ export default function StudentProfileModal({
                   <p className="mt-2 rounded-xl bg-white/80 px-3 py-2 text-xs leading-relaxed text-slate-700 ring-1 ring-[#DCEFF8]">
                     {profile.identity.bio}
                   </p>
+                )}
+
+                {/* Thanh hành động Theo dõi & Kết bạn học */}
+                {profile.relationship_state && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-bold text-slate-600 ring-1 ring-slate-200">
+                      <Users className="h-3.5 w-3.5 text-ocean-600" />
+                      <span className="kio-num font-extrabold text-slate-900">
+                        {profile.relationship_state.follower_count}
+                      </span>{' '}
+                      người theo dõi
+                    </span>
+
+                    {!profile.is_self && user?.role === 'STUDENT' && !profile.relationship_state.is_blocked && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={socialBusy}
+                          onClick={() => void handleToggleFollow()}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                            profile.relationship_state.is_following
+                              ? 'border border-ocean-200 bg-ocean-50 text-ocean-800 hover:bg-ocean-100'
+                              : 'bg-ocean-600 text-white shadow-sm hover:bg-ocean-700'
+                          }`}
+                        >
+                          {profile.relationship_state.is_following ? (
+                            <>
+                              <UserCheck className="h-3.5 w-3.5" /> Đang theo dõi
+                            </>
+                          ) : (
+                            <>
+                              <UserPlus className="h-3.5 w-3.5" /> Theo dõi
+                            </>
+                          )}
+                        </button>
+
+                        {profile.relationship_state.friendship_status === 'ACCEPTED' ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-emerald-800">
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                            Bạn học thân
+                            {profile.relationship_state.buddy_streak > 0 && (
+                              <span className="kio-num ml-1 inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">
+                                <Flame className="h-3 w-3 text-amber-600" />
+                                {profile.relationship_state.buddy_streak} ngày
+                              </span>
+                            )}
+                          </span>
+                        ) : profile.relationship_state.friendship_status === 'PENDING' ? (
+                          profile.relationship_state.is_requester ? (
+                            <span className="inline-flex items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-800">
+                              <Clock className="h-3.5 w-3.5" /> Đã gửi lời mời
+                            </span>
+                          ) : (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={socialBusy}
+                                onClick={() => void handleRespondFriend('ACCEPTED')}
+                                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-700"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" /> Chấp nhận bạn học
+                              </button>
+                              <button
+                                type="button"
+                                disabled={socialBusy}
+                                onClick={() => void handleRespondFriend('DECLINED')}
+                                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                              >
+                                Từ chối
+                              </button>
+                            </div>
+                          )
+                        ) : profile.relationship_state.can_request_friend ? (
+                          <button
+                            type="button"
+                            disabled={socialBusy}
+                            onClick={() => void handleFriendRequest()}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-meadow-300 bg-meadow-50 px-3 py-1.5 text-xs font-extrabold text-meadow-900 hover:bg-meadow-100"
+                          >
+                            <HeartHandshake className="h-3.5 w-3.5" /> Kết bạn học
+                          </button>
+                        ) : !profile.relationship_state.allow_friend_requests ? (
+                          <span className="text-[11px] font-semibold text-slate-400">
+                            Đã tắt lời mời kết bạn
+                          </span>
+                        ) : null}
+
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={() => setMenuOpen((v) => !v)}
+                            className="rounded-xl border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+                            title="Tùy chọn"
+                          >
+                            <MoreVertical className="h-3.5 w-3.5" />
+                          </button>
+                          {menuOpen && (
+                            <div className="absolute right-0 top-9 z-20 w-44 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                              {profile.relationship_state.friendship_status === 'ACCEPTED' && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleUnfriend()}
+                                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-slate-700 hover:bg-slate-100"
+                                >
+                                  <UserMinus className="h-3.5 w-3.5" /> Hủy kết bạn học
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => void handleBlockUser()}
+                                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-rose-600 hover:bg-rose-50"
+                              >
+                                <Ban className="h-3.5 w-3.5" /> Chặn người dùng này
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
+
+                    {profile.relationship_state.is_blocked && (
+                      <span className="inline-flex items-center gap-1 rounded-xl bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 ring-1 ring-rose-200">
+                        <Ban className="h-3.5 w-3.5" /> Đã chặn tương tác
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
             </div>

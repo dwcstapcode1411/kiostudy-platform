@@ -42,6 +42,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
       `SELECT u.id AS user_id, u.full_name, u.school_name,
               mp.mentor_type, mp.bio, mp.subjects_json, mp.hourly_rate,
               mp.verification_step, mp.verification_status, mp.rating_avg, mp.bonus_points,
+              COALESCE(mp.active_mentor_plan_code, 'MENTOR_FREE') AS active_mentor_plan_code,
               (SELECT COUNT(*) FROM tutoring_sessions ts WHERE ts.mentor_id = u.id AND ts.status = 'VERIFIED_DONE') AS verified_sessions_count,
               (SELECT COUNT(*) FROM reverse_proof_submissions rps
                  INNER JOIN tutoring_sessions ts2 ON ts2.id = rps.session_id
@@ -52,7 +53,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
        FROM mentor_profiles mp
        INNER JOIN users u ON u.id = mp.user_id
        WHERE ${conditions.join(' AND ')}
-       ORDER BY mp.rating_avg DESC, mp.bonus_points DESC`,
+       ORDER BY FIELD(COALESCE(mp.active_mentor_plan_code, 'MENTOR_FREE'), 'MENTOR_MASTER', 'MENTOR_PRO', 'MENTOR_FREE') ASC, mp.rating_avg DESC, mp.bonus_points DESC`,
       params
     );
 
@@ -117,7 +118,8 @@ router.get(
                 mp.mentor_type, mp.bio, mp.subjects_json, mp.hourly_rate,
                 mp.verification_step, mp.verification_status,
                 mp.id_card_doc_ref, mp.credential_doc_ref,
-                mp.rating_avg, mp.wallet_balance, mp.bonus_points
+                mp.rating_avg, mp.wallet_balance, mp.bonus_points,
+                COALESCE(mp.active_mentor_plan_code, 'MENTOR_FREE') AS active_mentor_plan_code
          FROM mentor_profiles mp
          INNER JOIN users u ON u.id = mp.user_id
          WHERE mp.user_id = ?

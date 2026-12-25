@@ -120,6 +120,11 @@ function StudentSettingsContent() {
     achievements: 'PRIVATE',
   });
   const [focusMode, setFocusMode] = useState<boolean>(false);
+  const [allowFriendRequests, setAllowFriendRequests] = useState<boolean>(true);
+  const [blockedUsers, setBlockedUsers] = useState<
+    Array<{ id: number; full_name: string; school_name: string | null; grade_level: number | null }>
+  >([]);
+  const [unblockingId, setUnblockingId] = useState<number | null>(null);
 
   const [quickJoinCode, setQuickJoinCode] = useState<string>('');
   const [joiningCode, setJoiningCode] = useState<boolean>(false);
@@ -160,7 +165,43 @@ function StudentSettingsContent() {
       });
     }
     setFocusMode(Boolean(user.focus_mode ?? user.student_profile?.focus_mode));
+    setAllowFriendRequests(user.student_profile?.allow_friend_requests !== false);
   }, [user]);
+
+  const loadBlockedUsers = useCallback(async () => {
+    try {
+      const res = await apiFetch<{
+        blocked_users: Array<{
+          id: number;
+          full_name: string;
+          school_name: string | null;
+          grade_level: number | null;
+        }>;
+      }>('/api/social/connections');
+      setBlockedUsers(res.blocked_users || []);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) void loadBlockedUsers();
+  }, [user, loadBlockedUsers]);
+
+  async function handleUnblock(targetId: number) {
+    setUnblockingId(targetId);
+    try {
+      const res = await apiFetch<{ message: string }>(`/api/social/users/${targetId}/block`, {
+        method: 'DELETE',
+      });
+      toast.success(res.message);
+      setBlockedUsers((prev) => prev.filter((u) => u.id !== targetId));
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể bỏ chặn.');
+    } finally {
+      setUnblockingId(null);
+    }
+  }
 
   useEffect(() => {
     async function loadProvinces() {
@@ -302,6 +343,7 @@ function StudentSettingsContent() {
           achievements_json: achievements,
           privacy_settings_json: privacy,
           focus_mode: focusMode,
+          allow_friend_requests: allowFriendRequests,
         },
       });
       await refreshUser();
@@ -864,6 +906,80 @@ function StudentSettingsContent() {
               }`}
             />
           </button>
+        </section>
+
+        {/* ==================== KHU VỰC 4: KẾT BẠN HỌC & DANH SÁCH CHẶN ==================== */}
+        <section className="kio-card space-y-5 p-6">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div className="flex items-start gap-3.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-ocean-100 text-ocean-800">
+                <Users className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  4. Cho phép nhận lời mời Kết bạn học
+                </h2>
+                <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-slate-600">
+                  Khi tắt tùy chọn này, người khác sẽ không thể gửi lời mời kết bạn học 2 chiều
+                  nhưng các bạn học hiện tại vẫn giữ nguyên chuỗi ngày cùng học.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={allowFriendRequests}
+              onClick={() => setAllowFriendRequests((v) => !v)}
+              className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full transition ${
+                allowFriendRequests ? 'bg-meadow-600' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`inline-block h-6 w-6 transform rounded-full bg-white shadow transition ${
+                  allowFriendRequests ? 'translate-x-7' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="border-t border-slate-100 pt-4">
+            <div className="mb-2.5 flex items-center justify-between">
+              <span className="text-xs font-extrabold text-slate-700">
+                Danh sách tài khoản đã chặn ({blockedUsers.length})
+              </span>
+            </div>
+            {blockedUsers.length === 0 ? (
+              <p className="rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-500">
+                Bạn chưa chặn tài khoản nào.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {blockedUsers.map((bu) => (
+                  <div
+                    key={bu.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs"
+                  >
+                    <div>
+                      <div className="font-extrabold text-slate-800">{bu.full_name}</div>
+                      <div className="text-[11px] text-slate-500">
+                        {bu.grade_level ? `Khối ${bu.grade_level}` : 'Học sinh'}
+                        {bu.school_name ? ` • ${bu.school_name}` : ''}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={unblockingId === bu.id}
+                      onClick={() => void handleUnblock(bu.id)}
+                      className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      {unblockingId === bu.id ? 'Đang xử lý...' : 'Bỏ chặn'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </section>
 
         <div className="flex justify-end">

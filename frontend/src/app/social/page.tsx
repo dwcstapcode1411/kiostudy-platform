@@ -16,6 +16,7 @@ import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth, type AvatarConfig } from '@/contexts/AuthContext';
 import RoleGuard from '@/components/RoleGuard';
 import AvatarSvg from '@/components/AvatarSvg';
+import SocialConnectionsPanel from '@/components/social/SocialConnectionsPanel';
 import {
   MeadowHeroBackdrop,
   WildlifeMascot,
@@ -86,6 +87,7 @@ function SocialPageContent() {
   const [pomodoroPreset, setPomodoroPreset] = useState<'25/5' | '50/10'>('25/5');
   const [creatingRoom, setCreatingRoom] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'rooms' | 'connections' | 'coop'>('rooms');
 
   const loadRooms = useCallback(async () => {
     if (!user) return;
@@ -252,6 +254,44 @@ function SocialPageContent() {
         </div>
       )}
 
+      {/* Thanh chuyển tab Học tập Xã hội */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-sm">
+        {[
+          { id: 'rooms', label: 'Matching 1:1 & Phòng Pomodoro' },
+          { id: 'connections', label: 'Bạn học & Theo dõi' },
+          { id: 'coop', label: 'Nhiệm vụ Tổ đội Tuần (Study Co-op)' },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setActiveTab(t.id as 'rooms' | 'connections' | 'coop')}
+            className={`rounded-xl px-4 py-2 text-xs font-extrabold transition sm:text-sm ${
+              activeTab === t.id
+                ? 'bg-meadow-600 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'connections' && (
+        <SocialConnectionsPanel
+          mode="connections"
+          activeRoomCode={rooms[0]?.room_code || null}
+        />
+      )}
+
+      {activeTab === 'coop' && (
+        <SocialConnectionsPanel
+          mode="coop"
+          activeRoomCode={rooms[0]?.room_code || null}
+        />
+      )}
+
+      {activeTab === 'rooms' && (
+      <>
       {/* Matching 1:1 Section */}
       <section className="kio-card p-6">
         <form onSubmit={(e) => void handleFindMatches(e)} className="grid gap-4 md:grid-cols-4">
@@ -514,6 +554,8 @@ function SocialPageContent() {
           )}
         </div>
       </section>
+      </>
+      )}
     </main>
   );
 }

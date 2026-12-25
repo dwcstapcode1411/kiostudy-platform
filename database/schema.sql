@@ -693,4 +693,141 @@ CREATE TABLE growth_journal_parent_digests (
         ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- =====================================================================
+-- CỤM 8: MẠNG LƯỚI BẠN HỌC, CO-OP QUESTS, CHAT ĐÍNH KÈM & MENTOR AI COPILOT
+-- =====================================================================
+
+CREATE TABLE IF NOT EXISTS user_follows (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    follower_id INT NOT NULL,
+    following_id INT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_follow_pair (follower_id, following_id),
+    INDEX idx_following (following_id),
+    CONSTRAINT fk_follow_follower FOREIGN KEY (follower_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_follow_following FOREIGN KEY (following_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS friendships (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_a_id INT NOT NULL,
+    user_b_id INT NOT NULL,
+    requester_id INT NOT NULL,
+    status ENUM('PENDING','ACCEPTED','DECLINED','BLOCKED') NOT NULL DEFAULT 'PENDING',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_friend_pair (user_a_id, user_b_id),
+    INDEX idx_friend_status (status, user_a_id, user_b_id),
+    CONSTRAINT fk_friend_user_a FOREIGN KEY (user_a_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_friend_user_b FOREIGN KEY (user_b_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_friend_requester FOREIGN KEY (requester_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS study_buddy_streaks (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_a_id INT NOT NULL,
+    user_b_id INT NOT NULL,
+    current_streak INT NOT NULL DEFAULT 0,
+    best_streak INT NOT NULL DEFAULT 0,
+    last_active_date DATE NULL,
+    last_milestone_claimed INT NOT NULL DEFAULT 0,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_buddy_pair (user_a_id, user_b_id),
+    CONSTRAINT fk_buddy_user_a FOREIGN KEY (user_a_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_buddy_user_b FOREIGN KEY (user_b_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS coop_study_quests (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    creator_id INT NOT NULL,
+    title VARCHAR(160) NOT NULL,
+    quest_type ENUM('POMODORO_MINUTES','EXAMS_HIGH_SCORE','JOURNAL_GAPS_SOLVED') NOT NULL,
+    target_value INT NOT NULL,
+    current_value INT NOT NULL DEFAULT 0,
+    reward_xp INT NOT NULL DEFAULT 150,
+    week_start_date DATE NOT NULL,
+    status ENUM('ACTIVE','COMPLETED','EXPIRED') NOT NULL DEFAULT 'ACTIVE',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_coop_week_status (week_start_date, status),
+    CONSTRAINT fk_coop_creator FOREIGN KEY (creator_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS coop_quest_members (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    quest_id INT NOT NULL,
+    student_id INT NOT NULL,
+    contributed_value INT NOT NULL DEFAULT 0,
+    reward_claimed BOOLEAN NOT NULL DEFAULT FALSE,
+    joined_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_quest_member (quest_id, student_id),
+    INDEX idx_quest_student (student_id, reward_claimed),
+    CONSTRAINT fk_coop_member_quest FOREIGN KEY (quest_id) REFERENCES coop_study_quests(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_coop_member_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS chat_attachments (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    message_id INT NOT NULL,
+    channel_key VARCHAR(120) NOT NULL,
+    uploader_id INT NOT NULL,
+    category ENUM('ASSIGNMENT','SUBMISSION','MATERIAL') NOT NULL DEFAULT 'SUBMISSION',
+    file_name VARCHAR(200) NOT NULL,
+    mime_type VARCHAR(100) NOT NULL,
+    file_size INT NOT NULL,
+    file_data MEDIUMBLOB NULL,
+    external_url VARCHAR(500) NULL,
+    safety_flagged BOOLEAN NOT NULL DEFAULT FALSE,
+    safety_note VARCHAR(255) NULL,
+    expires_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_chat_att_channel (channel_key, category, created_at),
+    INDEX idx_chat_att_message (message_id),
+    CONSTRAINT fk_chat_att_message FOREIGN KEY (message_id) REFERENCES masked_messages(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_chat_att_uploader FOREIGN KEY (uploader_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS mentor_ai_gradings (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    mentor_id INT NOT NULL,
+    student_id INT NULL,
+    contract_id INT NULL,
+    channel_key VARCHAR(120) NULL,
+    attachment_id INT NULL,
+    subject_name VARCHAR(80) NULL,
+    assignment_title VARCHAR(180) NULL,
+    suggested_score DECIMAL(4,2) NULL,
+    concept_error_pct TINYINT NOT NULL DEFAULT 0,
+    operation_error_pct TINYINT NOT NULL DEFAULT 0,
+    reading_error_pct TINYINT NOT NULL DEFAULT 0,
+    ai_result_json JSON NOT NULL,
+    mentor_edited_feedback TEXT NULL,
+    final_score DECIMAL(4,2) NULL,
+    status ENUM('DRAFT','PUBLISHED') NOT NULL DEFAULT 'DRAFT',
+    published_message_id INT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    published_at DATETIME NULL,
+    INDEX idx_mentor_grading_daily (mentor_id, created_at),
+    INDEX idx_mentor_grading_contract (contract_id, status),
+    CONSTRAINT fk_mentor_grading_mentor FOREIGN KEY (mentor_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_mentor_grading_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_mentor_grading_contract FOREIGN KEY (contract_id) REFERENCES contracts_3party(id)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT fk_mentor_grading_attachment FOREIGN KEY (attachment_id) REFERENCES chat_attachments(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;

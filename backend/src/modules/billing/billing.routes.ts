@@ -80,14 +80,24 @@ async function fetchComboGroupMembers(groupIds: number[]) {
   return map;
 }
 
-// GET /api/billing/plans
-router.get('/plans', async (_req: Request, res: Response): Promise<void> => {
+// GET /api/billing/plans?target_role=STUDENT|MENTOR|ALL
+router.get('/plans', async (req: Request, res: Response): Promise<void> => {
+  const targetRoleParam = String(req.query.target_role || 'STUDENT').toUpperCase();
   try {
+    const whereClause =
+      targetRoleParam === 'ALL'
+        ? ''
+        : targetRoleParam === 'MENTOR'
+          ? "WHERE target_role = 'MENTOR'"
+          : "WHERE target_role = 'STUDENT'";
+
     const [plans] = await pool.query<RowDataPacket[]>(
       `SELECT id, code, name, monthly_price, daily_ai_limit, trial_days,
               plan_group, effective_tier, max_seats, badge_text,
+              target_role, max_attachments_per_grade, max_file_mb, platform_fee_discount_pct,
               features_json, is_active
        FROM subscription_plans
+       ${whereClause}
        ORDER BY id ASC`
     );
     res.status(200).json({
@@ -109,6 +119,10 @@ router.get('/plans', async (_req: Request, res: Response): Promise<void> => {
           effective_tier: String(p.effective_tier || 'FREE'),
           max_seats: Number(p.max_seats || 1),
           badge_text: p.badge_text ? String(p.badge_text) : null,
+          target_role: String(p.target_role || 'STUDENT'),
+          max_attachments_per_grade: Number(p.max_attachments_per_grade || 2),
+          max_file_mb: Number(p.max_file_mb || 2),
+          platform_fee_discount_pct: Number(p.platform_fee_discount_pct || 0),
           features_json: features,
           is_active: Boolean(p.is_active),
         };
@@ -156,7 +170,15 @@ router.post(
       }
 
       const plan = planRows[0];
-      const isCombo = String(plan.plan_group || '').toUpperCase() === 'COMBO' || Number(plan.max_seats || 1) > 1;
+      const isMentorPlan = String(plan.target_role || 'STUDENT').toUpperCase() === 'MENTOR';
+      if (isMentorPlan && !['MENTOR', 'SUPER_ADMIN'].includes(req.user!.role)) {
+        await conn.rollback();
+        conn.release();
+        res.status(403).json({ error: 'Gói này chỉ dành cho tài khoản Cố vấn (Mentor).' });
+        return;
+      }
+
+      const isCombo = !isMentorPlan && (String(plan.plan_group || '').toUpperCase() === 'COMBO' || Number(plan.max_seats || 1) > 1);
       const maxSeats = Math.max(1, Number(plan.max_seats || 1));
 
       // Khóa các subscription cá nhân hiện tại của user (với gói không phải Combo thì hết hạn gói cũ)
@@ -191,6 +213,13 @@ router.post(
          VALUES (?, ?, ?, NOW(), DATE_ADD(NOW(), INTERVAL ? DAY))`,
         [req.user!.id, plan.id, subStatus, durationDays]
       );
+
+      if (isMentorPlan) {
+        await conn.query(
+          `UPDATE mentor_profiles SET active_mentor_plan_code = ? WHERE user_id = ?`,
+          [planCode, req.user!.id]
+        );
+      }
 
       const txCode = `TX-SUB-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
       await conn.query(

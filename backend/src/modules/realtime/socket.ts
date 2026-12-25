@@ -9,6 +9,7 @@ import { getJwtSecret } from '../../middleware/auth';
 import { awardStudentXpAndStreak } from '../../utils/studentStats';
 import { getArenaRankInfo } from '../../utils/arenaRank';
 import { sendNotification } from '../../utils/notify';
+import { applyCoopBonusXp, getAcceptedFriendIds } from '../../utils/coopRewards';
 import { sanitizeMaskedMessage } from '../contracts/piiFilter';
 
 class HybridStateStore {
@@ -496,6 +497,8 @@ export function initRealtimeServer(server: HttpServer): {
       ranked_up: boolean;
       points_to_next_tier: number;
       progress_pct: number;
+      coop_bonus_xp?: number;
+      coop_bonus_count_today?: number;
     }> = [];
 
     try {
@@ -559,6 +562,22 @@ export function initRealtimeServer(server: HttpServer): {
         const newRankInfo = getArenaRankInfo(newPoints);
         const rankedUp = newRankInfo.tier.order > oldRankInfo.tier.order;
 
+        let coopBonusXp = 0;
+        let coopBonusCountToday = 0;
+        if (entry.userId > 0 && baseLeaderboard.length >= 2) {
+          const friendIds = new Set(await getAcceptedFriendIds(entry.userId));
+          const playedWithFriend = baseLeaderboard.some(
+            (other) => other.userId > 0 && other.userId !== entry.userId && friendIds.has(other.userId)
+          );
+          if (playedWithFriend) {
+            const cb = await applyCoopBonusXp(entry.userId, xpEarned);
+            if (cb.awarded) {
+              coopBonusXp = cb.bonus_xp;
+            }
+            coopBonusCountToday = cb.count_today;
+          }
+        }
+
         if (entry.userId > 0 && rankedUp) {
           void sendNotification({
             userId: entry.userId,
@@ -571,7 +590,9 @@ export function initRealtimeServer(server: HttpServer): {
 
         enrichedLeaderboard.push({
           ...entry,
-          xpEarned,
+          xpEarned: xpEarned + coopBonusXp,
+          coop_bonus_xp: coopBonusXp,
+          coop_bonus_count_today: coopBonusCountToday,
           avatar_json: avatarJson,
           total_arena_points: newPoints,
           old_tier: oldRankInfo.tier,

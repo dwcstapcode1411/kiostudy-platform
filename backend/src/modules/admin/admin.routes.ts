@@ -848,6 +848,10 @@ const planPayloadSchema = z.object({
   effective_tier: z.enum(['FREE', 'PLUS', 'PRO']).optional().default('FREE'),
   max_seats: z.coerce.number().int().min(1).max(100).optional().default(1),
   badge_text: z.string().trim().max(120).optional().nullable(),
+  target_role: z.enum(['STUDENT', 'MENTOR']).optional().default('STUDENT'),
+  max_attachments_per_grade: z.coerce.number().int().min(1).max(20).optional().default(2),
+  max_file_mb: z.coerce.number().int().min(1).max(10).optional().default(2),
+  platform_fee_discount_pct: z.coerce.number().min(0).max(10).optional().default(0),
   features_json: z.record(z.string(), z.unknown()).or(z.array(z.string())).optional().nullable(),
   is_active: z.boolean().optional().default(true),
 });
@@ -859,7 +863,7 @@ router.get(
   async (_req: Request, res: Response): Promise<void> => {
     try {
       const [rows] = await pool.query<RowDataPacket[]>(
-        `SELECT * FROM subscription_plans ORDER BY id ASC`
+        `SELECT * FROM subscription_plans ORDER BY FIELD(target_role, 'STUDENT', 'MENTOR'), id ASC`
       );
       res.status(200).json({
         plans: rows.map((p) => ({
@@ -871,6 +875,10 @@ router.get(
           effective_tier: String(p.effective_tier || 'FREE'),
           max_seats: Number(p.max_seats || 1),
           badge_text: p.badge_text ? String(p.badge_text) : null,
+          target_role: String(p.target_role || 'STUDENT'),
+          max_attachments_per_grade: Number(p.max_attachments_per_grade || 2),
+          max_file_mb: Number(p.max_file_mb || 2),
+          platform_fee_discount_pct: Number(p.platform_fee_discount_pct || 0),
           is_active: Boolean(p.is_active),
         })),
       });
@@ -895,8 +903,10 @@ router.post(
     try {
       const [ins] = await pool.query<ResultSetHeader>(
         `INSERT INTO subscription_plans
-           (code, name, monthly_price, daily_ai_limit, trial_days, plan_group, effective_tier, max_seats, badge_text, features_json, is_active)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (code, name, monthly_price, daily_ai_limit, trial_days, plan_group, effective_tier, max_seats,
+            badge_text, target_role, max_attachments_per_grade, max_file_mb, platform_fee_discount_pct,
+            features_json, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           d.code,
           d.name,
@@ -907,6 +917,10 @@ router.post(
           d.effective_tier,
           d.max_seats,
           d.badge_text ?? null,
+          d.target_role,
+          d.max_attachments_per_grade,
+          d.max_file_mb,
+          d.platform_fee_discount_pct,
           d.features_json ? JSON.stringify(d.features_json) : JSON.stringify({ highlights: [] }),
           d.is_active,
         ]
@@ -962,6 +976,10 @@ router.put(
       if (d.effective_tier !== undefined) { updates.push('effective_tier = ?'); params.push(d.effective_tier); }
       if (d.max_seats !== undefined) { updates.push('max_seats = ?'); params.push(d.max_seats); }
       if (d.badge_text !== undefined) { updates.push('badge_text = ?'); params.push(d.badge_text ?? null); }
+      if (d.target_role !== undefined) { updates.push('target_role = ?'); params.push(d.target_role); }
+      if (d.max_attachments_per_grade !== undefined) { updates.push('max_attachments_per_grade = ?'); params.push(d.max_attachments_per_grade); }
+      if (d.max_file_mb !== undefined) { updates.push('max_file_mb = ?'); params.push(d.max_file_mb); }
+      if (d.platform_fee_discount_pct !== undefined) { updates.push('platform_fee_discount_pct = ?'); params.push(d.platform_fee_discount_pct); }
       if (d.features_json !== undefined) {
         updates.push('features_json = ?');
         params.push(d.features_json ? JSON.stringify(d.features_json) : null);

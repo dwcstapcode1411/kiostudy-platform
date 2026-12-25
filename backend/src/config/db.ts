@@ -1,6 +1,7 @@
 import mysql, { Pool, PoolOptions, Connection, ConnectionOptions } from 'mysql2/promise';
 import dotenv from 'dotenv';
 import { ensureMultiSchoolCommunitySchema } from './multiSchoolSeed';
+import { ensureSocialAndMentorSchema } from './socialMentorSchema';
 
 dotenv.config();
 
@@ -695,6 +696,9 @@ export async function ensureProductionSchema(): Promise<void> {
 
   // 9. Phân hệ Mạng lưới Đa trường – Khu vực, Học sinh Tự do, Quyền riêng tư 3 nấc & Kudos
   await ensureMultiSchoolCommunitySchema(pool);
+
+  // 10. Phân hệ Bạn học & Theo dõi, Nhiệm vụ Co-op, Chat Đính kèm & Mentor AI Copilot / SaaS Plans
+  await ensureSocialAndMentorSchema(pool);
 }
 
 export async function checkDbConnection(): Promise<{

@@ -41,6 +41,7 @@ const profileSettingsSchema = z.object({
     })
     .optional(),
   focus_mode: z.boolean().optional(),
+  allow_friend_requests: z.boolean().optional(),
 });
 
 const joinSchoolByCodeSchema = z.object({
@@ -780,7 +781,8 @@ router.put(
                 u.enrollment_mode, u.school_verify_status,
                 sp.grade_level, sp.class_name, sp.bio,
                 sp.academic_rank_label, sp.academic_rank_verified,
-                sp.achievements_json, sp.privacy_settings_json, sp.focus_mode
+                sp.achievements_json, sp.privacy_settings_json, sp.focus_mode,
+                sp.allow_friend_requests
          FROM users u
          INNER JOIN student_profiles sp ON sp.user_id = u.id
          WHERE u.id = ?
@@ -938,6 +940,10 @@ router.put(
 
       const nextFocusMode =
         d.focus_mode !== undefined ? Boolean(d.focus_mode) : Boolean(cur.focus_mode);
+      const nextAllowFriendRequests =
+        d.allow_friend_requests !== undefined
+          ? Boolean(d.allow_friend_requests)
+          : cur.allow_friend_requests !== 0 && cur.allow_friend_requests !== false;
 
       await conn.query(
         `UPDATE users
@@ -968,7 +974,8 @@ router.put(
              academic_rank_verified = ?,
              achievements_json = ?,
              privacy_settings_json = ?,
-             focus_mode = ?
+             focus_mode = ?,
+             allow_friend_requests = ?
          WHERE user_id = ?`,
         [
           nextGrade,
@@ -979,6 +986,7 @@ router.put(
           JSON.stringify(nextAchievements),
           JSON.stringify(nextPrivacy),
           nextFocusMode,
+          nextAllowFriendRequests,
           userId,
         ]
       );

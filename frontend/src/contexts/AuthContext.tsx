@@ -80,6 +80,8 @@ export interface AuthUser {
     bio?: string | null;
     privacy_settings_json?: StudentPrivacySettings | null;
     focus_mode?: boolean;
+    allow_friend_requests?: boolean;
+    coop_bonus_count_today?: number;
   } | null;
   mentor_profile?: {
     user_id: number;
@@ -88,6 +90,7 @@ export interface AuthUser {
     hourly_rate: string | number;
     verification_step: number;
     verification_status: string;
+    active_mentor_plan_code?: string;
     rating_avg: string | number;
     wallet_balance: string | number;
     bonus_points: number;

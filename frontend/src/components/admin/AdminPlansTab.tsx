@@ -17,6 +17,10 @@ interface PlanRow {
   effective_tier: 'FREE' | 'PLUS' | 'PRO';
   max_seats: number;
   badge_text: string | null;
+  target_role?: 'STUDENT' | 'MENTOR';
+  max_attachments_per_grade?: number;
+  max_file_mb?: number;
+  platform_fee_discount_pct?: number;
   features_json: { badge?: string; highlights?: string[] } | null;
   is_active: boolean;
 }
@@ -30,6 +34,7 @@ const PLAN_GROUP_LABEL: Record<string, string> = {
 export default function AdminPlansTab() {
   const toast = useToast();
   const [plans, setPlans] = useState<PlanRow[]>([]);
+  const [roleTab, setRoleTab] = useState<'STUDENT' | 'MENTOR'>('STUDENT');
   const [loading, setLoading] = useState(true);
   const [drafts, setDrafts] = useState<
     Record<
@@ -43,6 +48,10 @@ export default function AdminPlansTab() {
         effective_tier: 'FREE' | 'PLUS' | 'PRO';
         max_seats: number;
         badge_text: string;
+        target_role: 'STUDENT' | 'MENTOR';
+        max_attachments_per_grade: number;
+        max_file_mb: number;
+        platform_fee_discount_pct: number;
         highlightsText: string;
         is_active: boolean;
       }
@@ -80,6 +89,10 @@ export default function AdminPlansTab() {
           effective_tier: p.effective_tier || 'FREE',
           max_seats: Number(p.max_seats || 1),
           badge_text: p.badge_text || p.features_json?.badge || '',
+          target_role: p.target_role === 'MENTOR' ? 'MENTOR' : 'STUDENT',
+          max_attachments_per_grade: Number(p.max_attachments_per_grade || 2),
+          max_file_mb: Number(p.max_file_mb || 2),
+          platform_fee_discount_pct: Number(p.platform_fee_discount_pct || 0),
           highlightsText: hl,
           is_active: Boolean(p.is_active),
         };
@@ -117,6 +130,10 @@ export default function AdminPlansTab() {
           effective_tier: d.effective_tier,
           max_seats: Number(d.max_seats),
           badge_text: d.badge_text.trim() || null,
+          target_role: d.target_role,
+          max_attachments_per_grade: Number(d.max_attachments_per_grade),
+          max_file_mb: Number(d.max_file_mb),
+          platform_fee_discount_pct: Number(d.platform_fee_discount_pct),
           is_active: d.is_active,
           features_json: {
             ...(pendingSave.features_json || {}),
@@ -167,10 +184,37 @@ export default function AdminPlansTab() {
     return <div className="py-12 text-center text-sm text-slate-500">Đang tải bảng giá gói cước...</div>;
   }
 
+  const visiblePlans = plans.filter((p) => (p.target_role || 'STUDENT') === roleTab);
+
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setRoleTab('STUDENT')}
+          className={`rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+            roleTab === 'STUDENT'
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          Gói Học sinh &amp; Combo ({plans.filter((p) => (p.target_role || 'STUDENT') === 'STUDENT').length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setRoleTab('MENTOR')}
+          className={`rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+            roleTab === 'MENTOR'
+              ? 'bg-amber-600 text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          Gói Cố vấn (Mentor SaaS) ({plans.filter((p) => p.target_role === 'MENTOR').length})
+        </button>
+      </div>
+
       <div className="grid gap-4 lg:grid-cols-2">
-        {plans.map((p) => {
+        {visiblePlans.map((p) => {
           const d = drafts[p.id];
           if (!d) return null;
           const isCombo = d.plan_group === 'COMBO';
@@ -258,28 +302,100 @@ export default function AdminPlansTab() {
                           [p.id]: { ...prev[p.id], daily_ai_limit: Number(e.target.value) },
                         }))
                       }
-                      className="w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-bold"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold"
                     />
                   </div>
-                  <div>
-                    <label className="mb-1 block text-[11px] font-bold text-slate-600">
-                      Số suất HS
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={d.max_seats}
-                      onChange={(e) =>
-                        setDrafts((prev) => ({
-                          ...prev,
-                          [p.id]: { ...prev[p.id], max_seats: Number(e.target.value) },
-                        }))
-                      }
-                      className="w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-bold"
-                    />
-                  </div>
+                  {d.target_role === 'MENTOR' ? (
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                        Giảm phí nền tảng (%)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={10}
+                        step={0.5}
+                        value={d.platform_fee_discount_pct}
+                        onChange={(e) =>
+                          setDrafts((prev) => ({
+                            ...prev,
+                            [p.id]: {
+                              ...prev[p.id],
+                              platform_fee_discount_pct: Number(e.target.value),
+                            },
+                          }))
+                        }
+                        className="w-full rounded-xl border border-amber-200 bg-amber-50/40 px-3 py-1.5 text-xs font-extrabold text-amber-800"
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                        Số suất HS
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        value={d.max_seats}
+                        onChange={(e) =>
+                          setDrafts((prev) => ({
+                            ...prev,
+                            [p.id]: { ...prev[p.id], max_seats: Number(e.target.value) },
+                          }))
+                        }
+                        className="w-full rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-bold"
+                      />
+                    </div>
+                  )}
                 </div>
+
+                {d.target_role === 'MENTOR' && (
+                  <div className="grid grid-cols-2 gap-2 sm:col-span-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                        Tối đa tệp / lần chấm AI
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={d.max_attachments_per_grade}
+                        onChange={(e) =>
+                          setDrafts((prev) => ({
+                            ...prev,
+                            [p.id]: {
+                              ...prev[p.id],
+                              max_attachments_per_grade: Number(e.target.value),
+                            },
+                          }))
+                        }
+                        className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                        Dung lượng tối đa (MB / tệp)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={d.max_file_mb}
+                        onChange={(e) =>
+                          setDrafts((prev) => ({
+                            ...prev,
+                            [p.id]: {
+                              ...prev[p.id],
+                              max_file_mb: Number(e.target.value),
+                            },
+                          }))
+                        }
+                        className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-slate-600">Nhóm gói</label>

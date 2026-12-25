@@ -121,7 +121,10 @@ export async function fetchFullUserProfile(userId: number) {
       `SELECT user_id, grade_level, target_exam, xp_points, streak_days, last_study_date, avatar_json,
               arena_points, arena_wins, arena_matches,
               class_name, academic_rank_label, academic_rank_verified,
-              achievements_json, bio, privacy_settings_json, focus_mode
+              achievements_json, bio, privacy_settings_json, focus_mode,
+              allow_friend_requests,
+              DATE_FORMAT(coop_bonus_date, '%Y-%m-%d') AS coop_bonus_date,
+              coop_bonus_count
        FROM student_profiles
        WHERE user_id = ?
        LIMIT 1`,
@@ -130,6 +133,7 @@ export async function fetchFullUserProfile(userId: number) {
     if (spRows[0]) {
       const sp = spRows[0];
       const arenaPoints = Number(sp.arena_points || 0);
+      const todayYmd = new Date().toISOString().slice(0, 10);
       studentProfile = {
         ...sp,
         arena_points: arenaPoints,
@@ -143,6 +147,9 @@ export async function fetchFullUserProfile(userId: number) {
         bio: sp.bio ? String(sp.bio) : null,
         privacy_settings_json: parsePrivacySettings(sp.privacy_settings_json, enrollmentMode),
         focus_mode: Boolean(sp.focus_mode),
+        allow_friend_requests: sp.allow_friend_requests !== 0 && sp.allow_friend_requests !== false,
+        coop_bonus_count_today:
+          sp.coop_bonus_date === todayYmd ? Number(sp.coop_bonus_count || 0) : 0,
       };
     } else {
       studentProfile = null;
@@ -175,7 +182,8 @@ export async function fetchFullUserProfile(userId: number) {
   } else if (roleCode === 'MENTOR') {
     const [mpRows] = await pool.query<RowDataPacket[]>(
       `SELECT user_id, mentor_type, bio, subjects_json, hourly_rate,
-              verification_step, verification_status, rating_avg, wallet_balance, bonus_points
+              verification_step, verification_status, rating_avg, wallet_balance, bonus_points,
+              active_mentor_plan_code
        FROM mentor_profiles
        WHERE user_id = ?
        LIMIT 1`,

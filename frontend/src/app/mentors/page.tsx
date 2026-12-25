@@ -39,6 +39,7 @@ interface VerifiedMentor {
   verification_status: string;
   rating_avg: string | number;
   bonus_points: number;
+  active_mentor_plan_code?: string;
   verified_sessions_count?: number;
   reverse_proof_pass_rate?: number;
 }
@@ -327,10 +328,22 @@ export default function MentorsPage() {
                   <div
                     className={`rounded-[20px] bg-gradient-to-br ${heroBgs[idx % heroBgs.length]} p-4`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-extrabold text-meadow-800 shadow-sm ring-1 ring-meadow-200">
-                        <ShieldCheck className="h-3.5 w-3.5 text-meadow-600" /> Đã xác thực 3 bước
-                      </span>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-extrabold text-meadow-800 shadow-sm ring-1 ring-meadow-200">
+                          <ShieldCheck className="h-3.5 w-3.5 text-meadow-600" /> Đã xác thực 3 bước
+                        </span>
+                        {m.active_mentor_plan_code === 'MENTOR_MASTER' && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 px-2.5 py-1 text-[11px] font-extrabold text-white shadow-sm">
+                            ★ Cố vấn Master
+                          </span>
+                        )}
+                        {m.active_mentor_plan_code === 'MENTOR_PRO' && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-ocean-600 px-2.5 py-1 text-[11px] font-extrabold text-white shadow-sm">
+                            ✦ Cố vấn AI Pro
+                          </span>
+                        )}
+                      </div>
                       <span className="kio-num inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-extrabold text-[#B45309] shadow-sm">
                         <Star className="h-3.5 w-3.5 fill-[#FDB827] text-[#F59E0B]" />
                         {m.rating_avg}

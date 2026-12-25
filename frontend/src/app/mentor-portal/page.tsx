@@ -22,6 +22,11 @@ import {
   WildlifeMascot,
   WoodenSignBadge,
 } from '@/components/theme/WildlifeTheme';
+import MentorInboxTab from '@/components/mentor/MentorInboxTab';
+import MentorAiCopilotTab, {
+  type PreselectedAttachmentContext,
+} from '@/components/mentor/MentorAiCopilotTab';
+import MentorPlansTab from '@/components/mentor/MentorPlansTab';
 
 interface MentorProfileMe {
   user_id: number;
@@ -36,6 +41,7 @@ interface MentorProfileMe {
   rating_avg: string | number;
   wallet_balance: string | number;
   bonus_points: number;
+  active_mentor_plan_code?: string;
 }
 
 interface MentorSession {
@@ -73,6 +79,31 @@ function MentorPortalContent() {
   const [docRef, setDocRef] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [activeTab, setActiveTab] = useState<'overview' | 'inbox' | 'ai-grading' | 'plans'>('overview');
+  const [preselectedAttachment, setPreselectedAttachment] =
+    useState<PreselectedAttachmentContext | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    const tab = sp.get('tab');
+    if (tab === 'inbox' || tab === 'ai-grading' || tab === 'plans') {
+      setActiveTab(tab);
+    }
+    const attId = Number(sp.get('attachmentId') || 0);
+    const cId = Number(sp.get('contractId') || 0);
+    const sId = Number(sp.get('studentId') || 0);
+    const chKey = sp.get('channelKey') || '';
+    if (attId > 0 && cId > 0 && sId > 0 && chKey) {
+      setPreselectedAttachment({
+        attachmentId: attId,
+        contractId: cId,
+        studentId: sId,
+        channelKey: chKey,
+      });
+      setActiveTab('ai-grading');
+    }
+  }, []);
 
   const loadPortal = useCallback(async () => {
     if (!user) return;
@@ -260,6 +291,54 @@ function MentorPortalContent() {
         </div>
       )}
 
+      {/* Thanh chuyển tab Cổng Cố vấn */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#EFE0C9] bg-white p-1.5 shadow-sm">
+        {[
+          { id: 'overview', label: 'Tổng quan & Lịch dạy' },
+          { id: 'inbox', label: 'Hộp thư Bài tập' },
+          { id: 'ai-grading', label: 'AI Chấm bài (Copilot)' },
+          { id: 'plans', label: `Gói Cố vấn (${profile?.active_mentor_plan_code || 'MENTOR_FREE'})` },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setActiveTab(t.id as typeof activeTab)}
+            className={`rounded-xl px-4 py-2 text-xs font-extrabold transition sm:text-sm ${
+              activeTab === t.id
+                ? 'bg-ocean-600 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'inbox' && (
+        <MentorInboxTab
+          onSelectForAiGrade={(payload) => {
+            setPreselectedAttachment(payload);
+            setActiveTab('ai-grading');
+          }}
+        />
+      )}
+
+      {activeTab === 'ai-grading' && (
+        <MentorAiCopilotTab
+          preselected={preselectedAttachment}
+          onClearPreselected={() => setPreselectedAttachment(null)}
+          onOpenPlansTab={() => setActiveTab('plans')}
+        />
+      )}
+
+      {activeTab === 'plans' && (
+        <MentorPlansTab
+          currentPlanCode={profile?.active_mentor_plan_code || 'MENTOR_FREE'}
+          onPlanChanged={loadPortal}
+        />
+      )}
+
+      {activeTab === 'overview' && (
       <div className="grid gap-8 lg:grid-cols-12">
         {/* Submit Verification Step Form */}
         <form
@@ -380,6 +459,7 @@ function MentorPortalContent() {
           </div>
         </section>
       </div>
+      )}
     </main>
   );
 }
