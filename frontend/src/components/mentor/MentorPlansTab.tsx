@@ -70,7 +70,7 @@ export default function MentorPlansTab({
   if (loading) {
     return (
       <div className="kio-card flex items-center justify-center gap-2 py-14 text-xs font-bold text-slate-500">
-        <Loader2 className="h-5 w-5 animate-spin text-ocean-600" />
+        <Loader2 className="h-5 w-5 animate-spin text-[#1B3142]" />
         Đang tải bảng giá gói Cố vấn...
       </div>
     );
@@ -92,8 +92,8 @@ export default function MentorPlansTab({
               nền tảng với gói Cố vấn Master.
             </p>
           </div>
-          <span className="rounded-2xl bg-white px-4 py-2 text-xs font-extrabold text-ocean-900 shadow-sm ring-1 ring-ocean-200">
-            Gói hiện tại: <span className="text-ocean-600">{currentPlanCode}</span>
+          <span className="rounded-2xl bg-white px-4 py-2 text-xs font-extrabold text-[#1B3142] shadow-sm ring-1 ring-sky-200">
+            Gói hiện tại: <span className="text-[#3B7A14]">{currentPlanCode}</span>
           </span>
         </div>
       </div>
@@ -112,7 +112,7 @@ export default function MentorPlansTab({
                 isMaster
                   ? 'border-amber-400 shadow-amber-100/80'
                   : isPro
-                    ? 'border-ocean-400 shadow-ocean-100/80'
+                    ? 'border-sky-400 shadow-sky-100/80'
                     : 'border-slate-200'
               }`}
             >
@@ -123,7 +123,7 @@ export default function MentorPlansTab({
                       isMaster
                         ? 'bg-amber-100 text-amber-900'
                         : isPro
-                          ? 'bg-ocean-100 text-ocean-900'
+                          ? 'bg-sky-100 text-[#1B3142]'
                           : 'bg-slate-100 text-slate-700'
                     }`}
                   >
@@ -146,7 +146,7 @@ export default function MentorPlansTab({
 
                 <div className="mt-4 grid grid-cols-2 gap-2 rounded-2xl bg-slate-50 p-3 text-center text-[11px]">
                   <div>
-                    <div className="kio-num text-sm font-extrabold text-ocean-700">
+                    <div className="kio-num text-sm font-extrabold text-[#1B3142]">
                       {p.daily_ai_limit} lượt
                     </div>
                     <div className="text-slate-500">AI chấm / ngày</div>
@@ -178,7 +178,7 @@ export default function MentorPlansTab({
                     ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
                     : isMaster
                       ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md hover:brightness-105'
-                      : 'bg-ocean-600 text-white shadow-sm hover:bg-ocean-700'
+                      : 'bg-[#1B3142] text-white shadow-sm hover:bg-[#132431]'
                 }`}
               >
                 {subscribingCode === p.code ? (

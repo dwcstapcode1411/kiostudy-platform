@@ -305,8 +305,8 @@ function MentorPortalContent() {
             onClick={() => setActiveTab(t.id as typeof activeTab)}
             className={`rounded-xl px-4 py-2 text-xs font-extrabold transition sm:text-sm ${
               activeTab === t.id
-                ? 'bg-ocean-600 text-white shadow-sm'
-                : 'text-slate-600 hover:bg-slate-100'
+                ? 'bg-[#1B3142] text-white shadow-sm'
+                : 'text-slate-700 hover:bg-slate-100'
             }`}
           >
             {t.label}

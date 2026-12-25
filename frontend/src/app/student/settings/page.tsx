@@ -912,7 +912,7 @@ function StudentSettingsContent() {
         <section className="kio-card space-y-5 p-6">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div className="flex items-start gap-3.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-ocean-100 text-ocean-800">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-sky-100 text-[#1B3142]">
                 <Users className="h-5 w-5" />
               </div>
               <div>

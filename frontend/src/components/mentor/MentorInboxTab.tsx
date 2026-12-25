@@ -76,7 +76,7 @@ export default function MentorInboxTab({
   if (loading) {
     return (
       <div className="kio-card flex items-center justify-center gap-2 py-16 text-xs font-bold text-slate-500">
-        <Loader2 className="h-5 w-5 animate-spin text-ocean-600" />
+        <Loader2 className="h-5 w-5 animate-spin text-[#1B3142]" />
         Đang tải Hộp thư Bài tập...
       </div>
     );
@@ -101,7 +101,7 @@ export default function MentorInboxTab({
       <div className="kio-card overflow-hidden lg:col-span-4">
         <div className="border-b border-slate-100 bg-slate-50/80 px-4 py-3">
           <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-            <MessageSquareText className="h-4 w-4 text-ocean-600" />
+            <MessageSquareText className="h-4 w-4 text-[#1B3142]" />
             Học sinh đang kèm ({conversations.length})
           </h3>
         </div>

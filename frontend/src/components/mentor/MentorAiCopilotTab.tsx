@@ -219,13 +219,13 @@ export default function MentorAiCopilotTab({
       {quota && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ocean-200 bg-gradient-to-r from-ocean-50 via-white to-amber-50 p-4 shadow-sm">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-ocean-100 text-ocean-700">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-sky-100 text-[#1B3142]">
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2 text-sm font-extrabold text-slate-900">
                 <span>Trợ lý AI Chấm bài — Gói {quota.plan.name}</span>
-                <span className="kio-num rounded-full bg-ocean-100 px-2.5 py-0.5 text-xs font-extrabold text-ocean-800">
+                <span className="kio-num rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-extrabold text-[#1B3142]">
                   Hôm nay: {quota.used_today}/{quota.daily_limit} lượt
                 </span>
               </div>
@@ -253,7 +253,7 @@ export default function MentorAiCopilotTab({
         {/* Cột trái: Form gửi bài cho AI chấm */}
         <form onSubmit={(e) => void handleAnalyze(e)} className="kio-card space-y-4 p-5 lg:col-span-5">
           <h3 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-            <Sparkles className="h-5 w-5 text-ocean-600" />
+            <Sparkles className="h-5 w-5 text-[#1B3142]" />
             Phân tích &amp; Đề xuất chấm bài
           </h3>
 
@@ -301,8 +301,8 @@ export default function MentorAiCopilotTab({
             <label className="mb-1 block text-xs font-bold text-slate-700">
               Tải ảnh / PDF bài làm (tối đa {quota?.plan.max_attachments_per_grade || 2} tệp)
             </label>
-            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 p-4 text-xs font-bold text-slate-600 hover:border-ocean-400 hover:bg-ocean-50/40">
-              <Upload className="h-4 w-4 text-ocean-600" />
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 p-4 text-xs font-bold text-slate-600 hover:border-sky-400 hover:bg-sky-50/40">
+              <Upload className="h-4 w-4 text-[#1B3142]" />
               <span>
                 {files.length > 0
                   ? `Đã chọn ${files.length} tệp (${files.map((f) => f.name).join(', ')})`
@@ -451,7 +451,7 @@ export default function MentorAiCopilotTab({
               {activeDraft.ai_result.targeted_practice &&
                 activeDraft.ai_result.targeted_practice.length > 0 && (
                   <div className="rounded-2xl border border-ocean-200 bg-ocean-50/50 p-3.5 text-xs">
-                    <div className="mb-2 flex items-center gap-1.5 font-extrabold text-ocean-900">
+                    <div className="mb-2 flex items-center gap-1.5 font-extrabold text-[#1B3142]">
                       <BookOpen className="h-4 w-4" /> Bài tập củng cố đúng lỗ hổng (AI Pro/Master)
                     </div>
                     <div className="space-y-2">

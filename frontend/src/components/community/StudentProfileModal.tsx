@@ -340,7 +340,13 @@ export default function StudentProfileModal({
   if (!studentId) return null;
 
   const cardContent = (
-    <div className="w-full max-w-2xl overflow-hidden rounded-3xl border-2 border-[#C3E6F8] bg-white shadow-2xl">
+    <div
+      className={`w-full max-w-2xl rounded-3xl border-2 border-[#C3E6F8] bg-white shadow-2xl ${
+        mode === 'modal'
+          ? 'max-h-[88vh] overflow-y-auto sm:flex sm:flex-col sm:overflow-hidden'
+          : 'overflow-hidden'
+      }`}
+    >
       {loading || !profile ? (
         <div className="flex flex-col items-center justify-center gap-2 py-16 text-xs font-bold text-slate-500">
           <Loader2 className="h-6 w-6 animate-spin text-meadow-600" />
@@ -363,9 +369,9 @@ export default function StudentProfileModal({
           )}
         </div>
       ) : (
-        <div>
+        <div className={mode === 'modal' ? 'flex min-h-0 flex-1 flex-col' : ''}>
           {/* Header Identity */}
-          <div className="relative border-b border-[#DCEFF8] bg-gradient-to-br from-[#DCF4FF] via-[#F2FBFF] to-[#EAF9E0] p-6">
+          <div className="relative shrink-0 border-b border-[#DCEFF8] bg-gradient-to-br from-[#DCF4FF] via-[#F2FBFF] to-[#EAF9E0] px-5 py-4 sm:px-6 sm:py-5">
             {mode === 'modal' && onClose && (
               <button
                 type="button"
@@ -430,9 +436,9 @@ export default function StudentProfileModal({
 
                 {/* Thanh hành động Theo dõi & Kết bạn học */}
                 {profile.relationship_state && (
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-bold text-slate-600 ring-1 ring-slate-200">
-                      <Users className="h-3.5 w-3.5 text-ocean-600" />
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-bold text-slate-600 ring-1 ring-slate-200">
+                      <Users className="h-3.5 w-3.5 text-[#1B3142]" />
                       <span className="kio-num font-extrabold text-slate-900">
                         {profile.relationship_state.follower_count}
                       </span>{' '}
@@ -447,8 +453,8 @@ export default function StudentProfileModal({
                           onClick={() => void handleToggleFollow()}
                           className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
                             profile.relationship_state.is_following
-                              ? 'border border-ocean-200 bg-ocean-50 text-ocean-800 hover:bg-ocean-100'
-                              : 'bg-ocean-600 text-white shadow-sm hover:bg-ocean-700'
+                              ? 'border border-sky-300 bg-sky-50 text-[#1B3142] hover:bg-sky-100'
+                              : 'bg-[#1B3142] text-white shadow-sm hover:bg-[#132431]'
                           }`}
                         >
                           {profile.relationship_state.is_following ? (
@@ -557,7 +563,7 @@ export default function StudentProfileModal({
             </div>
 
             {profile.match_compatibility && (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/90 px-3.5 py-2 text-xs shadow-sm ring-1 ring-emerald-200">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/90 px-3.5 py-2 text-xs shadow-sm ring-1 ring-emerald-200">
                 <span className="font-bold text-slate-700">
                   {profile.match_compatibility.hint}
                 </span>
@@ -566,10 +572,34 @@ export default function StudentProfileModal({
                 </span>
               </div>
             )}
+
+            {/* 2 nút hành động học tập chính đặt nổi bật ngay phía trên */}
+            {!profile.is_self && (
+              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <Link
+                  href="/social"
+                  onClick={onClose}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-[#3B7A14] px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#2E620E]"
+                >
+                  <Users className="h-4 w-4 shrink-0" /> Mời học nhóm Pomodoro
+                </Link>
+                <Link
+                  href="/arena"
+                  onClick={onClose}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl border border-amber-300 bg-white px-4 py-2 text-xs font-extrabold text-slate-900 shadow-sm transition hover:bg-amber-50"
+                >
+                  <Swords className="h-4 w-4 shrink-0 text-amber-600" /> Thách đấu Quiz
+                </Link>
+              </div>
+            )}
           </div>
 
-          {/* Body Sections */}
-          <div className="max-h-[70vh] space-y-4 overflow-y-auto p-6">
+          {/* Body Sections — Cuộn mượt và có đệm đáy rộng rãi chống cắt trên Laptop 13" & Mobile */}
+          <div
+            className={`space-y-4 px-5 py-4 pb-8 ${
+              mode === 'modal' ? 'sm:min-h-0 sm:flex-1 sm:overflow-y-auto' : ''
+            }`}
+          >
             {/* 1. Arena, XP & Streak */}
             {profile.privacy_locks.arena_stats || !profile.arena_stats ? (
               <PrivacyLockedBox title="Thành tích Đấu trường, XP & Chuỗi Streak" />
@@ -741,7 +771,7 @@ export default function StudentProfileModal({
                       type="button"
                       disabled={disabled}
                       onClick={() => void handleSendKudos(btn.type)}
-                      className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+                      className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs font-extrabold transition ${
                         isTodayChoice
                           ? 'border-emerald-500 bg-emerald-100 text-emerald-900 ring-2 ring-emerald-500/20'
                           : btn.cls
@@ -762,25 +792,6 @@ export default function StudentProfileModal({
                   );
                 })}
               </div>
-
-              {!profile.is_self && (
-                <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
-                  <Link
-                    href="/social"
-                    onClick={onClose}
-                    className="kio-btn-primary flex-1 justify-center py-2 text-xs"
-                  >
-                    <Users className="h-3.5 w-3.5" /> Mời học nhóm Pomodoro
-                  </Link>
-                  <Link
-                    href="/arena"
-                    onClick={onClose}
-                    className="kio-btn-secondary flex-1 justify-center py-2 text-xs"
-                  >
-                    <Swords className="h-3.5 w-3.5 text-amber-600" /> Thách đấu Quiz
-                  </Link>
-                </div>
-              )}
             </div>
           </div>
         </div>

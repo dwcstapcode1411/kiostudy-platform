@@ -339,7 +339,7 @@ export default function MentorsPage() {
                           </span>
                         )}
                         {m.active_mentor_plan_code === 'MENTOR_PRO' && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-ocean-600 px-2.5 py-1 text-[11px] font-extrabold text-white shadow-sm">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#1B3142] px-2.5 py-1 text-[11px] font-extrabold text-white shadow-sm">
                             ✦ Cố vấn AI Pro
                           </span>
                         )}

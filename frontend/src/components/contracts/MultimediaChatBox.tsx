@@ -377,10 +377,10 @@ export default function MultimediaChatBox({
               key={t.id}
               type="button"
               onClick={() => setCategoryFilter(t.id)}
-              className={`rounded-full px-3 py-1 text-[11px] font-extrabold transition ${
+              className={`rounded-full px-3 py-1 text-[11px] transition ${
                 categoryFilter === t.id
-                  ? 'bg-ocean-600 text-white shadow-sm'
-                  : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'
+                  ? 'border border-[#1B3142] bg-[#1B3142] font-semibold text-white shadow-sm'
+                  : 'border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50'
               }`}
             >
               {t.label}
@@ -391,20 +391,20 @@ export default function MultimediaChatBox({
 
       {/* Messages Area */}
       <div
-        className={`relative space-y-3 overflow-y-auto bg-[#F8FBFE] p-4 ${
+        className={`relative space-y-3 overflow-y-auto border-y border-slate-200/80 bg-[#F4F8FB] p-4 ${
           compact ? 'h-[360px]' : 'h-[440px]'
         }`}
       >
         {isDragging && (
-          <div className="absolute inset-2 z-20 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-ocean-500 bg-ocean-50/95 text-ocean-900">
-            <ImageIcon className="h-8 w-8 text-ocean-600" />
+          <div className="absolute inset-2 z-20 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#1B3142] bg-sky-50/95 text-[#1B3142]">
+            <ImageIcon className="h-8 w-8 text-[#1B3142]" />
             <p className="mt-2 text-sm font-extrabold">Thả ảnh bài làm hoặc tệp PDF/DOCX vào đây</p>
           </div>
         )}
 
         {loading ? (
-          <div className="flex h-full items-center justify-center gap-2 text-xs font-bold text-slate-500">
-            <Loader2 className="h-4 w-4 animate-spin text-ocean-600" /> Đang tải tin nhắn...
+          <div className="flex h-full items-center justify-center gap-2 text-xs font-bold text-slate-600">
+            <Loader2 className="h-4 w-4 animate-spin text-[#1B3142]" /> Đang tải tin nhắn...
           </div>
         ) : messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center text-xs text-slate-500">
@@ -524,14 +524,23 @@ export default function MultimediaChatBox({
                 <div
                   className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs shadow-sm ${
                     isMine
-                      ? 'bg-ocean-600 text-white'
+                      ? 'bg-[#1B3142] text-white'
                       : 'border border-slate-200 bg-white text-slate-800'
                   }`}
                 >
-                  <div className={`mb-1 flex items-center gap-2 text-[10px] font-bold ${isMine ? 'text-sky-100' : 'text-slate-400'}`}>
+                  <div
+                    className={`mb-1 flex items-center gap-2 text-[10px] font-semibold ${
+                      isMine ? 'text-sky-200' : 'text-slate-500'
+                    }`}
+                  >
                     <span>{m.sender_name}</span>
                     <span>•</span>
-                    <span>{new Date(m.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span>
+                    <span>
+                      {new Date(m.created_at).toLocaleTimeString('vi-VN', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
                   </div>
 
                   {m.content_sanitized && (
@@ -539,12 +548,18 @@ export default function MultimediaChatBox({
                   )}
 
                   {m.blocked_pii && (
-                    <div className={`mt-1.5 inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-bold ${isMine ? 'bg-amber-400/20 text-amber-100' : 'bg-amber-50 text-amber-800'}`}>
+                    <div
+                      className={`mt-1.5 inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-bold ${
+                        isMine
+                          ? 'bg-amber-400/25 text-amber-100'
+                          : 'bg-amber-50 text-amber-800 ring-1 ring-amber-200'
+                      }`}
+                    >
                       <AlertTriangle className="h-3 w-3" /> Đã ẩn SĐT / liên kết ngoài để bảo vệ an toàn
                     </div>
                   )}
 
-                  {/* Attachments */}
+                  {/* Attachments — luôn dùng thẻ trắng viền rõ độ tương phản 100% */}
                   {m.attachments && m.attachments.length > 0 && (
                     <div className="mt-2 space-y-2">
                       {m.attachments.map((att) => {
@@ -555,17 +570,13 @@ export default function MultimediaChatBox({
                         return (
                           <div
                             key={att.id}
-                            className={`overflow-hidden rounded-xl border p-2.5 ${
-                              isMine
-                                ? 'border-white/25 bg-white/10 text-white'
-                                : 'border-slate-200 bg-slate-50 text-slate-800'
-                            }`}
+                            className="overflow-hidden rounded-xl border border-slate-200/90 bg-white p-2.5 text-slate-800 shadow-sm"
                           >
                             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
                               <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${badge.cls}`}>
                                 {badge.label}
                               </span>
-                              <span className="kio-num text-[10px] opacity-75">
+                              <span className="kio-num text-[10px] font-semibold text-slate-500">
                                 {formatFileSize(att.file_size)}
                               </span>
                             </div>
@@ -581,7 +592,7 @@ export default function MultimediaChatBox({
                                     rotate: 0,
                                   })
                                 }
-                                className="group relative block overflow-hidden rounded-lg"
+                                className="group relative block overflow-hidden rounded-lg border border-slate-100 bg-slate-50"
                               >
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
@@ -591,8 +602,8 @@ export default function MultimediaChatBox({
                                 />
                               </button>
                             ) : (
-                              <div className="flex items-center gap-2">
-                                <FileText className="h-5 w-5 shrink-0" />
+                              <div className="flex items-center gap-2 text-slate-800">
+                                <FileText className="h-5 w-5 shrink-0 text-[#1B3142]" />
                                 <span className="truncate font-bold">{att.file_name}</span>
                               </div>
                             )}
@@ -608,11 +619,7 @@ export default function MultimediaChatBox({
                               <button
                                 type="button"
                                 onClick={() => void handleDownloadFile(att)}
-                                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-extrabold ${
-                                  isMine
-                                    ? 'bg-white/20 text-white hover:bg-white/30'
-                                    : 'bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100'
-                                }`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-800 transition hover:bg-slate-200"
                               >
                                 <Download className="h-3 w-3" /> Tải xuống
                               </button>
@@ -653,9 +660,9 @@ export default function MultimediaChatBox({
         className="space-y-2 border-t border-slate-100 bg-white p-3.5"
       >
         {pendingFile && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ocean-200 bg-ocean-50/70 px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs">
             <div className="flex items-center gap-2 min-w-0">
-              <Paperclip className="h-4 w-4 shrink-0 text-ocean-600" />
+              <Paperclip className="h-4 w-4 shrink-0 text-[#1B3142]" />
               <span className="truncate font-extrabold text-slate-900">{pendingFile.name}</span>
               <span className="kio-num text-[11px] text-slate-500">
                 ({formatFileSize(pendingFile.size)})
@@ -699,7 +706,7 @@ export default function MultimediaChatBox({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:bg-ocean-50 hover:text-ocean-700"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 transition hover:bg-sky-50 hover:text-[#1B3142]"
             title="Đính kèm ảnh bài làm / PDF / DOCX"
           >
             <Paperclip className="h-4 w-4" />
@@ -728,13 +735,13 @@ export default function MultimediaChatBox({
                 ? 'Thêm ghi chú cho tệp đính kèm (tùy chọn)...'
                 : 'Nhập tin nhắn, hoặc dán ảnh (Ctrl+V) bài làm để gửi ngay...'
             }
-            className="kio-input flex-1 py-2 text-xs"
+            className="kio-input min-h-[44px] flex-1 py-2 text-xs"
           />
 
           <button
             type="submit"
             disabled={sending || (!pendingFile && !textInput.trim())}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-ocean-600 px-4 text-xs font-extrabold text-white shadow-sm hover:bg-ocean-700 disabled:opacity-50"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#3B7A14] px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-[#2E620E] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none"
           >
             {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             <span>Gửi</span>

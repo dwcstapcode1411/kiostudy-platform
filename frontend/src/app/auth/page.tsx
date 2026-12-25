@@ -7,6 +7,7 @@ import {
   Award,
   BrainCircuit,
   Building2,
+  CheckCircle2,
   Eye,
   EyeOff,
   GraduationCap,
@@ -85,6 +86,8 @@ function AuthFormContent() {
 
   const [tab, setTab] = useState<'login' | 'register'>(initialTab);
   const [showPassword, setShowPassword] = useState(false);
+  const [showRegPassword, setShowRegPassword] = useState(false);
+  const [showRegConfirmPassword, setShowRegConfirmPassword] = useState(false);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -92,6 +95,7 @@ function AuthFormContent() {
   const [fullName, setFullName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
+  const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [regRole, setRegRole] = useState<'STUDENT' | 'PARENT' | 'MENTOR'>(initialRole);
   const [regGrade, setRegGrade] = useState(10);
 
@@ -215,6 +219,11 @@ function AuthFormContent() {
     }
     if (regPassword.length < 6) {
       errs.regPassword = 'Mật khẩu cần tối thiểu 6 ký tự.';
+    }
+    if (!regConfirmPassword) {
+      errs.regConfirmPassword = 'Vui lòng nhập lại mật khẩu để xác nhận.';
+    } else if (regConfirmPassword !== regPassword) {
+      errs.regConfirmPassword = 'Mật khẩu nhập lại chưa khớp.';
     }
     if (regRole === 'STUDENT') {
       const usingJoinCode =
@@ -425,6 +434,9 @@ function AuthFormContent() {
                 type="button"
                 onClick={() => {
                   setTab('login');
+                  setRegConfirmPassword('');
+                  setShowRegPassword(false);
+                  setShowRegConfirmPassword(false);
                   setFieldError(null);
                   setInputErrors({});
                 }}
@@ -503,7 +515,7 @@ function AuthFormContent() {
                       if (inputErrors.loginPassword) setInputErrors((p) => ({ ...p, loginPassword: '' }));
                     }}
                     placeholder="Nhập mật khẩu của bạn"
-                    className={`kio-input pl-10 pr-10 ${inputErrors.loginPassword ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/15' : ''}`}
+                    className={`kio-input min-h-[44px] pl-10 pr-10 ${inputErrors.loginPassword ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/15' : ''}`}
                   />
                   <button
                     type="button"
@@ -850,35 +862,102 @@ function AuthFormContent() {
                 {inputErrors.regEmail && <p className="kio-field-error">{inputErrors.regEmail}</p>}
               </div>
 
-              <div>
-                <label className="kio-label">Mật khẩu (tối thiểu 6 ký tự)</label>
-                <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    autoComplete="new-password"
-                    value={regPassword}
-                    onChange={(e) => {
-                      setRegPassword(e.target.value);
-                      if (inputErrors.regPassword) setInputErrors((p) => ({ ...p, regPassword: '' }));
-                    }}
-                    placeholder="Nhập mật khẩu bảo mật"
-                    className={`kio-input pl-10 pr-10 ${inputErrors.regPassword ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/15' : ''}`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-                    aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                  >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
+              <div className="grid gap-3.5 sm:grid-cols-2">
+                <div>
+                  <label className="kio-label">Mật khẩu (tối thiểu 6 ký tự)</label>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type={showRegPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      autoComplete="new-password"
+                      value={regPassword}
+                      onChange={(e) => {
+                        setRegPassword(e.target.value);
+                        if (inputErrors.regPassword) setInputErrors((p) => ({ ...p, regPassword: '' }));
+                        if (inputErrors.regConfirmPassword) {
+                          setInputErrors((p) => ({ ...p, regConfirmPassword: '' }));
+                        }
+                      }}
+                      placeholder="Tối thiểu 6 ký tự"
+                      className={`kio-input min-h-[44px] pl-10 pr-11 ${
+                        inputErrors.regPassword || (regPassword.length > 0 && regPassword.length < 6)
+                          ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/15'
+                          : ''
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegPassword((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                      aria-label={showRegPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    >
+                      {showRegPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                  {(inputErrors.regPassword || (regPassword.length > 0 && regPassword.length < 6)) && (
+                    <p className="kio-field-error">
+                      {inputErrors.regPassword || 'Mật khẩu cần tối thiểu 6 ký tự.'}
+                    </p>
+                  )}
                 </div>
-                {inputErrors.regPassword && (
-                  <p className="kio-field-error">{inputErrors.regPassword}</p>
-                )}
+
+                <div>
+                  <label className="kio-label">Nhập lại mật khẩu</label>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type={showRegConfirmPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      autoComplete="new-password"
+                      value={regConfirmPassword}
+                      onChange={(e) => {
+                        setRegConfirmPassword(e.target.value);
+                        if (inputErrors.regConfirmPassword) {
+                          setInputErrors((p) => ({ ...p, regConfirmPassword: '' }));
+                        }
+                      }}
+                      placeholder="Nhập lại mật khẩu"
+                      className={`kio-input min-h-[44px] pl-10 pr-11 ${
+                        inputErrors.regConfirmPassword ||
+                        (regConfirmPassword.length > 0 && regConfirmPassword !== regPassword)
+                          ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/15'
+                          : regPassword.length >= 6 &&
+                              regConfirmPassword.length > 0 &&
+                              regConfirmPassword === regPassword
+                            ? 'border-emerald-400 focus:border-emerald-500 focus:ring-emerald-500/15'
+                            : ''
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegConfirmPassword((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                      aria-label={showRegConfirmPassword ? 'Ẩn mật khẩu xác nhận' : 'Hiện mật khẩu xác nhận'}
+                    >
+                      {showRegConfirmPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                  {inputErrors.regConfirmPassword ||
+                  (regConfirmPassword.length > 0 && regConfirmPassword !== regPassword) ? (
+                    <p className="kio-field-error">
+                      {inputErrors.regConfirmPassword || 'Mật khẩu nhập lại chưa khớp.'}
+                    </p>
+                  ) : regPassword.length >= 6 &&
+                    regConfirmPassword.length > 0 &&
+                    regConfirmPassword === regPassword ? (
+                    <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>Mật khẩu trùng khớp</span>
+                    </p>
+                  ) : null}
+                </div>
               </div>
 
               <button

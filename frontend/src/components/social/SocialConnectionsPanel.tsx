@@ -334,7 +334,7 @@ export default function SocialConnectionsPanel({
             </h3>
             <Link
               href="/community"
-              className="text-xs font-extrabold text-ocean-700 hover:underline"
+              className="text-xs font-extrabold text-[#1B3142] hover:underline"
             >
               + Tìm thêm bạn học trong Cộng đồng →
             </Link>
@@ -343,7 +343,7 @@ export default function SocialConnectionsPanel({
           {friends.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
               Bạn chưa có Bạn học thân nào. Hãy ghé{' '}
-              <Link href="/community" className="font-extrabold text-ocean-700 underline">
+              <Link href="/community" className="font-extrabold text-[#1B3142] underline">
                 Cộng đồng học thuật
               </Link>{' '}
               để kết bạn và cùng giữ chuỗi ngày học!
@@ -383,7 +383,7 @@ export default function SocialConnectionsPanel({
                     type="button"
                     disabled={busyId === fr.id}
                     onClick={() => void handleInvitePomodoro(fr)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-ocean-600 px-3 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-ocean-700"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B7A14] px-3 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#2E620E]"
                   >
                     <Send className="h-3.5 w-3.5" />
                     Mời Pomodoro
@@ -398,7 +398,7 @@ export default function SocialConnectionsPanel({
         <div className="grid gap-5 md:grid-cols-2">
           <div className="kio-card p-5">
             <h3 className="mb-3 flex items-center gap-2 text-sm font-extrabold text-slate-900">
-              <UserCheck className="h-4 w-4 text-ocean-600" />
+              <UserCheck className="h-4 w-4 text-[#1B3142]" />
               Đang theo dõi ({following.length})
             </h3>
             {following.length === 0 ? (
@@ -545,7 +545,7 @@ export default function SocialConnectionsPanel({
                   </div>
                   <div className="h-3 overflow-hidden rounded-full bg-slate-100">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-meadow-500 to-ocean-500 transition-all"
+                      className="h-full rounded-full bg-gradient-to-r from-[#4A931C] to-[#0EA5E9] transition-all"
                       style={{ width: `${q.progress_pct}%` }}
                     />
                   </div>
