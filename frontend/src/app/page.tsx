@@ -573,7 +573,7 @@ export default function LandingPage() {
             {[
               {
                 title: 'Kho đề 6–12 & AI Quét đề',
-                desc: 'Đủ 3 dạng Trắc nghiệm, Đúng/Sai, Trả lời ngắn chuẩn KaTeX và quét ảnh đề giấy tức thì.',
+                desc: 'Đủ 3 dạng Trắc nghiệm, Đúng/Sai, Trả lời ngắn chuẩn LaTeX và quét ảnh đề giấy tức thì.',
                 href: '/curriculum',
                 cta: 'Mở Kho đề',
                 animal: 'elephant' as const,
