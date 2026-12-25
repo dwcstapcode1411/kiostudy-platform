@@ -1440,17 +1440,17 @@ export default function LandingPage() {
               </h3>
               <ul className="mt-3.5 space-y-2.5 text-xs font-medium text-slate-600">
                 <li>
-                  <Link href="/auth" className="transition hover:text-meadow-700">
+                  <Link href="/terms" className="transition hover:text-meadow-700">
                     Điều khoản sử dụng
                   </Link>
                 </li>
                 <li>
-                  <Link href="/auth" className="transition hover:text-meadow-700">
+                  <Link href="/privacy" className="transition hover:text-meadow-700">
                     Chính sách bảo mật
                   </Link>
                 </li>
                 <li>
-                  <Link href="/auth" className="transition hover:text-meadow-700">
+                  <Link href="/privacy" className="transition hover:text-meadow-700">
                     Quy chuẩn An toàn học đường
                   </Link>
                 </li>

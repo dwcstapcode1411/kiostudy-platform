@@ -57,6 +57,9 @@ export interface AuthUser {
   bio?: string | null;
   privacy_settings_json?: StudentPrivacySettings | null;
   focus_mode?: boolean;
+  email_verified?: boolean;
+  avatar_url?: string | null;
+  auth_provider?: string;
   is_active: boolean;
   role: RoleCode;
   role_name: string;
@@ -129,6 +132,7 @@ interface AuthContextValue {
   avatarItems: AvatarItem[];
   login: (email: string, password: string) => Promise<AuthUser>;
   register: (payload: RegisterPayload) => Promise<AuthUser>;
+  setAuthSession: (token: string, user: AuthUser) => void;
   logout: () => void;
   refreshUser: () => Promise<void>;
 }
@@ -222,6 +226,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return data.user;
   }, []);
 
+  const setAuthSession = useCallback((nextToken: string, nextUser: AuthUser) => {
+    setToken(nextToken);
+    setTokenState(nextToken);
+    setUser(nextUser);
+    setLoading(false);
+  }, []);
+
   const logout = useCallback(() => {
     clearToken();
     setTokenState(null);
@@ -237,6 +248,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         avatarItems,
         login,
         register,
+        setAuthSession,
         logout,
         refreshUser,
       }}

@@ -2,6 +2,7 @@ import mysql, { Pool, PoolOptions, Connection, ConnectionOptions } from 'mysql2/
 import dotenv from 'dotenv';
 import { ensureMultiSchoolCommunitySchema } from './multiSchoolSeed';
 import { ensureSocialAndMentorSchema } from './socialMentorSchema';
+import { ensureAuthOAuthSchema } from './authOAuthSchema';
 
 dotenv.config();
 
@@ -699,6 +700,9 @@ export async function ensureProductionSchema(): Promise<void> {
 
   // 10. Phân hệ Bạn học & Theo dõi, Nhiệm vụ Co-op, Chat Đính kèm & Mentor AI Copilot / SaaS Plans
   await ensureSocialAndMentorSchema(pool);
+
+  // 11. Phân hệ Xác thực Email OTP (Brevo), Khôi phục mật khẩu & Google OAuth 2.0
+  await ensureAuthOAuthSchema(pool);
 }
 
 export async function checkDbConnection(): Promise<{

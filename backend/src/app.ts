@@ -103,6 +103,7 @@ app.get('/', (_req: Request, res: Response) => {
 app.use('/api/health', healthRouter);
 app.use('/api/auth/login', authRateLimiter);
 app.use('/api/auth/register', authRateLimiter);
+app.use('/api/auth/forgot-password', authRateLimiter);
 app.use('/api/auth', authRouter);
 app.use('/api/catalog', catalogRouter);
 app.use('/api/users', usersRouter);

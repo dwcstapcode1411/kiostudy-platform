@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
-import { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../config/db';
 import {
   authenticateJWT,
@@ -13,39 +13,13 @@ import {
 import { getEffectiveUserPlan } from '../utils/subscription';
 import { getArenaRankInfo } from '../utils/arenaRank';
 import {
-  DEFAULT_INDEPENDENT_PRIVACY,
-  DEFAULT_SCHOOL_PRIVACY,
   parseAchievementsJson,
   parsePrivacySettings,
-  sanitizePlainText,
 } from '../utils/privacy';
+import { normalizeCanonicalEmail } from '../utils/emailGuard';
+import { attachOtpAndGoogleAuthRoutes } from './authOAuth';
 
 const router = Router();
-
-const registerSchema = z.object({
-  full_name: z.string().trim().min(2, 'Họ tên phải có ít nhất 2 ký tự').max(150),
-  email: z.string().trim().email('Email không đúng định dạng').max(191),
-  password: z.string().min(6, 'Mật khẩu tối thiểu 6 ký tự').max(100),
-  role_code: z.enum(['STUDENT', 'PARENT', 'MENTOR']).default('STUDENT'),
-  school_name: z.string().trim().max(200).optional().nullable(),
-  phone: z.string().trim().max(30).optional().nullable(),
-  grade_level: z.coerce.number().int().min(6, 'Khối lớp từ 6 đến 12').max(12, 'Khối lớp từ 6 đến 12').optional(),
-  province_id: z.coerce.number().int().positive().optional().nullable(),
-  district_id: z.coerce.number().int().positive().optional().nullable(),
-  school_id: z.coerce.number().int().positive().optional().nullable(),
-  school_join_code: z.string().trim().max(32).optional().nullable(),
-  class_name: z.string().trim().max(32).optional().nullable(),
-  enrollment_mode: z.enum(['SCHOOL', 'INDEPENDENT']).optional(),
-  target_exam: z
-    .enum(['MIDTERM', 'FINAL', 'GRADE10', 'THPTQG', 'HSG'])
-    .optional()
-    .default('FINAL'),
-  mentor_type: z
-    .enum(['HSG', 'UNIVERSITY_STUDENT', 'TEACHER'])
-    .optional()
-    .default('UNIVERSITY_STUDENT'),
-  invite_code: z.string().trim().max(32).optional(),
-});
 
 const loginSchema = z.object({
   email: z.string().trim().email('Email không hợp lệ'),
@@ -57,25 +31,10 @@ const linkStudentSchema = z.object({
   relationship: z.string().trim().min(2).max(60).optional().default('Phụ huynh'),
 });
 
-function generateInviteCode(prefix = 'PH'): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let suffix = '';
-  for (let i = 0; i < 6; i += 1) {
-    suffix += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return `${prefix}-${suffix}`;
-}
-
-function encodePhoneDemo(phone?: string | null): string | null {
-  if (!phone) return null;
-  const trimmed = phone.trim();
-  if (!trimmed) return null;
-  return `enc_v1_${Buffer.from(trimmed, 'utf8').toString('base64')}`;
-}
-
 export async function fetchFullUserProfile(userId: number) {
   const [userRows] = await pool.query<RowDataPacket[]>(
     `SELECT u.id, u.full_name, u.email, u.school_name, u.is_active, u.created_at,
+            u.email_verified, u.avatar_url, u.auth_provider,
             u.province_id, p.name AS province_name,
             u.district_id, d.name AS district_name,
             u.school_id, sch.name AS official_school_name, sch.school_level,
@@ -218,6 +177,9 @@ export async function fetchFullUserProfile(userId: number) {
     bio: studentProfile ? (studentProfile.bio as string | null) : null,
     privacy_settings_json: studentProfile ? studentProfile.privacy_settings_json : null,
     focus_mode: studentProfile ? Boolean(studentProfile.focus_mode) : false,
+    email_verified: baseUser.email_verified !== 0 && baseUser.email_verified !== false,
+    avatar_url: baseUser.avatar_url ? String(baseUser.avatar_url) : null,
+    auth_provider: String(baseUser.auth_provider || 'LOCAL'),
     is_active: Boolean(baseUser.is_active),
     role: roleCode,
     role_name: String(baseUser.role_name),
@@ -242,254 +204,16 @@ export async function fetchFullUserProfile(userId: number) {
   };
 }
 
-router.post('/register', async (req: Request, res: Response): Promise<void> => {
-  const parsed = registerSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({
-      error: 'Dữ liệu đăng ký không hợp lệ.',
-      details: parsed.error.flatten().fieldErrors,
-    });
-    return;
-  }
-
-  const data = parsed.data;
-  const emailLower = data.email.toLowerCase();
-
-  let conn: PoolConnection | null = null;
-  try {
-    const [existing] = await pool.query<RowDataPacket[]>(
-      'SELECT id FROM users WHERE email = ? LIMIT 1',
-      [emailLower]
-    );
-    if (existing.length > 0) {
-      res.status(409).json({ error: 'Email này đã được đăng ký tài khoản KIOSTUDY.' });
-      return;
-    }
-
-    const [roleRows] = await pool.query<RowDataPacket[]>(
-      'SELECT id, code FROM roles WHERE code = ? LIMIT 1',
-      [data.role_code]
-    );
-    if (roleRows.length === 0) {
-      res.status(400).json({ error: 'Vai trò không tồn tại trong hệ thống.' });
-      return;
-    }
-    const roleId = Number(roleRows[0].id);
-
-    // Xử lý đăng ký 2 nhánh cho vai trò STUDENT (SCHOOL vs INDEPENDENT)
-    let resolvedProvinceId: number | null = data.province_id ?? null;
-    let resolvedDistrictId: number | null = null;
-    let resolvedSchoolId: number | null = null;
-    let resolvedSchoolName: string | null = data.school_name ? sanitizePlainText(data.school_name, 200) : null;
-    let resolvedEnrollmentMode: 'SCHOOL' | 'INDEPENDENT' = 'INDEPENDENT';
-    let resolvedVerifyStatus: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' = 'UNVERIFIED';
-    let resolvedClassName: string | null = null;
-    let resolvedGradeLevel = data.grade_level ?? 10;
-
-    if (data.role_code === 'STUDENT') {
-      if (!data.grade_level || data.grade_level < 6 || data.grade_level > 12) {
-        res.status(400).json({ error: 'Học sinh vui lòng chọn khối lớp từ 6 đến 12.' });
-        return;
-      }
-      resolvedGradeLevel = data.grade_level;
-
-      const joinCodeUpper = data.school_join_code ? data.school_join_code.trim().toUpperCase() : '';
-      const mode: 'SCHOOL' | 'INDEPENDENT' =
-        data.enrollment_mode ??
-        (joinCodeUpper || data.school_id ? 'SCHOOL' : 'INDEPENDENT');
-
-      if (mode === 'SCHOOL') {
-        resolvedEnrollmentMode = 'SCHOOL';
-        resolvedClassName = sanitizePlainText(data.class_name, 32);
-
-        if (joinCodeUpper) {
-          const [schRows] = await pool.query<RowDataPacket[]>(
-            `SELECT id, province_id, district_id, name
-             FROM schools
-             WHERE UPPER(join_code) = ?
-             LIMIT 1`,
-            [joinCodeUpper]
-          );
-          if (schRows.length === 0) {
-            res.status(400).json({
-              error: 'Mã mời trường không chính xác. Vui lòng kiểm tra lại hoặc chọn trường từ danh sách.',
-            });
-            return;
-          }
-          resolvedSchoolId = Number(schRows[0].id);
-          resolvedProvinceId = Number(schRows[0].province_id);
-          resolvedDistrictId =
-            schRows[0].district_id !== null ? Number(schRows[0].district_id) : null;
-          resolvedSchoolName = String(schRows[0].name);
-          resolvedVerifyStatus = 'VERIFIED';
-        } else if (data.school_id) {
-          const [schRows] = await pool.query<RowDataPacket[]>(
-            `SELECT id, province_id, district_id, name
-             FROM schools
-             WHERE id = ?
-             LIMIT 1`,
-            [data.school_id]
-          );
-          if (schRows.length === 0) {
-            res.status(400).json({ error: 'Trường học đã chọn không tồn tại trong danh mục.' });
-            return;
-          }
-          resolvedSchoolId = Number(schRows[0].id);
-          resolvedProvinceId = Number(schRows[0].province_id);
-          resolvedDistrictId =
-            schRows[0].district_id !== null ? Number(schRows[0].district_id) : null;
-          resolvedSchoolName = String(schRows[0].name);
-          resolvedVerifyStatus = 'PENDING';
-        } else {
-          res.status(400).json({
-            error: 'Vui lòng nhập Mã mời trường hoặc chọn trường học trong danh sách.',
-          });
-          return;
-        }
-      } else {
-        // Nhánh INDEPENDENT (Học sinh tự do theo Thành phố)
-        if (!resolvedProvinceId) {
-          res.status(400).json({
-            error: 'Vui lòng chọn Tỉnh/Thành phố nơi bạn đang sinh sống & học tập.',
-          });
-          return;
-        }
-        const [provRows] = await pool.query<RowDataPacket[]>(
-          `SELECT id FROM provinces WHERE id = ? LIMIT 1`,
-          [resolvedProvinceId]
-        );
-        if (provRows.length === 0) {
-          res.status(400).json({ error: 'Tỉnh/Thành phố đã chọn không hợp lệ.' });
-          return;
-        }
-        resolvedEnrollmentMode = 'INDEPENDENT';
-        resolvedDistrictId = null;
-        resolvedSchoolId = null;
-        resolvedSchoolName = null;
-        resolvedClassName = null;
-        resolvedVerifyStatus = 'UNVERIFIED';
-      }
-    }
-
-    const passwordHash = await bcrypt.hash(data.password, 10);
-
-    conn = await pool.getConnection();
-    await conn.beginTransaction();
-
-    const [insertUserRes] = await conn.query<ResultSetHeader>(
-      `INSERT INTO users
-         (role_id, full_name, email, phone_encrypted, password_hash, school_name,
-          province_id, district_id, school_id, enrollment_mode, school_verify_status, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE)`,
-      [
-        roleId,
-        data.full_name,
-        emailLower,
-        encodePhoneDemo(data.phone),
-        passwordHash,
-        resolvedSchoolName,
-        resolvedProvinceId,
-        resolvedDistrictId,
-        resolvedSchoolId,
-        resolvedEnrollmentMode,
-        resolvedVerifyStatus,
-      ]
-    );
-    const newUserId = insertUserRes.insertId;
-
-    if (data.role_code === 'STUDENT') {
-      const initialPrivacy =
-        resolvedEnrollmentMode === 'SCHOOL'
-          ? DEFAULT_SCHOOL_PRIVACY
-          : DEFAULT_INDEPENDENT_PRIVACY;
-
-      await conn.query(
-        `INSERT INTO student_profiles
-           (user_id, grade_level, target_exam, xp_points, streak_days, avatar_json,
-            class_name, privacy_settings_json, focus_mode)
-         VALUES (?, ?, ?, 50, 1, ?, ?, ?, FALSE)`,
-        [
-          newUserId,
-          resolvedGradeLevel,
-          data.target_exam,
-          JSON.stringify({ hair: 1, face: 3, outfit: 5, accessory: 7, frame: 10 }),
-          resolvedClassName,
-          JSON.stringify(initialPrivacy),
-        ]
-      );
-
-      const inviteCode = generateInviteCode('PH');
-      await conn.query(
-        `INSERT INTO parent_student_links (parent_id, student_id, invite_code, relationship, status)
-         VALUES (NULL, ?, ?, 'Phụ huynh', 'PENDING')`,
-        [newUserId, inviteCode]
-      );
-    } else if (data.role_code === 'MENTOR') {
-      await conn.query(
-        `INSERT INTO mentor_profiles (user_id, mentor_type, bio, subjects_json, hourly_rate, verification_step, verification_status)
-         VALUES (?, ?, ?, ?, 150000.00, 0, 'DRAFT')`,
-        [
-          newUserId,
-          data.mentor_type,
-          'Cố vấn học tập mới trên nền tảng KIOSTUDY.',
-          JSON.stringify(['TOAN']),
-        ]
-      );
-    } else if (data.role_code === 'PARENT' && data.invite_code) {
-      const normalizedCode = data.invite_code.toUpperCase();
-      await conn.query(
-        `UPDATE parent_student_links
-         SET parent_id = ?, status = 'LINKED', linked_at = NOW()
-         WHERE invite_code = ? AND parent_id IS NULL`,
-        [newUserId, normalizedCode]
-      );
-    }
-
-    const [freePlanRows] = await conn.query<RowDataPacket[]>(
-      "SELECT id, trial_days FROM subscription_plans WHERE code = 'FREE' LIMIT 1"
-    );
-    if (freePlanRows.length > 0) {
-      const plan = freePlanRows[0];
-      await conn.query(
-        `INSERT INTO subscriptions (user_id, plan_id, status, started_at, expires_at)
-         VALUES (?, ?, 'TRIAL', NOW(), DATE_ADD(NOW(), INTERVAL ? DAY))`,
-        [newUserId, plan.id, Number(plan.trial_days || 14)]
-      );
-    }
-
-    await conn.commit();
-    conn.release();
-    conn = null;
-
-    await writeAuditLog({
-      userId: newUserId,
-      action: 'USER_REGISTER',
-      targetTable: 'users',
-      targetId: newUserId,
-      newValue: { email: emailLower, role: data.role_code },
-    });
-
-    const userProfile = await fetchFullUserProfile(newUserId);
-    const token = signAuthToken({
-      sub: newUserId,
-      email: emailLower,
-      role: data.role_code,
-    });
-
-    res.status(201).json({
-      message: 'Đăng ký tài khoản KIOSTUDY thành công!',
-      token,
-      user: userProfile,
-    });
-  } catch (error) {
-    if (conn) {
-      await conn.rollback();
-      conn.release();
-    }
-    console.error('[auth/register] Error:', error);
-    res.status(500).json({ error: 'Không thể đăng ký tài khoản lúc này.' });
-  }
+// Khóa đường tắt endpoint đăng ký cũ để buộc đi qua xác thực Email OTP 2 bước
+router.post('/register', (_req: Request, res: Response): void => {
+  res.status(400).json({
+    code: 'EMAIL_VERIFICATION_REQUIRED',
+    error: 'Hệ thống yêu cầu xác thực mã OTP qua email trước khi tạo tài khoản.',
+  });
 });
+
+// Gắn toàn bộ route Đăng ký OTP 2 bước, Quên mật khẩu OTP & Google OAuth 2.0
+attachOtpAndGoogleAuthRoutes(router, fetchFullUserProfile);
 
 router.post('/login', async (req: Request, res: Response): Promise<void> => {
   const parsed = loginSchema.safeParse(req.body);
@@ -501,16 +225,17 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
     return;
   }
 
-  const emailLower = parsed.data.email.toLowerCase();
+  const emailLower = parsed.data.email.trim().toLowerCase();
+  const canonicalEmail = normalizeCanonicalEmail(emailLower);
 
   try {
     const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT u.id, u.email, u.password_hash, u.is_active, r.code AS role_code
+      `SELECT u.id, u.email, u.password_hash, u.is_active, u.auth_provider, r.code AS role_code
        FROM users u
        INNER JOIN roles r ON r.id = u.role_id
-       WHERE u.email = ?
+       WHERE u.canonical_email = ? OR u.email = ?
        LIMIT 1`,
-      [emailLower]
+      [canonicalEmail, emailLower]
     );
 
     if (rows.length === 0) {
@@ -521,6 +246,15 @@ router.post('/login', async (req: Request, res: Response): Promise<void> => {
     const userRecord = rows[0];
     if (!userRecord.is_active) {
       res.status(403).json({ error: 'Tài khoản đang bị tạm khóa.' });
+      return;
+    }
+
+    if (!userRecord.password_hash || !String(userRecord.password_hash).trim()) {
+      res.status(400).json({
+        code: 'GOOGLE_ONLY_ACCOUNT',
+        error:
+          "Tài khoản này được tạo bằng Google. Vui lòng bấm 'Tiếp tục với Google' hoặc dùng 'Quên mật khẩu' để thiết lập mật khẩu.",
+      });
       return;
     }
 
