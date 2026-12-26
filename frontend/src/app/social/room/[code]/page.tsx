@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
+  BellRing,
+  Check,
   CheckCircle2,
   CheckSquare,
   Coffee,
@@ -18,20 +20,24 @@ import {
   Pause,
   Play,
   Plus,
+  RefreshCw,
   Save,
   Send,
   Settings,
   ShieldCheck,
   Sparkles,
   Trash2,
+  UserPlus,
   Users,
   Video,
+  X,
 } from 'lucide-react';
 import type { Socket } from 'socket.io-client';
 import { apiFetch, ApiError } from '@/lib/api';
 import { createNamespaceSocket, disconnectSocket } from '@/lib/socket';
 import { useAuth, type AvatarConfig } from '@/contexts/AuthContext';
 import RoleGuard from '@/components/RoleGuard';
+import AvatarSvg from '@/components/AvatarSvg';
 import { useToast } from '@/components/ui/ToastProvider';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { roomAudioEngine } from '@/lib/roomAudioEngine';
@@ -87,6 +93,9 @@ interface RoomDbInfo {
   auto_mute_in_focus: boolean;
   allow_break_games: boolean;
   is_locked: boolean;
+  require_host_approval: boolean;
+  invite_version?: number;
+  has_valid_invite?: boolean;
   status: string;
   host_name: string;
   active_member_count: number;
@@ -97,6 +106,23 @@ interface RoomDbInfo {
   my_is_anonymous: boolean;
   my_anonymous_alias: string | null;
   members: SafeMemberDto[];
+}
+
+interface PendingKnockItem {
+  user_id: number;
+  full_name: string;
+  avatar_json: AvatarConfig | null;
+  join_anonymous: boolean;
+  requested_at: string;
+}
+
+interface BuddyOption {
+  id: number;
+  full_name: string;
+  school_name: string | null;
+  grade_level: number | null;
+  avatar_json: AvatarConfig | null;
+  focus_mode?: boolean;
 }
 
 interface LiveSocketMember {
@@ -147,11 +173,18 @@ function StudyRoomContent() {
   const [loadingRoom, setLoadingRoom] = useState(true);
   const [roomAccessError, setRoomAccessError] = useState<string | null>(null);
 
-  // Pre-join gate (khi vào link trực tiếp phòng có mật khẩu / chưa join)
+  // Pre-join gate + Waiting Room (Gõ cửa chờ duyệt) + Invite Token 1 chạm
+  const inviteTokenParam = searchParams?.get('invite') || '';
+  const initialWaitingParam = searchParams?.get('waiting') === '1';
   const [needsJoinGate, setNeedsJoinGate] = useState(false);
+  const [isWaitingApproval, setIsWaitingApproval] = useState(initialWaitingParam);
+  const [waitingStatusText, setWaitingStatusText] = useState(
+    'Đang gửi tín hiệu gõ cửa tới Chủ phòng...'
+  );
   const [gatePassword, setGatePassword] = useState('');
   const [gateAnonymous, setGateAnonymous] = useState(searchParams?.get('anon') === '1');
   const [joiningGate, setJoiningGate] = useState(false);
+  const autoInviteTriedRef = useRef(false);
 
   // Realtime state
   const [socketState, setSocketState] = useState<Socket | null>(null);
@@ -161,6 +194,7 @@ function StudyRoomContent() {
   const [myIsAnonymous, setMyIsAnonymous] = useState(false);
   const [roomSettings, setRoomSettings] = useState<RoomSettingsState>({
     is_locked: false,
+    require_host_approval: false,
     max_members: 8,
     max_media_slots: 6,
     room_mode: 'STRICT_FOCUS',
@@ -170,6 +204,16 @@ function StudyRoomContent() {
     auto_mute_in_focus: true,
     allow_break_games: true,
   });
+
+  // Pending knocks (Host approval tray) + Invite Buddy modal + Regenerate Code confirm
+  const [pendingKnocks, setPendingKnocks] = useState<PendingKnockItem[]>([]);
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [inviteFriends, setInviteFriends] = useState<BuddyOption[]>([]);
+  const [loadingFriends, setLoadingFriends] = useState(false);
+  const [invitingFriendId, setInvitingFriendId] = useState<number | null>(null);
+  const [invitedLinks, setInvitedLinks] = useState<Record<number, string>>({});
+  const [regenConfirmOpen, setRegenConfirmOpen] = useState(false);
+  const [regeneratingCode, setRegeneratingCode] = useState(false);
 
   const [phase, setPhase] = useState<'WORK' | 'BREAK'>('WORK');
   const [workMinutes, setWorkMinutes] = useState(25);
@@ -223,6 +267,7 @@ function StudyRoomContent() {
       setSecondsLeft((r.pomodoro_work_min || 25) * 60);
       setRoomSettings({
         is_locked: Boolean(r.is_locked),
+        require_host_approval: Boolean(r.require_host_approval),
         max_members: r.max_members || 8,
         max_media_slots: r.max_media_slots || 6,
         room_mode: r.room_mode === 'OPEN_DISCUSSION' ? 'OPEN_DISCUSSION' : 'STRICT_FOCUS',
@@ -248,8 +293,44 @@ function StudyRoomContent() {
           totalMinutes: r.members.reduce((sum, m) => sum + (m.focused_minutes || 0), 0),
         });
       } else if (r.requires_join) {
-        setNeedsJoinGate(true);
+        // Nếu có vé mời Bạn học thân 1 chạm (?invite=... hoặc has_valid_invite) -> tự vào thẳng!
+        if ((inviteTokenParam || r.has_valid_invite) && !autoInviteTriedRef.current) {
+          autoInviteTriedRef.current = true;
+          try {
+            const joinRes = await apiFetch<{ status?: string; message: string }>(
+              `/api/social/rooms/${roomCode}/join`,
+              {
+                method: 'POST',
+                body: {
+                  invite_token: inviteTokenParam || undefined,
+                  join_anonymous: Boolean(r.allow_anonymous && gateAnonymous),
+                },
+              }
+            );
+            if (joinRes.status === 'JOINED') {
+              toast.success(joinRes.message);
+              setIsWaitingApproval(false);
+              setNeedsJoinGate(false);
+              const refreshed = await apiFetch<{ room: RoomDbInfo }>(
+                `/api/social/rooms/${roomCode}`
+              );
+              setRoomDb(refreshed.room);
+              if (refreshed.room.my_member_id) setMyMemberId(refreshed.room.my_member_id);
+              return;
+            }
+          } catch {
+            // fallback xuống cổng xác nhận thường
+          }
+        }
+
+        if (initialWaitingParam && r.require_host_approval) {
+          setIsWaitingApproval(true);
+          setNeedsJoinGate(false);
+        } else {
+          setNeedsJoinGate(true);
+        }
       } else {
+        setIsWaitingApproval(false);
         setNeedsJoinGate(false);
       }
     } catch (err) {
@@ -261,7 +342,7 @@ function StudyRoomContent() {
     } finally {
       setLoadingRoom(false);
     }
-  }, [roomCode, user]);
+  }, [gateAnonymous, initialWaitingParam, inviteTokenParam, roomCode, toast, user]);
 
   useEffect(() => {
     void loadRoomDetail();
@@ -279,6 +360,49 @@ function StudyRoomContent() {
       })
       .catch(() => undefined);
   }, [user]);
+
+  // Kết nối phòng chờ Gõ cửa (Waiting Room Socket) khi isWaitingApproval === true
+  useEffect(() => {
+    if (!user || !roomDb || roomDb.status !== 'ACTIVE' || !isWaitingApproval) return;
+
+    const knockSock = createNamespaceSocket('/study-room');
+    setWaitingStatusText('Đang gửi tín hiệu gõ cửa tới Chủ phòng...');
+
+    knockSock.on('connect', () => {
+      knockSock.emit(
+        'room:knock',
+        { roomCode, joinAnonymous: Boolean(roomDb.allow_anonymous && gateAnonymous) },
+        (ack?: { ok?: boolean; message?: string; error?: string }) => {
+          if (ack && ack.ok === false) {
+            toast.error(ack.error || 'Không thể gõ cửa phòng học này.');
+            setIsWaitingApproval(false);
+            setNeedsJoinGate(true);
+          } else {
+            setWaitingStatusText(
+              ack?.message || 'Đã gõ cửa thành công! Vui lòng chờ Chủ phòng chấp nhận...'
+            );
+          }
+        }
+      );
+    });
+
+    knockSock.on('room:knock_approved', () => {
+      toast.success('Chủ phòng đã chấp nhận! Đang vào phòng học...');
+      setIsWaitingApproval(false);
+      setNeedsJoinGate(false);
+      void loadRoomDetail();
+    });
+
+    knockSock.on('room:knock_rejected', (p: { reason?: string }) => {
+      toast.error(p?.reason || 'Chủ phòng đã từ chối yêu cầu vào phòng.');
+      setIsWaitingApproval(false);
+      setNeedsJoinGate(true);
+    });
+
+    return () => {
+      disconnectSocket(knockSock);
+    };
+  }, [gateAnonymous, isWaitingApproval, loadRoomDetail, roomCode, roomDb, toast, user]);
 
   const persistFocusMinutes = useCallback(
     async (minutesToSave: number) => {
@@ -303,9 +427,9 @@ function StudyRoomContent() {
     [user, savingFocus, roomDb?.id, roomCode, refreshUser, toast]
   );
 
-  // Kết nối Socket.IO /study-room sau khi đã vượt qua Join Gate và phòng đang ACTIVE
+  // Kết nối Socket.IO /study-room sau khi đã vượt qua Join Gate & Waiting Room
   useEffect(() => {
-    if (!user || !roomDb || roomDb.status !== 'ACTIVE' || needsJoinGate) return;
+    if (!user || !roomDb || roomDb.status !== 'ACTIVE' || needsJoinGate || isWaitingApproval) return;
 
     const sock = createNamespaceSocket('/study-room');
     setSocketState(sock);
@@ -334,12 +458,16 @@ function StudyRoomContent() {
         myMemberRole: 'HOST' | 'MEMBER';
         myIsAnonymous: boolean;
         state?: { activeGame?: RoomGamePublicState | null };
+        pendingKnocks?: PendingKnockItem[];
       }) => {
         setMyMemberId(payload.myMemberId);
         setMyMemberRole(payload.myMemberRole);
         setMyIsAnonymous(Boolean(payload.myIsAnonymous));
         if (payload.state?.activeGame !== undefined) {
           setActiveGame(payload.state.activeGame ?? null);
+        }
+        if (Array.isArray(payload.pendingKnocks)) {
+          setPendingKnocks(payload.pendingKnocks);
         }
       }
     );
@@ -366,6 +494,7 @@ function StudyRoomContent() {
           autoMuteInFocus: boolean;
           allowBreakGames: boolean;
           isLocked: boolean;
+          requireHostApproval?: boolean;
         };
         members?: Record<string, LiveSocketMember>;
         activeGame?: RoomGamePublicState | null;
@@ -381,6 +510,7 @@ function StudyRoomContent() {
         if (st.settings) {
           setRoomSettings({
             is_locked: st.settings.isLocked,
+            require_host_approval: Boolean(st.settings.requireHostApproval),
             max_members: st.settings.maxMembers,
             max_media_slots: st.settings.maxMediaSlots,
             room_mode: st.settings.roomMode,
@@ -408,6 +538,22 @@ function StudyRoomContent() {
         }
       }
     );
+
+    sock.on('room:knock_list', (p: { knocks?: PendingKnockItem[] }) => {
+      if (Array.isArray(p?.knocks)) setPendingKnocks(p.knocks);
+    });
+
+    sock.on('room:knock_request', (p: PendingKnockItem) => {
+      roomAudioEngine.playSfx('pomodoro_bell');
+      toast.info(`🔔 ${p.full_name} đang gõ cửa xin vào phòng học!`);
+    });
+
+    sock.on('room:code_regenerated', (p: { old_code?: string; new_code?: string }) => {
+      if (p?.new_code) {
+        toast.info(`Chủ phòng vừa đổi mã phòng sang ${p.new_code}.`);
+        router.replace(`/social/room/${p.new_code}`);
+      }
+    });
 
     sock.on(
       'pomodoro:state',
@@ -535,7 +681,7 @@ function StudyRoomContent() {
       disconnectSocket(sock);
       setSocketState(null);
     };
-  }, [needsJoinGate, refreshUser, roomCode, roomDb, router, toast, user]);
+  }, [isWaitingApproval, needsJoinGate, refreshUser, roomCode, roomDb, router, toast, user]);
 
   // Peer member IDs cho WebRTC Mesh P2P
   const peerMemberIds = useMemo(
@@ -606,13 +752,23 @@ function StudyRoomContent() {
     void roomAudioEngine.unlockAudio();
     setJoiningGate(true);
     try {
-      const res = await apiFetch<{ message: string }>(`/api/social/rooms/${roomCode}/join`, {
-        method: 'POST',
-        body: {
-          room_password: gatePassword.trim() || undefined,
-          join_anonymous: Boolean(roomDb?.allow_anonymous && gateAnonymous),
-        },
-      });
+      const res = await apiFetch<{ status?: string; message: string }>(
+        `/api/social/rooms/${roomCode}/join`,
+        {
+          method: 'POST',
+          body: {
+            room_password: gatePassword.trim() || undefined,
+            invite_token: inviteTokenParam || undefined,
+            join_anonymous: Boolean(roomDb?.allow_anonymous && gateAnonymous),
+          },
+        }
+      );
+      if (res.status === 'WAITING_APPROVAL') {
+        toast.info(res.message);
+        setNeedsJoinGate(false);
+        setIsWaitingApproval(true);
+        return;
+      }
       toast.success(res.message);
       setNeedsJoinGate(false);
       await loadRoomDetail();
@@ -620,6 +776,73 @@ function StudyRoomContent() {
       toast.error(err instanceof ApiError ? err.message : 'Không thể vào phòng học.');
     } finally {
       setJoiningGate(false);
+    }
+  }
+
+  function handleRespondKnock(targetUserId: number, approve: boolean) {
+    if (!socketState) return;
+    socketState.emit(
+      'host:respond_knock',
+      { roomCode, user_id: targetUserId, approve },
+      (res?: { ok?: boolean; error?: string }) => {
+        if (res?.ok) {
+          toast.success(approve ? 'Đã chấp nhận bạn học vào phòng!' : 'Đã từ chối yêu cầu vào phòng.');
+        } else {
+          toast.error(res?.error || 'Không thể xử lý yêu cầu gõ cửa.');
+        }
+      }
+    );
+  }
+
+  async function openInviteBuddyModal() {
+    setInviteModalOpen(true);
+    setLoadingFriends(true);
+    try {
+      const res = await apiFetch<{ friends?: BuddyOption[] }>('/api/social/connections');
+      setInviteFriends(res.friends || []);
+    } catch {
+      toast.error('Không thể tải danh sách Bạn học thân.');
+    } finally {
+      setLoadingFriends(false);
+    }
+  }
+
+  async function handleInviteBuddy(friendId: number) {
+    setInvitingFriendId(friendId);
+    try {
+      const res = await apiFetch<{ message: string; direct_url: string }>(
+        `/api/social/rooms/${roomCode}/invite-buddy`,
+        {
+          method: 'POST',
+          body: { invitee_id: friendId },
+        }
+      );
+      toast.success(res.message);
+      setInvitedLinks((prev) => ({ ...prev, [friendId]: res.direct_url }));
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể gửi lời mời.');
+    } finally {
+      setInvitingFriendId(null);
+    }
+  }
+
+  async function handleRegenerateRoomCode() {
+    setRegeneratingCode(true);
+    try {
+      const res = await apiFetch<{ message: string; new_code: string }>(
+        `/api/social/rooms/${roomCode}/regenerate-code`,
+        { method: 'POST' }
+      );
+      setRegenConfirmOpen(false);
+      toast.success(res.message);
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        void navigator.clipboard.writeText(res.new_code).catch(() => undefined);
+      }
+      router.replace(`/social/room/${res.new_code}`);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể đổi mã phòng mới.');
+    } finally {
+      setRegeneratingCode(false);
     }
   }
 
@@ -944,6 +1167,42 @@ function StudyRoomContent() {
     );
   }
 
+  // Màn hình Phòng chờ Gõ cửa (Waiting Room) khi Chủ phòng bật require_host_approval
+  if (isWaitingApproval && roomDb) {
+    return (
+      <main className="mx-auto max-w-lg px-4 py-14">
+        <div className="rounded-3xl border-2 border-amber-200 bg-white p-7 text-center shadow-xl">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
+            <BellRing className="h-8 w-8 animate-pulse" />
+          </div>
+          <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#1B3142] px-3 py-1 font-mono text-xs font-extrabold text-white">
+            <span>{roomDb.room_code}</span>
+            <span>·</span>
+            <span>PHÒNG CHỜ DUYỆT</span>
+          </div>
+          <h1 className="mt-3 text-xl font-extrabold text-slate-900">{roomDb.title}</h1>
+          <p className="mt-2 text-sm font-semibold text-amber-900">{waitingStatusText}</p>
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+            Chủ phòng <strong>{roomDb.host_name}</strong> đang bật chế độ Gõ cửa duyệt. Ngay khi
+            được chấp nhận, bạn sẽ tự động vào phòng học mà không cần tải lại trang.
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setIsWaitingApproval(false);
+                router.push('/social');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-700 hover:bg-slate-100"
+            >
+              <ArrowLeft className="h-4 w-4" /> Hủy gõ cửa &amp; Quay lại
+            </button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   // Màn hình xác nhận vào phòng (Mật khẩu / Ẩn danh / Mở khóa Audio iOS Safari)
   if (needsJoinGate && roomDb) {
     return (
@@ -1098,6 +1357,18 @@ function StudyRoomContent() {
                   : 'Tập trung nghiêm túc'}
               </span>
 
+              {roomDb?.visibility === 'PRIVATE' && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-950">
+                  <Lock className="h-3 w-3" /> Riêng tư (Ẩn công khai)
+                </span>
+              )}
+
+              {roomSettings.require_host_approval && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2.5 py-0.5 text-indigo-900">
+                  <BellRing className="h-3 w-3" /> Gõ cửa duyệt
+                </span>
+              )}
+
               {roomSettings.is_locked && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-rose-800">
                   <Lock className="h-3 w-3" /> Đang khóa phòng
@@ -1106,12 +1377,31 @@ function StudyRoomContent() {
             </div>
           </div>
 
-          {/* Cụm nút bên phải: Bộ trộn Âm thanh + Menu Chủ phòng */}
+          {/* Cụm nút bên phải: Mời Bạn thân + Bộ trộn Âm thanh + Menu Chủ phòng */}
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void openInviteBuddyModal()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B7A14] px-3 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-800"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>Mời Bạn thân</span>
+            </button>
+
             <RoomAudioMixer />
 
             {isHost && (
               <>
+                <button
+                  type="button"
+                  onClick={() => setRegenConfirmOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-extrabold text-amber-900 hover:bg-amber-100"
+                  title="Đổi mã phòng mới và vô hiệu hóa mã cũ"
+                >
+                  <RefreshCw className="h-4 w-4 text-amber-700" />
+                  <span className="hidden md:inline">Đổi mã</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => {
@@ -1149,6 +1439,57 @@ function StudyRoomContent() {
           </div>
         </div>
       </header>
+
+      {/* Khay duyệt Gõ cửa (Waiting Room Tray — Chỉ hiển thị cho Chủ phòng khi có người gõ cửa) */}
+      {isHost && pendingKnocks.length > 0 && (
+        <section className="space-y-2.5 rounded-3xl border-2 border-amber-400 bg-amber-50 p-4 shadow-md">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-extrabold text-amber-950">
+              <BellRing className="h-5 w-5 text-amber-700" />
+              <span>Có {pendingKnocks.length} bạn học đang gõ cửa xin vào phòng</span>
+            </div>
+            <span className="rounded-full bg-[#1B3142] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+              Chế độ Gõ cửa duyệt
+            </span>
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            {pendingKnocks.map((k) => (
+              <div
+                key={k.user_id}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-white p-3"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <AvatarSvg avatarJson={k.avatar_json} items={avatarItems} size="sm" />
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-extrabold text-slate-900">
+                      {k.full_name}
+                    </div>
+                    <div className="text-[11px] font-semibold text-slate-500">
+                      {k.join_anonymous ? 'Xin vào ở chế độ Ẩn danh' : 'Xin vào bằng tài khoản thật'}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleRespondKnock(k.user_id, true)}
+                    className="inline-flex items-center gap-1 rounded-xl bg-[#3B7A14] px-3 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-800"
+                  >
+                    <Check className="h-3.5 w-3.5" /> Duyệt
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRespondKnock(k.user_id, false)}
+                    className="inline-flex items-center gap-1 rounded-xl bg-rose-100 px-2.5 py-1.5 text-xs font-extrabold text-rose-700 hover:bg-rose-200"
+                  >
+                    <X className="h-3.5 w-3.5" /> Từ chối
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Băng rôn mở khóa Mini-game khi chuyển sang pha Break */}
       {phase === 'BREAK' && roomSettings.allow_break_games && (
@@ -1445,10 +1786,110 @@ function StudyRoomContent() {
         </div>
       </div>
 
+      {/* Modal Mời Bạn học thân 1 chạm vào thẳng phòng (bỏ qua mật khẩu & phòng chờ) */}
+      {inviteModalOpen && (
+        <div
+          className="fixed inset-0 z-[88] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-4">
+              <div>
+                <h3 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
+                  <UserPlus className="h-4.5 w-4.5 text-[#3B7A14]" />
+                  Mời Bạn học thân vào thẳng
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Vé mời có hiệu lực 24 giờ, giúp bạn thân vào thẳng không cần mật khẩu hay chờ duyệt.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInviteModalOpen(false)}
+                className="rounded-xl p-1.5 text-slate-500 hover:bg-slate-200 hover:text-slate-900"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-2.5 overflow-y-auto p-5">
+              {loadingFriends ? (
+                <div className="py-8 text-center text-xs font-bold text-slate-500">
+                  Đang tải danh sách Bạn học thân...
+                </div>
+              ) : inviteFriends.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-600">
+                  Bạn chưa có Bạn học thân nào được chấp nhận kết bạn. Hãy gửi lời mời kết bạn tại
+                  mục <strong>Bạn học &amp; Theo dõi</strong> hoặc chia sẻ mã phòng{' '}
+                  <strong className="font-mono text-slate-900">{roomCode}</strong>.
+                </div>
+              ) : (
+                inviteFriends.map((f) => {
+                  const directUrl = invitedLinks[f.id];
+                  const isBusy = invitingFriendId === f.id;
+                  return (
+                    <div
+                      key={f.id}
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <AvatarSvg avatarJson={f.avatar_json} items={avatarItems} size="sm" />
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-extrabold text-slate-900">
+                            {f.full_name}
+                          </div>
+                          <div className="truncate text-[11px] text-slate-500">
+                            {f.grade_level ? `Lớp ${f.grade_level} · ` : ''}
+                            {f.school_name || 'KIOSTUDY'}
+                            {f.focus_mode ? ' · Đang Focus Mode' : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      {directUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const fullUrl =
+                              typeof window !== 'undefined'
+                                ? `${window.location.origin}${directUrl}`
+                                : directUrl;
+                            if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                              void navigator.clipboard.writeText(fullUrl);
+                              toast.success('Đã sao chép liên kết vào thẳng cho bạn thân!');
+                            }
+                          }}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-emerald-100 px-3 py-1.5 text-xs font-extrabold text-emerald-900 hover:bg-emerald-200"
+                        >
+                          <Copy className="h-3.5 w-3.5" /> Đã mời · Copy link
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleInviteBuddy(f.id)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#3B7A14] px-3 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-800 disabled:opacity-60"
+                        >
+                          <UserPlus className="h-3.5 w-3.5" />
+                          <span>{isBusy ? 'Đang gửi...' : 'Mời vào thẳng'}</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal Cài đặt & Chuyển quyền Chủ phòng */}
       <RoomHostControlsModal
         open={hostModalOpen}
         initialTab={hostModalTab}
+        roomCode={roomCode}
+        visibility={roomDb?.visibility}
         settings={roomSettings}
         candidates={liveMembers.map((m) => ({
           member_id: m.memberId,
@@ -1461,7 +1902,19 @@ function StudyRoomContent() {
         onClose={() => setHostModalOpen(false)}
         onSaveSettings={handleSaveHostSettings}
         onTransferHost={handleTransferHost}
+        onRequestRegenerateCode={() => setRegenConfirmOpen(true)}
         onRequestDeleteRoom={() => setDeleteConfirmOpen(true)}
+      />
+
+      {/* ConfirmModal Đổi mã phòng mới */}
+      <ConfirmModal
+        open={regenConfirmOpen}
+        title="Đổi mã phòng học mới ngay lập tức?"
+        description={`Mã hiện tại (${roomCode}) và tất cả lời mời cũ đang chờ sẽ bị vô hiệu hóa ngay. Các bạn đang ngồi học trong phòng vẫn ở lại bình thường và tự động đồng bộ sang mã mới.`}
+        confirmText="Đổi mã phòng mới"
+        loading={regeneratingCode}
+        onConfirm={() => void handleRegenerateRoomCode()}
+        onCancel={() => setRegenConfirmOpen(false)}
       />
 
       {/* ConfirmModal Giải tán phòng an toàn */}

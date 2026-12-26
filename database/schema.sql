@@ -29,12 +29,15 @@ DROP TABLE IF EXISTS contracts_3party;
 DROP TABLE IF EXISTS mentor_profiles;
 DROP TABLE IF EXISTS quiz_attempts;
 DROP TABLE IF EXISTS quiz_arenas;
+DROP TABLE IF EXISTS study_room_invites;
 DROP TABLE IF EXISTS study_room_reports;
 DROP TABLE IF EXISTS study_room_members;
 DROP TABLE IF EXISTS study_rooms;
+DROP TABLE IF EXISTS ai_scan_logs;
 DROP TABLE IF EXISTS flashcard_decks;
 DROP TABLE IF EXISTS ai_diagnoses;
 DROP TABLE IF EXISTS exam_submissions;
+DROP TABLE IF EXISTS question_media;
 DROP TABLE IF EXISTS questions;
 DROP TABLE IF EXISTS exams;
 DROP TABLE IF EXISTS learning_resources;
@@ -261,6 +264,26 @@ CREATE TABLE questions (
         ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE question_media (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    question_id INT NOT NULL,
+    slot ENUM('QUESTION','EXPLANATION','OPTION_A','OPTION_B','OPTION_C','OPTION_D') NOT NULL DEFAULT 'QUESTION',
+    mime_type VARCHAR(80) NOT NULL DEFAULT 'image/webp',
+    file_size INT NOT NULL DEFAULT 0,
+    file_data MEDIUMBLOB NULL,
+    external_url VARCHAR(500) NULL,
+    caption VARCHAR(200) NULL,
+    alt_text VARCHAR(200) NULL,
+    sort_order TINYINT NOT NULL DEFAULT 0,
+    created_by INT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_qmedia_question (question_id, slot, sort_order),
+    CONSTRAINT fk_qmedia_question FOREIGN KEY (question_id) REFERENCES questions(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_qmedia_creator FOREIGN KEY (created_by) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE exam_submissions (
     id INT AUTO_INCREMENT PRIMARY KEY,
     exam_id INT NOT NULL,
@@ -315,6 +338,23 @@ CREATE TABLE flashcard_decks (
         ON UPDATE CASCADE ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE ai_scan_logs (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    source_format ENUM('IMAGE','PDF','DOCX','TEXT') NOT NULL,
+    total_pages TINYINT NOT NULL DEFAULT 1,
+    scanned_pages TINYINT NOT NULL DEFAULT 1,
+    batches_total TINYINT NOT NULL DEFAULT 1,
+    batches_succeeded TINYINT NOT NULL DEFAULT 1,
+    credits_consumed TINYINT NOT NULL DEFAULT 0,
+    questions_extracted INT NOT NULL DEFAULT 0,
+    ai_provider_mode ENUM('GEMINI','FALLBACK') NOT NULL DEFAULT 'GEMINI',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_ai_scan_user_day (user_id, created_at),
+    CONSTRAINT fk_aiscan_user FOREIGN KEY (user_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ----------------------------------------------------------------------------
 -- CỤM 4: Học nhóm Pomodoro, Matching 1:1 & Đấu trường Public Quiz
 -- ----------------------------------------------------------------------------
@@ -339,10 +379,14 @@ CREATE TABLE study_rooms (
     auto_mute_in_focus BOOLEAN NOT NULL DEFAULT TRUE,
     allow_break_games BOOLEAN NOT NULL DEFAULT TRUE,
     is_locked BOOLEAN NOT NULL DEFAULT FALSE,
+    require_host_approval BOOLEAN NOT NULL DEFAULT FALSE,
+    invite_version INT NOT NULL DEFAULT 1,
+    last_empty_at DATETIME NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
     closed_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_study_rooms_status_visibility (status, visibility, created_at),
+    INDEX idx_study_rooms_private_cleanup (visibility, status, last_empty_at),
     CONSTRAINT fk_sr_host FOREIGN KEY (host_id) REFERENCES users(id)
         ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT fk_sr_subject FOREIGN KEY (subject_grade_id) REFERENCES subjects_grades(id)
@@ -389,6 +433,25 @@ CREATE TABLE study_room_reports (
     CONSTRAINT fk_srr_reporter FOREIGN KEY (reporter_id) REFERENCES users(id)
         ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT fk_srr_reported FOREIGN KEY (reported_user_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE study_room_invites (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    room_id INT NOT NULL,
+    inviter_id INT NOT NULL,
+    invitee_id INT NOT NULL,
+    invite_token VARCHAR(64) NOT NULL UNIQUE,
+    status ENUM('PENDING','ACCEPTED','REVOKED','EXPIRED') NOT NULL DEFAULT 'PENDING',
+    expires_at DATETIME NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_room_invitee (room_id, invitee_id),
+    INDEX idx_sri_invitee_status (invitee_id, status, expires_at),
+    CONSTRAINT fk_sri_room FOREIGN KEY (room_id) REFERENCES study_rooms(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_sri_inviter FOREIGN KEY (inviter_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_sri_invitee FOREIGN KEY (invitee_id) REFERENCES users(id)
         ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

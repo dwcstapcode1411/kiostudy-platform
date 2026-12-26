@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
@@ -9,9 +10,11 @@ import {
   advanceCoopQuests,
   applyCoopBonusXp,
   getAcceptedFriendIds,
+  isFocusModeEnabled,
   recordBuddyStudyFromPomodoro,
 } from '../../utils/coopRewards';
 import { canViewPrivacyLevel, parsePrivacySettings } from '../../utils/privacy';
+import { sendNotification } from '../../utils/notify';
 import {
   generateAnonymousAlias,
   generateSixCharRoomCode,
@@ -23,6 +26,7 @@ import {
   closeStudyRoomRealtime,
   forceKickStudyRoomMember,
   getLiveUnloggedPomodoroMinutes,
+  migrateStudyRoomCodeRealtime,
   syncStudyRoomHost,
   syncStudyRoomSettings,
 } from '../realtime/socket';
@@ -51,15 +55,18 @@ const createRoomSchema = z.object({
   allow_anonymous: z.boolean().default(true),
   auto_mute_in_focus: z.boolean().default(true),
   allow_break_games: z.boolean().default(true),
+  require_host_approval: z.boolean().optional().default(false),
 });
 
 const joinRoomSchema = z.object({
   room_password: z.string().trim().max(64).optional().nullable(),
   join_anonymous: z.boolean().optional().default(false),
+  invite_token: z.string().trim().max(64).optional().nullable(),
 });
 
 const updateRoomSettingsSchema = z.object({
   is_locked: z.boolean().optional(),
+  require_host_approval: z.boolean().optional(),
   max_members: z.coerce.number().int().min(2).max(12).optional(),
   max_media_slots: z.coerce.number().int().min(2).max(6).optional(),
   room_mode: z.enum(['STRICT_FOCUS', 'OPEN_DISCUSSION']).optional(),
@@ -68,6 +75,10 @@ const updateRoomSettingsSchema = z.object({
   allow_anonymous: z.boolean().optional(),
   auto_mute_in_focus: z.boolean().optional(),
   allow_break_games: z.boolean().optional(),
+});
+
+const inviteBuddySchema = z.object({
+  invitee_id: z.coerce.number().int().positive(),
 });
 
 const kickMemberSchema = z.object({
@@ -340,54 +351,99 @@ router.post('/match', authenticateJWT, async (req: Request, res: Response): Prom
   }
 });
 
-// GET /api/social/rooms — Danh sách phòng ACTIVE (ẩn PRIVATE, lọc FRIENDS_SCHOOL chuẩn)
+// GET /api/social/rooms — Danh sách phòng ACTIVE (mặc định tàng hình PRIVATE; ?scope=my_private trả phòng riêng tư của chính user)
 router.get('/rooms', authenticateJWT, async (req: Request, res: Response): Promise<void> => {
   try {
     const viewer = req.user!;
+    const scope = String(req.query.scope || '').trim().toLowerCase();
     const friendIds = new Set(await getAcceptedFriendIds(viewer.id));
 
-    const [rooms] = await pool.query<RowDataPacket[]>(
-      `SELECT sr.id, sr.host_id, sr.subject_grade_id, sr.room_code, sr.title, sr.room_type,
-              sr.visibility, sr.room_password_hash, sr.pomodoro_work_min, sr.pomodoro_break_min,
-              sr.max_members, sr.max_media_slots, sr.room_mode,
-              sr.allow_camera, sr.allow_mic, sr.allow_anonymous,
-              sr.auto_mute_in_focus, sr.allow_break_games, sr.is_locked,
-              sr.status, sr.created_at,
-              u.full_name AS host_name,
-              u.school_id AS host_school_id,
-              u.enrollment_mode AS host_enrollment_mode,
-              u.school_verify_status AS host_school_verify_status,
-              sg.subject_name, sg.grade_level,
-              (SELECT COUNT(*) FROM study_room_members m
-               WHERE m.room_id = sr.id AND m.is_banned = FALSE AND m.kicked_at IS NULL) AS active_member_count
-       FROM study_rooms sr
-       INNER JOIN users u ON u.id = sr.host_id
-       LEFT JOIN subjects_grades sg ON sg.id = sr.subject_grade_id
-       WHERE sr.status = 'ACTIVE'
-         AND COALESCE(sr.visibility, 'PUBLIC') <> 'PRIVATE'
-       ORDER BY sr.created_at DESC`
-    );
+    let rooms: RowDataPacket[] = [];
+    if (scope === 'my_private') {
+      const [privRows] = await pool.query<RowDataPacket[]>(
+        `SELECT sr.id, sr.host_id, sr.subject_grade_id, sr.room_code, sr.title, sr.room_type,
+                sr.visibility, sr.room_password_hash, sr.pomodoro_work_min, sr.pomodoro_break_min,
+                sr.max_members, sr.max_media_slots, sr.room_mode,
+                sr.allow_camera, sr.allow_mic, sr.allow_anonymous,
+                sr.auto_mute_in_focus, sr.allow_break_games, sr.is_locked,
+                sr.require_host_approval, sr.invite_version,
+                sr.status, sr.created_at,
+                u.full_name AS host_name,
+                u.school_id AS host_school_id,
+                u.enrollment_mode AS host_enrollment_mode,
+                u.school_verify_status AS host_school_verify_status,
+                sg.subject_name, sg.grade_level,
+                (SELECT COUNT(*) FROM study_room_members m
+                 WHERE m.room_id = sr.id AND m.is_banned = FALSE AND m.kicked_at IS NULL) AS active_member_count
+         FROM study_rooms sr
+         INNER JOIN users u ON u.id = sr.host_id
+         LEFT JOIN subjects_grades sg ON sg.id = sr.subject_grade_id
+         WHERE sr.status = 'ACTIVE'
+           AND sr.visibility = 'PRIVATE'
+           AND (
+             sr.host_id = ?
+             OR EXISTS (
+               SELECT 1 FROM study_room_members m2
+               WHERE m2.room_id = sr.id AND m2.user_id = ? AND m2.is_banned = FALSE AND m2.kicked_at IS NULL
+             )
+             OR EXISTS (
+               SELECT 1 FROM study_room_invites inv
+               WHERE inv.room_id = sr.id AND inv.invitee_id = ? AND inv.status IN ('PENDING','ACCEPTED') AND inv.expires_at > NOW()
+             )
+           )
+         ORDER BY sr.created_at DESC`,
+        [viewer.id, viewer.id, viewer.id]
+      );
+      rooms = privRows;
+    } else {
+      const [pubRows] = await pool.query<RowDataPacket[]>(
+        `SELECT sr.id, sr.host_id, sr.subject_grade_id, sr.room_code, sr.title, sr.room_type,
+                sr.visibility, sr.room_password_hash, sr.pomodoro_work_min, sr.pomodoro_break_min,
+                sr.max_members, sr.max_media_slots, sr.room_mode,
+                sr.allow_camera, sr.allow_mic, sr.allow_anonymous,
+                sr.auto_mute_in_focus, sr.allow_break_games, sr.is_locked,
+                sr.require_host_approval, sr.invite_version,
+                sr.status, sr.created_at,
+                u.full_name AS host_name,
+                u.school_id AS host_school_id,
+                u.enrollment_mode AS host_enrollment_mode,
+                u.school_verify_status AS host_school_verify_status,
+                sg.subject_name, sg.grade_level,
+                (SELECT COUNT(*) FROM study_room_members m
+                 WHERE m.room_id = sr.id AND m.is_banned = FALSE AND m.kicked_at IS NULL) AS active_member_count
+         FROM study_rooms sr
+         INNER JOIN users u ON u.id = sr.host_id
+         LEFT JOIN subjects_grades sg ON sg.id = sr.subject_grade_id
+         WHERE sr.status = 'ACTIVE'
+           AND COALESCE(sr.visibility, 'PUBLIC') <> 'PRIVATE'
+         ORDER BY sr.created_at DESC`
+      );
+      rooms = pubRows;
+    }
 
-    const visibleRooms = rooms.filter((r) => {
-      const vis = String(r.visibility || 'PUBLIC');
-      if (vis === 'PUBLIC') return true;
-      if (vis === 'FRIENDS_SCHOOL') {
-        const hostId = Number(r.host_id);
-        if (viewer.id === hostId || viewer.role === 'SUPER_ADMIN') return true;
-        if (friendIds.has(hostId)) return true;
-        const sameSchool = Boolean(
-          viewer.enrollment_mode === 'SCHOOL' &&
-            viewer.school_verify_status === 'VERIFIED' &&
-            viewer.school_id &&
-            String(r.host_enrollment_mode) === 'SCHOOL' &&
-            String(r.host_school_verify_status) === 'VERIFIED' &&
-            r.host_school_id &&
-            Number(viewer.school_id) === Number(r.host_school_id)
-        );
-        return sameSchool;
-      }
-      return false;
-    });
+    const visibleRooms =
+      scope === 'my_private'
+        ? rooms
+        : rooms.filter((r) => {
+            const vis = String(r.visibility || 'PUBLIC');
+            if (vis === 'PUBLIC') return true;
+            if (vis === 'FRIENDS_SCHOOL') {
+              const hostId = Number(r.host_id);
+              if (viewer.id === hostId || viewer.role === 'SUPER_ADMIN') return true;
+              if (friendIds.has(hostId)) return true;
+              const sameSchool = Boolean(
+                viewer.enrollment_mode === 'SCHOOL' &&
+                  viewer.school_verify_status === 'VERIFIED' &&
+                  viewer.school_id &&
+                  String(r.host_enrollment_mode) === 'SCHOOL' &&
+                  String(r.host_school_verify_status) === 'VERIFIED' &&
+                  r.host_school_id &&
+                  Number(viewer.school_id) === Number(r.host_school_id)
+              );
+              return sameSchool;
+            }
+            return false;
+          });
 
     const roomIds = visibleRooms.map((r) => Number(r.id));
     const membersByRoom = new Map<number, ReturnType<typeof serializeRoomMemberForViewer>[]>();
@@ -441,6 +497,8 @@ router.get('/rooms', authenticateJWT, async (req: Request, res: Response): Promi
         auto_mute_in_focus: Boolean(r.auto_mute_in_focus ?? true),
         allow_break_games: Boolean(r.allow_break_games ?? true),
         is_locked: Boolean(r.is_locked ?? false),
+        require_host_approval: Boolean(r.require_host_approval ?? false),
+        invite_version: Number(r.invite_version || 1),
         status: String(r.status || 'ACTIVE'),
         created_at: r.created_at,
         host_name: String(r.host_name || 'Chủ phòng'),
@@ -547,6 +605,15 @@ router.get('/rooms/:code', authenticateJWT, async (req: Request, res: Response):
     const isHost = viewer.id === hostId || viewer.role === 'SUPER_ADMIN';
     const isActiveMember = Boolean(myMem && !myMem.is_banned && !myMem.kicked_at);
 
+    const [inviteRows] = await pool.query<RowDataPacket[]>(
+      `SELECT id, invite_token, status
+       FROM study_room_invites
+       WHERE room_id = ? AND invitee_id = ? AND status IN ('PENDING','ACCEPTED') AND expires_at > NOW()
+       LIMIT 1`,
+      [roomId, viewer.id]
+    );
+    const hasValidInvite = inviteRows.length > 0;
+
     const [memberRows] = await pool.query<RowDataPacket[]>(
       `SELECT m.id AS member_id, m.room_id, m.user_id, m.member_role,
               m.is_anonymous, m.anonymous_alias, m.checklist_json,
@@ -565,9 +632,11 @@ router.get('/rooms/:code', authenticateJWT, async (req: Request, res: Response):
     const needsPasswordOrJoin =
       !isHost &&
       !isActiveMember &&
+      !hasValidInvite &&
       (Boolean(room.room_password_hash) ||
         String(room.visibility) !== 'PUBLIC' ||
-        Boolean(room.is_locked));
+        Boolean(room.is_locked) ||
+        Boolean(room.require_host_approval));
 
     const safeMembers = needsPasswordOrJoin
       ? []
@@ -596,6 +665,9 @@ router.get('/rooms/:code', authenticateJWT, async (req: Request, res: Response):
         auto_mute_in_focus: Boolean(room.auto_mute_in_focus ?? true),
         allow_break_games: Boolean(room.allow_break_games ?? true),
         is_locked: Boolean(room.is_locked ?? false),
+        require_host_approval: Boolean(room.require_host_approval ?? false),
+        invite_version: Number(room.invite_version || 1),
+        has_valid_invite: hasValidInvite,
         status: String(room.status || 'ACTIVE'),
         closed_at: room.closed_at || null,
         created_at: room.created_at,
@@ -618,7 +690,7 @@ router.get('/rooms/:code', authenticateJWT, async (req: Request, res: Response):
   }
 });
 
-// POST /api/social/rooms — Tạo phòng học tương tác đa phương tiện
+// POST /api/social/rooms — Tạo phòng học tương tác đa phương tiện (kèm chế độ Phòng Riêng tư & Gõ cửa chờ duyệt)
 router.post('/rooms', authenticateJWT, async (req: Request, res: Response): Promise<void> => {
   const parsed = createRoomSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -645,8 +717,9 @@ router.post('/rooms', authenticateJWT, async (req: Request, res: Response): Prom
       `INSERT INTO study_rooms
         (host_id, subject_grade_id, room_code, title, room_type, visibility, room_password_hash,
          pomodoro_work_min, pomodoro_break_min, max_members, max_media_slots, room_mode,
-         allow_camera, allow_mic, allow_anonymous, auto_mute_in_focus, allow_break_games, is_locked, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, 'ACTIVE')`,
+         allow_camera, allow_mic, allow_anonymous, auto_mute_in_focus, allow_break_games,
+         is_locked, require_host_approval, invite_version, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?, 1, 'ACTIVE')`,
       [
         req.user!.id,
         d.subject_grade_id ?? null,
@@ -665,6 +738,7 @@ router.post('/rooms', authenticateJWT, async (req: Request, res: Response): Prom
         d.allow_anonymous,
         d.auto_mute_in_focus,
         d.allow_break_games,
+        d.require_host_approval,
       ]
     );
 
@@ -704,6 +778,8 @@ router.post('/rooms', authenticateJWT, async (req: Request, res: Response): Prom
         auto_mute_in_focus: d.auto_mute_in_focus,
         allow_break_games: d.allow_break_games,
         is_locked: false,
+        require_host_approval: d.require_host_approval,
+        invite_version: 1,
         status: 'ACTIVE',
       },
     });
@@ -713,7 +789,7 @@ router.post('/rooms', authenticateJWT, async (req: Request, res: Response): Prom
   }
 });
 
-// POST /api/social/rooms/:code/join — Vào phòng học (kiểm tra khóa, mật khẩu, sĩ số, ban & Ẩn danh)
+// POST /api/social/rooms/:code/join — Vào phòng học (hỗ trợ vé mời Bạn thân vào thẳng & Gõ cửa chờ duyệt)
 router.post(
   '/rooms/:code/join',
   authenticateJWT,
@@ -759,9 +835,35 @@ router.post(
 
       const isReturningActiveMember = Boolean(existing && !existing.kicked_at);
 
+      // Kiểm tra vé mời 1 chạm từ study_room_invites (Bạn học thân được mời -> bỏ qua mật khẩu & chờ duyệt)
+      let validInviteId: number | null = null;
+      const suppliedInviteToken = parsed.data.invite_token ? parsed.data.invite_token.trim() : '';
+      const [inviteRows] = await pool.query<RowDataPacket[]>(
+        `SELECT id, invitee_id
+         FROM study_room_invites
+         WHERE room_id = ?
+           AND status IN ('PENDING','ACCEPTED')
+           AND expires_at > NOW()
+           AND (invitee_id = ? ${suppliedInviteToken ? 'OR invite_token = ?' : ''})
+         LIMIT 1`,
+        suppliedInviteToken ? [roomId, viewer.id, suppliedInviteToken] : [roomId, viewer.id]
+      );
+      if (inviteRows.length > 0 && Number(inviteRows[0].invitee_id) === viewer.id) {
+        validInviteId = Number(inviteRows[0].id);
+      }
+
+      const wantAnonymous = Boolean(parsed.data.join_anonymous);
+      if (wantAnonymous && !Boolean(room.allow_anonymous ?? true)) {
+        res.status(400).json({
+          code: 'ANONYMOUS_NOT_ALLOWED',
+          error: 'Phòng học này không cho phép tham gia ở chế độ Ẩn danh.',
+        });
+        return;
+      }
+
       if (!isHost && !isReturningActiveMember) {
-        // 2. Kiểm tra phòng đang bị khóa
-        if (Boolean(room.is_locked)) {
+        // 2. Kiểm tra phòng đang bị khóa (trừ trường hợp có vé mời trực tiếp từ Host)
+        if (Boolean(room.is_locked) && !validInviteId) {
           res.status(403).json({
             code: 'ROOM_LOCKED',
             error: 'Chủ phòng hiện đang khóa phòng, không nhận thêm thành viên mới.',
@@ -769,8 +871,8 @@ router.post(
           return;
         }
 
-        // 3. Kiểm tra phạm vi FRIENDS_SCHOOL
-        if (String(room.visibility || 'PUBLIC') === 'FRIENDS_SCHOOL') {
+        // 3. Kiểm tra phạm vi FRIENDS_SCHOOL (trừ khi đã có vé mời hợp lệ)
+        if (String(room.visibility || 'PUBLIC') === 'FRIENDS_SCHOOL' && !validInviteId) {
           const allowed = await canAccessFriendsSchoolRoom(viewer, room);
           if (!allowed) {
             res.status(403).json({
@@ -781,8 +883,8 @@ router.post(
           }
         }
 
-        // 4. Kiểm tra mật khẩu phòng (nếu có đặt)
-        if (room.room_password_hash) {
+        // 4. Kiểm tra mật khẩu phòng (nếu có đặt & KHÔNG có vé mời hợp lệ)
+        if (room.room_password_hash && !validInviteId) {
           const suppliedPw = String(parsed.data.room_password || '');
           const pwOk = suppliedPw
             ? await bcrypt.compare(suppliedPw, String(room.room_password_hash))
@@ -812,16 +914,18 @@ router.post(
           });
           return;
         }
-      }
 
-      // 6. Xử lý chế độ Ẩn danh (join_anonymous)
-      const wantAnonymous = Boolean(parsed.data.join_anonymous);
-      if (wantAnonymous && !Boolean(room.allow_anonymous ?? true)) {
-        res.status(400).json({
-          code: 'ANONYMOUS_NOT_ALLOWED',
-          error: 'Phòng học này không cho phép tham gia ở chế độ Ẩn danh.',
-        });
-        return;
+        // 6. Chế độ Gõ cửa chờ Chủ phòng duyệt (Waiting Room) — bỏ qua nếu có vé mời Bạn học thân
+        if (Boolean(room.require_host_approval) && !validInviteId) {
+          res.status(200).json({
+            status: 'WAITING_APPROVAL',
+            room_code: String(room.room_code),
+            room_title: String(room.title),
+            join_anonymous: wantAnonymous,
+            message: 'Đã xác nhận mã phòng — hãy gõ cửa chờ Chủ phòng duyệt vào phòng!',
+          });
+          return;
+        }
       }
 
       let anonymousAlias: string | null = null;
@@ -863,10 +967,24 @@ router.post(
         memberId = ins.insertId;
       }
 
+      if (validInviteId) {
+        await pool.query(`UPDATE study_room_invites SET status = 'ACCEPTED' WHERE id = ?`, [
+          validInviteId,
+        ]);
+      }
+      await pool.query(
+        `UPDATE study_rooms SET last_empty_at = NULL WHERE id = ? AND last_empty_at IS NOT NULL`,
+        [roomId]
+      );
+
       res.status(200).json({
+        status: 'JOINED',
+        bypassed_via_invite: Boolean(validInviteId),
         message: wantAnonymous
           ? `Bạn đã vào phòng ở chế độ Ẩn danh với tên "${anonymousAlias}".`
-          : 'Tham gia phòng học thành công!',
+          : validInviteId
+            ? 'Vào thẳng phòng riêng bằng lời mời Bạn học thân!'
+            : 'Tham gia phòng học thành công!',
         room_code: String(room.room_code),
         member_id: memberId,
         member_role: nextRole,
@@ -877,6 +995,165 @@ router.post(
     } catch (error) {
       console.error('[social/rooms/:code/join] Error:', error);
       res.status(500).json({ error: 'Không thể tham gia phòng học lúc này.' });
+    }
+  }
+);
+
+// POST /api/social/rooms/:code/invite-buddy — Mời Bạn học thân 1 chạm vào thẳng Phòng Riêng tư
+router.post(
+  '/rooms/:code/invite-buddy',
+  authenticateJWT,
+  async (req: Request, res: Response): Promise<void> => {
+    const parsed = inviteBuddySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Vui lòng chọn Bạn học thân hợp lệ để mời.' });
+      return;
+    }
+
+    try {
+      const room = await findRoomByCodeOrId(String(req.params.code || ''));
+      if (!room || String(room.status) !== 'ACTIVE') {
+        res.status(404).json({ error: 'Phòng học không tồn tại hoặc đã đóng.' });
+        return;
+      }
+
+      const viewer = req.user!;
+      const roomId = Number(room.id);
+      const inviteeId = parsed.data.invitee_id;
+
+      if (inviteeId === viewer.id) {
+        res.status(400).json({ error: 'Bạn không thể tự mời chính mình.' });
+        return;
+      }
+
+      // Kiểm tra người mời là Host hoặc thành viên đang hoạt động trong phòng
+      const isHost = Number(room.host_id) === viewer.id || viewer.role === 'SUPER_ADMIN';
+      if (!isHost) {
+        const [memRows] = await pool.query<RowDataPacket[]>(
+          `SELECT id FROM study_room_members
+           WHERE room_id = ? AND user_id = ? AND is_banned = FALSE AND kicked_at IS NULL
+           LIMIT 1`,
+          [roomId, viewer.id]
+        );
+        if (memRows.length === 0) {
+          res.status(403).json({ error: 'Chỉ Chủ phòng hoặc thành viên trong phòng mới có thể gửi lời mời.' });
+          return;
+        }
+      }
+
+      // Bắt buộc người được mời là Bạn học thân (ACCEPTED trong friendships)
+      const friendIds = await getAcceptedFriendIds(viewer.id);
+      if (!friendIds.includes(inviteeId)) {
+        res.status(403).json({
+          code: 'NOT_ACCEPTED_FRIEND',
+          error: 'Chỉ có thể mời trực tiếp các tài khoản đã kết nối Bạn học thân với bạn.',
+        });
+        return;
+      }
+
+      const [inviteeRows] = await pool.query<RowDataPacket[]>(
+        `SELECT id, full_name FROM users WHERE id = ? AND is_active = TRUE LIMIT 1`,
+        [inviteeId]
+      );
+      if (inviteeRows.length === 0) {
+        res.status(404).json({ error: 'Không tìm thấy tài khoản bạn học được mời.' });
+        return;
+      }
+
+      const inviteToken = crypto.randomBytes(16).toString('hex');
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+      await pool.query(
+        `INSERT INTO study_room_invites (room_id, inviter_id, invitee_id, invite_token, status, expires_at)
+         VALUES (?, ?, ?, ?, 'PENDING', ?)
+         ON DUPLICATE KEY UPDATE
+           inviter_id = VALUES(inviter_id),
+           invite_token = VALUES(invite_token),
+           status = 'PENDING',
+           expires_at = VALUES(expires_at)`,
+        [roomId, viewer.id, inviteeId, inviteToken, expiresAt]
+      );
+
+      // Gửi thông báo realtime (tôn trọng focus_mode của bạn)
+      const focused = await isFocusModeEnabled(inviteeId);
+      if (!focused) {
+        await sendNotification({
+          userId: inviteeId,
+          type: 'SYSTEM',
+          title: `${viewer.full_name} mời bạn vào phòng học riêng!`,
+          body: `Bấm để vào thẳng phòng "${String(room.title)}" (Mã ${String(room.room_code)}) — không cần mật khẩu hay chờ duyệt.`,
+          linkUrl: `/social/room/${String(room.room_code)}?invite=${inviteToken}`,
+          createdBy: viewer.id,
+        });
+      }
+
+      res.status(201).json({
+        message: focused
+          ? `Đã tạo vé mời vào thẳng cho ${String(inviteeRows[0].full_name)} (bạn đang bật Focus Mode nên không rung chuông thông báo).`
+          : `Đã gửi lời mời vào thẳng phòng cho ${String(inviteeRows[0].full_name)}!`,
+        invite_token: inviteToken,
+        room_code: String(room.room_code),
+        expires_at: expiresAt.toISOString(),
+        direct_url: `/social/room/${String(room.room_code)}?invite=${inviteToken}`,
+      });
+    } catch (error) {
+      console.error('[social/rooms/:code/invite-buddy] Error:', error);
+      res.status(500).json({ error: 'Không thể gửi lời mời lúc này.' });
+    }
+  }
+);
+
+// POST /api/social/rooms/:code/regenerate-code — Host đổi mã mời mới tức thì (vô hiệu hóa mã cũ)
+router.post(
+  '/rooms/:code/regenerate-code',
+  authenticateJWT,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const room = await findRoomByCodeOrId(String(req.params.code || ''));
+      if (!room || String(room.status) !== 'ACTIVE') {
+        res.status(404).json({ error: 'Phòng học không tồn tại hoặc đã đóng.' });
+        return;
+      }
+
+      if (Number(room.host_id) !== req.user!.id && req.user!.role !== 'SUPER_ADMIN') {
+        res.status(403).json({ error: 'Chỉ Chủ phòng mới có quyền đổi mã mời mới.' });
+        return;
+      }
+
+      const oldCode = String(room.room_code);
+      const newCode = await generateUniqueRoomCode();
+      const nextVersion = Number(room.invite_version || 1) + 1;
+
+      await pool.query(
+        `UPDATE study_rooms SET room_code = ?, invite_version = ? WHERE id = ?`,
+        [newCode, nextVersion, Number(room.id)]
+      );
+      // Vô hiệu hóa các vé mời PENDING theo mã cũ
+      await pool.query(
+        `UPDATE study_room_invites SET status = 'REVOKED' WHERE room_id = ? AND status = 'PENDING'`,
+        [Number(room.id)]
+      );
+
+      migrateStudyRoomCodeRealtime(oldCode, newCode, nextVersion);
+
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'STUDY_ROOM_REGENERATE_CODE',
+        targetTable: 'study_rooms',
+        targetId: Number(room.id),
+        oldValue: { room_code: oldCode, invite_version: Number(room.invite_version || 1) },
+        newValue: { room_code: newCode, invite_version: nextVersion },
+      });
+
+      res.status(200).json({
+        message: `Đã đổi mã phòng sang ${newCode}. Mã cũ (${oldCode}) đã hết hiệu lực!`,
+        old_code: oldCode,
+        new_code: newCode,
+        invite_version: nextVersion,
+      });
+    } catch (error) {
+      console.error('[social/rooms/:code/regenerate-code] Error:', error);
+      res.status(500).json({ error: 'Không thể đổi mã phòng mới lúc này.' });
     }
   }
 );
@@ -910,6 +1187,7 @@ router.patch(
 
       const fieldMap: Array<[keyof typeof d, string]> = [
         ['is_locked', 'is_locked'],
+        ['require_host_approval', 'require_host_approval'],
         ['max_members', 'max_members'],
         ['max_media_slots', 'max_media_slots'],
         ['room_mode', 'room_mode'],
@@ -934,6 +1212,7 @@ router.patch(
 
       const nextSettings = {
         isLocked: d.is_locked ?? Boolean(room.is_locked),
+        requireHostApproval: d.require_host_approval ?? Boolean(room.require_host_approval),
         maxMembers: d.max_members ?? Number(room.max_members || 8),
         maxMediaSlots: d.max_media_slots ?? Number(room.max_media_slots || 6),
         roomMode: (d.room_mode ?? String(room.room_mode || 'STRICT_FOCUS')) as
@@ -961,6 +1240,7 @@ router.patch(
         room_code: String(room.room_code),
         settings: {
           is_locked: nextSettings.isLocked,
+          require_host_approval: nextSettings.requireHostApproval,
           max_members: nextSettings.maxMembers,
           max_media_slots: nextSettings.maxMediaSlots,
           room_mode: nextSettings.roomMode,
@@ -1504,7 +1784,7 @@ router.post(
     try {
       const isNumeric = /^\d+$/.test(roomIdOrCode);
       const [roomRows] = await pool.query<RowDataPacket[]>(
-        `SELECT id FROM study_rooms WHERE ${isNumeric ? 'id = ?' : 'UPPER(room_code) = UPPER(?)'} LIMIT 1`,
+        `SELECT id, visibility FROM study_rooms WHERE ${isNumeric ? 'id = ?' : 'UPPER(room_code) = UPPER(?)'} LIMIT 1`,
         [isNumeric ? Number(roomIdOrCode) : roomIdOrCode]
       );
 
@@ -1535,16 +1815,21 @@ router.post(
       const xpEarned = Math.min(60, Math.max(10, Math.round(minutes * 1.2)));
       const stats = await awardStudentXpAndStreak(req.user!.id, xpEarned);
 
+      // Chống farm XP 1 mình (kể cả trong phòng Riêng tư): bắt buộc có ít nhất 1 bạn khác (khác user_id) trong phòng
+      const otherMemberIds = Array.from(new Set(roomMemberIds.filter((id) => id !== req.user!.id)));
       let coopBonus: { awarded: boolean; bonus_xp: number; count_today: number; max_per_day: number } | null = null;
-      if (minutes >= 25 && myPeerVerifiedCount >= 1 && roomMemberIds.length >= 2) {
+      if (minutes >= 25 && myPeerVerifiedCount >= 1 && otherMemberIds.length >= 1) {
         const friendIds = new Set(await getAcceptedFriendIds(req.user!.id));
-        const hasAcceptedFriend = roomMemberIds.some((id) => id !== req.user!.id && friendIds.has(id));
+        const hasAcceptedFriend = otherMemberIds.some((id) => friendIds.has(id));
         if (hasAcceptedFriend) {
           coopBonus = await applyCoopBonusXp(req.user!.id, xpEarned);
         }
       }
 
-      const buddyStreak = await recordBuddyStudyFromPomodoro(req.user!.id, roomMemberIds, minutes);
+      const buddyStreak =
+        otherMemberIds.length >= 1
+          ? await recordBuddyStudyFromPomodoro(req.user!.id, roomMemberIds, minutes)
+          : { updated_pairs: 0, milestone_xp: 0 };
       await advanceCoopQuests(req.user!.id, 'POMODORO_MINUTES', minutes);
 
       const finalXpEarned = xpEarned + (coopBonus?.awarded ? coopBonus.bonus_xp : 0);

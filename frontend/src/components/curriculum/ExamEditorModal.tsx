@@ -5,15 +5,27 @@ import {
   CheckCircle2,
   Edit3,
   Eye,
+  Image as ImageIcon,
+  Link2,
   Plus,
   Save,
+  Scissors,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import RichContent from '@/components/RichContent';
 import { useToast } from '@/components/ui/ToastProvider';
 import ConfirmModal from '@/components/ui/ConfirmModal';
+import QuestionMediaGallery, {
+  compressImageFileToWebPDataUrl,
+  MEDIA_SLOT_LABELS,
+  resolveMediaSrc,
+  type QuestionMediaItem,
+  type QuestionMediaSlot,
+} from './QuestionMediaGallery';
+import ImageCropperModal from './ImageCropperModal';
 
 interface SubjectGradeOption {
   id: number;
@@ -30,6 +42,7 @@ interface EditableQuestion {
   correct_answer: string;
   explanation: string | null;
   skill_tag: string | null;
+  media?: QuestionMediaItem[];
 }
 
 interface ExamEditorModalProps {
@@ -70,6 +83,23 @@ export default function ExamEditorModal({
   const [qSkillTag, setQSkillTag] = useState('');
   const [savingQ, setSavingQ] = useState(false);
   const [previewLatex, setPreviewLatex] = useState(false);
+
+  // Media attachments for question editor
+  const [qPendingMedia, setQPendingMedia] = useState<
+    Array<{
+      slot: QuestionMediaSlot;
+      image_base64?: string;
+      external_url?: string;
+      caption?: string;
+    }>
+  >([]);
+  const [mediaSlot, setMediaSlot] = useState<QuestionMediaSlot>('QUESTION');
+  const [mediaCaption, setMediaCaption] = useState('');
+  const [mediaExternalUrl, setMediaExternalUrl] = useState('');
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [cropFiles, setCropFiles] = useState<File[]>([]);
+  const [cropSourceType, setCropSourceType] = useState<'IMAGE' | 'PDF'>('IMAGE');
+  const [cropOpen, setCropOpen] = useState(false);
 
   const [deleteTargetId, setDeleteTargetId] = useState<number | null>(null);
   const [deletingQ, setDeletingQ] = useState(false);
@@ -187,6 +217,10 @@ export default function ExamEditorModal({
     setQCorrect('Phương án A');
     setQExplanation('');
     setQSkillTag('');
+    setQPendingMedia([]);
+    setMediaSlot('QUESTION');
+    setMediaCaption('');
+    setMediaExternalUrl('');
     setPreviewLatex(false);
   }
 
@@ -198,7 +232,158 @@ export default function ExamEditorModal({
     setQCorrect(q.correct_answer);
     setQExplanation(q.explanation || '');
     setQSkillTag(q.skill_tag || '');
+    setQPendingMedia([]);
+    setMediaSlot('QUESTION');
+    setMediaCaption('');
+    setMediaExternalUrl('');
     setPreviewLatex(false);
+  }
+
+  const activeEditingMedia: QuestionMediaItem[] =
+    editingQId === 'NEW'
+      ? qPendingMedia.map((m, idx) => ({
+          id: -(idx + 1),
+          slot: m.slot,
+          image_base64: m.image_base64,
+          external_url: m.external_url || null,
+          caption: m.caption || null,
+        }))
+      : typeof editingQId === 'number'
+        ? questions.find((q) => q.id === editingQId)?.media || []
+        : [];
+
+  async function attachMediaItem(item: {
+    slot: QuestionMediaSlot;
+    image_base64?: string;
+    external_url?: string;
+    caption?: string;
+  }) {
+    const slotCount = activeEditingMedia.filter((m) => m.slot === item.slot).length;
+    if (slotCount >= 2) {
+      toast.warning(`Mỗi vị trí (${MEDIA_SLOT_LABELS[item.slot]}) chỉ hỗ trợ tối đa 2 hình minh họa.`);
+      return;
+    }
+
+    if (editingQId === 'NEW') {
+      setQPendingMedia((prev) => [...prev, item]);
+      toast.success(`Đã gắn hình vào ${MEDIA_SLOT_LABELS[item.slot]} (sẽ lưu cùng câu hỏi).`);
+      return;
+    }
+
+    if (typeof editingQId === 'number' && currentExamId) {
+      setUploadingMedia(true);
+      try {
+        await apiFetch(`/api/curriculum/questions/${editingQId}/media`, {
+          method: 'POST',
+          body: item,
+        });
+        await reloadQuestions(currentExamId);
+        onSaved?.(currentExamId);
+        toast.success(`Đã đính kèm hình vào ${MEDIA_SLOT_LABELS[item.slot]}!`);
+      } catch (err) {
+        toast.error(err instanceof ApiError ? err.message : 'Không thể tải hình minh họa lên.');
+      } finally {
+        setUploadingMedia(false);
+      }
+    }
+  }
+
+  async function handleUploadImageFiles(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    const file = fileList[0];
+    if (!file.type.startsWith('image/')) {
+      toast.error('Vui lòng chọn tệp ảnh PNG, JPG hoặc WebP.');
+      return;
+    }
+    setUploadingMedia(true);
+    try {
+      const { dataUrl } = await compressImageFileToWebPDataUrl(file, 1200, 300 * 1024);
+      await attachMediaItem({
+        slot: mediaSlot,
+        image_base64: dataUrl,
+        caption: mediaCaption.trim() || undefined,
+      });
+      setMediaCaption('');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Không thể nén và tải ảnh lên.');
+    } finally {
+      setUploadingMedia(false);
+    }
+  }
+
+  async function handlePasteInEditor(e: React.ClipboardEvent) {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (item.type.startsWith('image/')) {
+        const blob = item.getAsFile();
+        if (!blob) continue;
+        e.preventDefault();
+        setUploadingMedia(true);
+        try {
+          const { dataUrl } = await compressImageFileToWebPDataUrl(blob, 1200, 300 * 1024);
+          await attachMediaItem({
+            slot: mediaSlot,
+            image_base64: dataUrl,
+            caption: mediaCaption.trim() || undefined,
+          });
+          setMediaCaption('');
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : 'Không thể dán ảnh từ clipboard.');
+        } finally {
+          setUploadingMedia(false);
+        }
+        return;
+      }
+    }
+  }
+
+  async function handleAddExternalUrl() {
+    const clean = mediaExternalUrl.trim();
+    if (!clean.startsWith('https://')) {
+      toast.error('Liên kết ảnh ngoài phải bắt đầu bằng https://');
+      return;
+    }
+    await attachMediaItem({
+      slot: mediaSlot,
+      external_url: clean,
+      caption: mediaCaption.trim() || undefined,
+    });
+    setMediaExternalUrl('');
+    setMediaCaption('');
+  }
+
+  async function handleRemoveMedia(mediaId: number | undefined, idx: number) {
+    if (editingQId === 'NEW') {
+      setQPendingMedia((prev) => prev.filter((_, i) => i !== idx));
+      return;
+    }
+    if (!mediaId || mediaId <= 0 || !currentExamId) return;
+    setUploadingMedia(true);
+    try {
+      await apiFetch(`/api/curriculum/media/${mediaId}`, { method: 'DELETE' });
+      await reloadQuestions(currentExamId);
+      onSaved?.(currentExamId);
+      toast.success('Đã gỡ hình minh họa.');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể xóa hình minh họa.');
+    } finally {
+      setUploadingMedia(false);
+    }
+  }
+
+  function handleSelectFileForCrop(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    const f = fileList[0];
+    const isPdf = f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf && !f.type.startsWith('image/')) {
+      toast.error('Công cụ cắt hình hỗ trợ ảnh (PNG/JPG/WebP) hoặc tệp PDF.');
+      return;
+    }
+    setCropFiles([f]);
+    setCropSourceType(isPdf ? 'PDF' : 'IMAGE');
+    setCropOpen(true);
   }
 
   async function handleSaveQuestion(e: React.FormEvent) {
@@ -237,7 +422,10 @@ export default function ExamEditorModal({
       if (editingQId === 'NEW') {
         await apiFetch(`/api/curriculum/exams/${currentExamId}/questions`, {
           method: 'POST',
-          body: payload,
+          body: {
+            ...payload,
+            media_attachments: qPendingMedia,
+          },
         });
         toast.success('Đã thêm câu hỏi mới!');
       } else if (typeof editingQId === 'number') {
@@ -249,6 +437,7 @@ export default function ExamEditorModal({
       }
 
       setEditingQId(null);
+      setQPendingMedia([]);
       await reloadQuestions(currentExamId);
       onSaved?.(currentExamId);
     } catch (err) {
@@ -433,6 +622,7 @@ export default function ExamEditorModal({
                   {editingQId !== null && (
                     <form
                       onSubmit={(e) => void handleSaveQuestion(e)}
+                      onPaste={(e) => void handlePasteInEditor(e)}
                       className="space-y-3 rounded-2xl border-2 border-indigo-200 bg-indigo-50/40 p-4"
                     >
                       <div className="flex items-center justify-between">
@@ -553,17 +743,146 @@ export default function ExamEditorModal({
                         </div>
                       </div>
 
+                      {/* Hình ảnh minh họa câu hỏi */}
+                      <div className="space-y-3 rounded-2xl border border-sky-200 bg-white p-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#1B3142]">
+                            <ImageIcon className="h-4 w-4 text-sky-600" />
+                            Hình ảnh minh họa (hình học, đồ thị, mạch điện...)
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-500">
+                            Tự nén WebP &le; 300KB · Hỗ trợ dán nhanh Ctrl+V
+                          </span>
+                        </div>
+
+                        <div className="grid gap-2 sm:grid-cols-3">
+                          <select
+                            value={mediaSlot}
+                            onChange={(e) => setMediaSlot(e.target.value as QuestionMediaSlot)}
+                            className="rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-800"
+                          >
+                            {(Object.keys(MEDIA_SLOT_LABELS) as QuestionMediaSlot[]).map((slot) => (
+                              <option key={slot} value={slot}>
+                                Gắn vào: {MEDIA_SLOT_LABELS[slot]}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            value={mediaCaption}
+                            onChange={(e) => setMediaCaption(e.target.value)}
+                            placeholder="Chú thích hình (tùy chọn, VD: Hình 1)..."
+                            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 sm:col-span-2"
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#1B3142] px-3 py-2 text-xs font-extrabold text-white hover:bg-slate-800">
+                            <Upload className="h-3.5 w-3.5" />
+                            <span>{uploadingMedia ? 'Đang tải...' : 'Tải ảnh lên'}</span>
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              disabled={uploadingMedia}
+                              onChange={(e) => {
+                                void handleUploadImageFiles(e.target.files);
+                                e.target.value = '';
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+
+                          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-400">
+                            <Scissors className="h-3.5 w-3.5" />
+                            <span>Cắt hình từ Ảnh / PDF</span>
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,application/pdf,.pdf"
+                              disabled={uploadingMedia}
+                              onChange={(e) => {
+                                handleSelectFileForCrop(e.target.files);
+                                e.target.value = '';
+                              }}
+                              className="hidden"
+                            />
+                          </label>
+
+                          <div className="flex min-w-[200px] flex-1 items-center gap-1.5">
+                            <input
+                              type="url"
+                              value={mediaExternalUrl}
+                              onChange={(e) => setMediaExternalUrl(e.target.value)}
+                              placeholder="Hoặc dán link ảnh https://..."
+                              className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-800"
+                            />
+                            <button
+                              type="button"
+                              disabled={uploadingMedia || !mediaExternalUrl.trim()}
+                              onClick={() => void handleAddExternalUrl()}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-300 bg-slate-100 px-2.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-200 disabled:opacity-50"
+                            >
+                              <Link2 className="h-3.5 w-3.5" /> Gắn link
+                            </button>
+                          </div>
+                        </div>
+
+                        {activeEditingMedia.length > 0 && (
+                          <div className="grid gap-2.5 pt-1 sm:grid-cols-2">
+                            {activeEditingMedia.map((m, mIdx) => {
+                              const src = resolveMediaSrc(m);
+                              return (
+                                <div
+                                  key={m.id || `${m.slot}-${mIdx}`}
+                                  className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-2"
+                                >
+                                  <div className="flex h-14 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white p-1">
+                                    {src && (
+                                      // eslint-disable-next-line @next/next/no-img-element
+                                      <img
+                                        src={src}
+                                        alt={m.caption || MEDIA_SLOT_LABELS[m.slot]}
+                                        className="max-h-full max-w-full object-contain"
+                                      />
+                                    )}
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <span className="inline-block rounded-md bg-sky-100 px-2 py-0.5 text-[10px] font-extrabold text-sky-900">
+                                      {MEDIA_SLOT_LABELS[m.slot]}
+                                    </span>
+                                    <div className="mt-0.5 truncate text-[11px] font-semibold text-slate-600">
+                                      {m.caption || 'Không có chú thích'}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={uploadingMedia}
+                                    onClick={() => void handleRemoveMedia(m.id, mIdx)}
+                                    className="rounded-lg bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"
+                                    title="Gỡ hình ảnh"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"
-                          onClick={() => setEditingQId(null)}
+                          onClick={() => {
+                            setEditingQId(null);
+                            setQPendingMedia([]);
+                          }}
                           className="rounded-xl border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-600"
                         >
                           Hủy
                         </button>
                         <button
                           type="submit"
-                          disabled={savingQ}
+                          disabled={savingQ || uploadingMedia}
                           className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-4 py-1.5 text-xs font-extrabold text-white hover:bg-indigo-700 disabled:opacity-60"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
@@ -596,25 +915,50 @@ export default function ExamEditorModal({
                                     {q.skill_tag}
                                   </span>
                                 )}
+                                {q.media && q.media.length > 0 && (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-extrabold text-sky-900">
+                                    <ImageIcon className="h-3 w-3" /> {q.media.length} hình
+                                  </span>
+                                )}
                               </div>
                               <div className="text-xs text-slate-900">
                                 <RichContent content={q.content} />
                               </div>
+                              <QuestionMediaGallery media={q.media} slot="QUESTION" compact />
                               {Array.isArray(q.options_json) && q.options_json.length > 0 && (
                                 <div className="grid gap-1 pt-1 sm:grid-cols-2">
-                                  {q.options_json.map((opt, oi) => (
-                                    <div
-                                      key={oi}
-                                      className={`flex items-start gap-1.5 rounded-lg px-2.5 py-1 text-[11px] ${
-                                        opt === q.correct_answer
-                                          ? 'bg-emerald-50 font-bold text-emerald-800 ring-1 ring-emerald-200'
-                                          : 'bg-slate-50 text-slate-600'
-                                      }`}
-                                    >
-                                      <span className="font-extrabold">{String.fromCharCode(65 + oi)}.</span>
-                                      <RichContent content={opt} inline />
-                                    </div>
-                                  ))}
+                                  {q.options_json.map((opt, oi) => {
+                                    const optSlots: QuestionMediaSlot[] = [
+                                      'OPTION_A',
+                                      'OPTION_B',
+                                      'OPTION_C',
+                                      'OPTION_D',
+                                    ];
+                                    return (
+                                      <div
+                                        key={oi}
+                                        className={`space-y-1 rounded-lg px-2.5 py-1 text-[11px] ${
+                                          opt === q.correct_answer
+                                            ? 'bg-emerald-50 font-bold text-emerald-800 ring-1 ring-emerald-200'
+                                            : 'bg-slate-50 text-slate-600'
+                                        }`}
+                                      >
+                                        <div className="flex items-start gap-1.5">
+                                          <span className="font-extrabold">
+                                            {String.fromCharCode(65 + oi)}.
+                                          </span>
+                                          <RichContent content={opt} inline />
+                                        </div>
+                                        {oi < optSlots.length && (
+                                          <QuestionMediaGallery
+                                            media={q.media}
+                                            slot={optSlots[oi]}
+                                            compact
+                                          />
+                                        )}
+                                      </div>
+                                    );
+                                  })}
                                 </div>
                               )}
                               <div className="flex flex-wrap items-center gap-1 text-[11px] font-bold text-emerald-700">
@@ -627,6 +971,7 @@ export default function ExamEditorModal({
                                   <RichContent content={q.explanation} inline />
                                 </div>
                               )}
+                              <QuestionMediaGallery media={q.media} slot="EXPLANATION" compact />
                             </div>
 
                             <div className="flex shrink-0 gap-1.5">
@@ -658,6 +1003,23 @@ export default function ExamEditorModal({
           )}
         </div>
       </div>
+
+      <ImageCropperModal
+        open={cropOpen}
+        sourceType={cropSourceType}
+        files={cropFiles}
+        defaultSlot={mediaSlot}
+        defaultCaption={mediaCaption}
+        onConfirm={(res) => {
+          setCropOpen(false);
+          void attachMediaItem({
+            slot: res.slot,
+            image_base64: res.image_base64,
+            caption: res.caption || undefined,
+          });
+        }}
+        onClose={() => setCropOpen(false)}
+      />
 
       <ConfirmModal
         open={deleteTargetId !== null}

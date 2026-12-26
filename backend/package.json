@@ -18,8 +18,10 @@
     "express": "^4.19.2",
     "ioredis": "^6.2.0",
     "jsonwebtoken": "^9.0.2",
+    "jszip": "^3.10.2",
     "multer": "^2.5.0",
     "mysql2": "^3.11.0",
+    "pdf-lib": "^1.17.1",
     "socket.io": "^4.7.5",
     "zod": "^3.23.8"
   },

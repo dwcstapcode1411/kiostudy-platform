@@ -13,6 +13,7 @@ import {
   ChevronRight,
   Edit3,
   FileCheck2,
+  Image as ImageIcon,
   PlusCircle,
   ScanLine,
   Search,
@@ -60,6 +61,7 @@ interface SchoolExamRow {
   exam_category: string;
   duration_minutes: number;
   question_count: number;
+  media_count?: number;
   is_verified: boolean;
 }
 
@@ -524,7 +526,7 @@ function SchoolPortalContent() {
                   onClick={() => setScannerOpen(true)}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
                 >
-                  <ScanLine className="h-3.5 w-3.5" /> Quét đề bằng AI (Ảnh/PDF)
+                  <ScanLine className="h-3.5 w-3.5" /> Quét đề bằng AI (Ảnh/PDF/Word)
                 </button>
                 <button
                   type="button"
@@ -574,7 +576,14 @@ function SchoolPortalContent() {
                   className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-extrabold text-slate-900">{ex.title}</div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-extrabold text-slate-900">{ex.title}</span>
+                      {(ex.media_count ?? 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-extrabold text-sky-900">
+                          <ImageIcon className="h-3 w-3" /> {ex.media_count} hình minh họa
+                        </span>
+                      )}
+                    </div>
                     <div className="text-xs text-slate-500">
                       {ex.subject_name} · {ex.question_count} câu · {ex.duration_minutes} phút
                     </div>

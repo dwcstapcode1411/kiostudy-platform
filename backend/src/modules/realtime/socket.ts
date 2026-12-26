@@ -11,7 +11,12 @@ import { getArenaRankInfo } from '../../utils/arenaRank';
 import { sendNotification } from '../../utils/notify';
 import { applyCoopBonusXp, getAcceptedFriendIds } from '../../utils/coopRewards';
 import { sanitizeMaskedMessage } from '../contracts/piiFilter';
-import { parseAvatarJson, parseChecklistJson } from '../../utils/studyRoomHelpers';
+import {
+  generateAnonymousAlias,
+  parseAvatarJson,
+  parseChecklistJson,
+} from '../../utils/studyRoomHelpers';
+import { fetchQuestionMediaMap, QuestionMediaMeta } from '../../utils/questionMedia';
 import { MiniGameType, RoomMiniGameManager } from './roomGames';
 
 class HybridStateStore {
@@ -93,6 +98,16 @@ export interface StudyRoomSettingsCache {
   autoMuteInFocus: boolean;
   allowBreakGames: boolean;
   isLocked: boolean;
+  requireHostApproval: boolean;
+}
+
+interface PendingKnockEntry {
+  userId: number;
+  socketId: string;
+  fullName: string;
+  avatarJson: Record<string, number> | null;
+  joinAnonymous: boolean;
+  requestedAt: string;
 }
 
 interface StudyRoomMemberRuntime {
@@ -140,6 +155,7 @@ interface ArenaQuestion {
   correct_answer: string;
   explanation: string | null;
   skill_tag: string | null;
+  media?: QuestionMediaMeta[];
 }
 
 interface ArenaPlayerState {
@@ -176,9 +192,90 @@ let activeContractChatNs: ReturnType<SocketIOServer['of']> | null = null;
 let activeNotificationsNs: ReturnType<SocketIOServer['of']> | null = null;
 
 const studyRoomRuntimeMap = new Map<string, StudyRoomRuntimeState>();
+const roomKnocksMap = new Map<string, Map<number, PendingKnockEntry>>();
 const hostTransferTimers = new Map<string, NodeJS.Timeout>();
 let activeMiniGameManager: RoomMiniGameManager | null = null;
 let memberJoinSeq = 0;
+
+function getPendingKnocksList(roomCode: string): Array<{
+  user_id: number;
+  full_name: string;
+  avatar_json: Record<string, number> | null;
+  join_anonymous: boolean;
+  requested_at: string;
+}> {
+  const m = roomKnocksMap.get(roomCode.toUpperCase());
+  if (!m) return [];
+  return Array.from(m.values()).map((k) => ({
+    user_id: k.userId,
+    full_name: k.fullName,
+    avatar_json: k.avatarJson,
+    join_anonymous: k.joinAnonymous,
+    requested_at: k.requestedAt,
+  }));
+}
+
+function notifyHostsOfKnocks(roomCode: string): void {
+  if (!activeStudyRoomNs) return;
+  const code = roomCode.toUpperCase();
+  const state = studyRoomRuntimeMap.get(code);
+  if (!state) return;
+  const list = getPendingKnocksList(code);
+  for (const m of state.members.values()) {
+    if (m.memberRole === 'HOST' || m.userId === state.settings.hostUserId) {
+      activeStudyRoomNs.to(m.socketId).emit('room:knock_list', {
+        roomCode: code,
+        knocks: list,
+      });
+    }
+  }
+}
+
+export function migrateStudyRoomCodeRealtime(
+  oldCode: string,
+  newCode: string,
+  inviteVersion: number
+): void {
+  const oldUpper = oldCode.toUpperCase();
+  const newUpper = newCode.toUpperCase();
+
+  const state = studyRoomRuntimeMap.get(oldUpper);
+  if (state) {
+    state.roomCode = newUpper;
+    studyRoomRuntimeMap.delete(oldUpper);
+    studyRoomRuntimeMap.set(newUpper, state);
+  }
+
+  const knocks = roomKnocksMap.get(oldUpper);
+  if (knocks) {
+    roomKnocksMap.delete(oldUpper);
+    roomKnocksMap.set(newUpper, knocks);
+  }
+
+  const timer = hostTransferTimers.get(oldUpper);
+  if (timer) {
+    hostTransferTimers.delete(oldUpper);
+    hostTransferTimers.set(newUpper, timer);
+  }
+
+  if (activeStudyRoomNs) {
+    const sockets = activeStudyRoomNs.adapter.rooms.get(oldUpper);
+    if (sockets) {
+      for (const sid of Array.from(sockets)) {
+        const s = activeStudyRoomNs.sockets.get(sid);
+        if (!s) continue;
+        void s.leave(oldUpper);
+        void s.join(newUpper);
+        (s.data as { activeRoomCode?: string }).activeRoomCode = newUpper;
+        s.emit('room:code_regenerated', {
+          old_code: oldUpper,
+          new_code: newUpper,
+          invite_version: inviteVersion,
+        });
+      }
+    }
+  }
+}
 
 function computeLiveSecondsLeft(state: StudyRoomRuntimeState): number {
   if (!state.isRunning || !state.endsAt) return state.secondsLeft;
@@ -244,6 +341,7 @@ function serializeStudyRoomRuntimeForBroadcast(state: StudyRoomRuntimeState) {
       autoMuteInFocus: state.settings.autoMuteInFocus,
       allowBreakGames: state.settings.allowBreakGames,
       isLocked: state.settings.isLocked,
+      requireHostApproval: state.settings.requireHostApproval,
     },
     members: membersRecord,
     activeGame: activeMiniGameManager?.getPublicState(state.roomCode) ?? null,
@@ -395,6 +493,7 @@ export function closeStudyRoomRealtime(
     hostTransferTimers.delete(code);
   }
   activeMiniGameManager?.clearRoomGame(code);
+  roomKnocksMap.delete(code);
   emitStudyRoomEvent(code, 'room:closed', {
     roomCode: code,
     ...payload,
@@ -567,7 +666,7 @@ export function initRealtimeServer(server: HttpServer): {
             `SELECT id, host_id, room_code, pomodoro_work_min, pomodoro_break_min,
                     visibility, room_password_hash, max_members, max_media_slots,
                     room_mode, allow_camera, allow_mic, allow_anonymous,
-                    auto_mute_in_focus, allow_break_games, is_locked, status
+                    auto_mute_in_focus, allow_break_games, is_locked, require_host_approval, status
              FROM study_rooms
              WHERE UPPER(room_code) = ?
              LIMIT 1`,
@@ -722,6 +821,7 @@ export function initRealtimeServer(server: HttpServer): {
                 autoMuteInFocus: Boolean(roomRow.auto_mute_in_focus ?? true),
                 allowBreakGames: Boolean(roomRow.allow_break_games ?? true),
                 isLocked: Boolean(roomRow.is_locked ?? false),
+                requireHostApproval: Boolean(roomRow.require_host_approval ?? false),
               },
               phase: 'WORK',
               workMinutes: workMin,
@@ -750,7 +850,14 @@ export function initRealtimeServer(server: HttpServer): {
             state.settings.autoMuteInFocus = Boolean(roomRow.auto_mute_in_focus ?? true);
             state.settings.allowBreakGames = Boolean(roomRow.allow_break_games ?? true);
             state.settings.isLocked = Boolean(roomRow.is_locked ?? false);
+            state.settings.requireHostApproval = Boolean(roomRow.require_host_approval ?? false);
           }
+
+          // Nếu có người vào lại phòng -> xóa mốc last_empty_at
+          await pool.query(
+            `UPDATE study_rooms SET last_empty_at = NULL WHERE id = ? AND last_empty_at IS NOT NULL`,
+            [roomId]
+          );
 
           // Nếu Host quay lại trước 45s -> hủy timer tự động bàn giao Host
           if (memberRole === 'HOST') {
@@ -763,6 +870,7 @@ export function initRealtimeServer(server: HttpServer): {
 
           joinedRoomCode = roomCode;
           joinedMemberId = memberId;
+          (socket.data as { activeRoomCode?: string }).activeRoomCode = roomCode;
           await socket.join(roomCode);
 
           const prev = state.members.get(memberId);
@@ -794,6 +902,8 @@ export function initRealtimeServer(server: HttpServer): {
           });
 
           const safeState = serializeStudyRoomRuntimeForBroadcast(state);
+          const isHostNow =
+            memberRole === 'HOST' || authUserId === hostUserId || joinedUserRole === 'SUPER_ADMIN';
           const joinedPayload = {
             ok: true,
             roomCode,
@@ -802,6 +912,7 @@ export function initRealtimeServer(server: HttpServer): {
             myIsAnonymous: isAnonymous,
             myDisplayName: displayName,
             state: safeState,
+            pendingKnocks: isHostNow ? getPendingKnocksList(roomCode) : [],
           };
           socket.emit('room:joined', joinedPayload);
           ack?.(joinedPayload);
@@ -1437,20 +1548,243 @@ export function initRealtimeServer(server: HttpServer): {
       }
     );
 
+    // ------------------------------------------------------------------------
+    // PHÒNG CHỜ GÕ CỬA CHỜ CHỦ PHÒNG DUYỆT (WAITING ROOM)
+    // ------------------------------------------------------------------------
+    let knockingRoomCode: string | null = null;
+
+    socket.on(
+      'room:knock',
+      async (
+        payload: { roomCode?: string; joinAnonymous?: boolean },
+        ack?: (res: Record<string, unknown>) => void
+      ) => {
+        if (!payload?.roomCode || !authUserId) {
+          ack?.({ ok: false, error: 'Thiếu mã phòng hoặc phiên đăng nhập.' });
+          return;
+        }
+        const roomCode = payload.roomCode.trim().toUpperCase();
+        try {
+          const [roomRows] = await pool.query<RowDataPacket[]>(
+            `SELECT id, host_id, max_members, is_locked, status, require_host_approval, allow_anonymous
+             FROM study_rooms WHERE UPPER(room_code) = ? LIMIT 1`,
+            [roomCode]
+          );
+          if (roomRows.length === 0 || String(roomRows[0].status) !== 'ACTIVE') {
+            ack?.({ ok: false, code: 'ROOM_CLOSED', error: 'Phòng học không tồn tại hoặc đã đóng.' });
+            return;
+          }
+          const roomRow = roomRows[0];
+          const roomId = Number(roomRow.id);
+
+          const [banRows] = await pool.query<RowDataPacket[]>(
+            `SELECT is_banned FROM study_room_members WHERE room_id = ? AND user_id = ? LIMIT 1`,
+            [roomId, authUserId]
+          );
+          if (banRows.length > 0 && Boolean(banRows[0].is_banned)) {
+            ack?.({ ok: false, code: 'ROOM_BANNED', error: 'Bạn đã bị chặn vào phòng học này.' });
+            return;
+          }
+          if (Boolean(roomRow.is_locked)) {
+            ack?.({ ok: false, code: 'ROOM_LOCKED', error: 'Chủ phòng hiện đang khóa phòng.' });
+            return;
+          }
+
+          const [uRows] = await pool.query<RowDataPacket[]>(
+            `SELECT u.full_name, sp.avatar_json
+             FROM users u
+             LEFT JOIN student_profiles sp ON sp.user_id = u.id
+             WHERE u.id = ? LIMIT 1`,
+            [authUserId]
+          );
+          const fullName = String(uRows[0]?.full_name || 'Thành viên KIOSTUDY');
+          const avatarJson = parseAvatarJson(uRows[0]?.avatar_json);
+          const wantAnon = Boolean(payload.joinAnonymous && Boolean(roomRow.allow_anonymous ?? true));
+
+          if (!roomKnocksMap.has(roomCode)) {
+            roomKnocksMap.set(roomCode, new Map());
+          }
+          const entry: PendingKnockEntry = {
+            userId: authUserId,
+            socketId: socket.id,
+            fullName,
+            avatarJson,
+            joinAnonymous: wantAnon,
+            requestedAt: new Date().toISOString(),
+          };
+          roomKnocksMap.get(roomCode)!.set(authUserId, entry);
+          knockingRoomCode = roomCode;
+
+          // Thông báo trực tiếp tới Chủ phòng đang online trong phòng
+          const state = studyRoomRuntimeMap.get(roomCode);
+          if (state) {
+            for (const m of state.members.values()) {
+              if (m.memberRole === 'HOST' || m.userId === state.settings.hostUserId) {
+                studyRoomNs.to(m.socketId).emit('room:knock_request', {
+                  roomCode,
+                  user_id: entry.userId,
+                  full_name: entry.fullName,
+                  avatar_json: entry.avatarJson,
+                  join_anonymous: entry.joinAnonymous,
+                  requested_at: entry.requestedAt,
+                });
+              }
+            }
+            notifyHostsOfKnocks(roomCode);
+          }
+
+          ack?.({
+            ok: true,
+            status: 'WAITING_APPROVAL',
+            message: 'Đã gõ cửa phòng học — đang chờ Chủ phòng duyệt vào...',
+          });
+        } catch (err) {
+          console.error('[study-room] room:knock error:', err);
+          ack?.({ ok: false, error: 'Không thể gửi yêu cầu gõ cửa lúc này.' });
+        }
+      }
+    );
+
+    socket.on(
+      'host:respond_knock',
+      async (
+        payload: { roomCode?: string; user_id?: number; approve?: boolean },
+        ack?: (res: Record<string, unknown>) => void
+      ) => {
+        const activeCode = (
+          payload?.roomCode ||
+          (socket.data as { activeRoomCode?: string }).activeRoomCode ||
+          joinedRoomCode ||
+          ''
+        ).toUpperCase();
+        const targetUserId = Number(payload?.user_id || 0);
+        if (!activeCode || !targetUserId || !joinedMemberId) {
+          ack?.({ ok: false, error: 'Thông tin duyệt gõ cửa không hợp lệ.' });
+          return;
+        }
+
+        const state = studyRoomRuntimeMap.get(activeCode);
+        const caller = state?.members.get(joinedMemberId);
+        if (!state || !caller) {
+          ack?.({ ok: false, error: 'Không tìm thấy trạng thái phòng học.' });
+          return;
+        }
+        const isHostOrAdmin =
+          caller.memberRole === 'HOST' ||
+          state.settings.hostUserId === authUserId ||
+          joinedUserRole === 'SUPER_ADMIN';
+        if (!isHostOrAdmin) {
+          ack?.({ ok: false, error: 'Chỉ Chủ phòng mới có quyền duyệt người vào phòng.' });
+          return;
+        }
+
+        const knocks = roomKnocksMap.get(activeCode);
+        const knock = knocks?.get(targetUserId);
+        if (knocks) {
+          knocks.delete(targetUserId);
+        }
+        notifyHostsOfKnocks(activeCode);
+
+        const approve = Boolean(payload?.approve);
+        if (!approve) {
+          if (knock) {
+            studyRoomNs.to(knock.socketId).emit('room:knock_rejected', {
+              roomCode: activeCode,
+              reason: 'Chủ phòng đã từ chối yêu cầu vào phòng.',
+            });
+          }
+          ack?.({ ok: true, approved: false });
+          return;
+        }
+
+        try {
+          const roomId = state.settings.roomId;
+          const [cntRows] = await pool.query<RowDataPacket[]>(
+            `SELECT COUNT(*) AS cnt FROM study_room_members
+             WHERE room_id = ? AND is_banned = FALSE AND kicked_at IS NULL`,
+            [roomId]
+          );
+          if (Number(cntRows[0]?.cnt || 0) >= state.settings.maxMembers) {
+            if (knock) {
+              studyRoomNs.to(knock.socketId).emit('room:knock_rejected', {
+                roomCode: activeCode,
+                reason: `Phòng đã đủ sĩ số (${state.settings.maxMembers}/${state.settings.maxMembers}).`,
+              });
+            }
+            ack?.({ ok: false, error: 'Phòng đã đủ sĩ số tối đa.' });
+            return;
+          }
+
+          let alias: string | null = null;
+          const wantAnon = Boolean(knock?.joinAnonymous && state.settings.allowAnonymous);
+          if (wantAnon) {
+            const [aliasRows] = await pool.query<RowDataPacket[]>(
+              `SELECT anonymous_alias FROM study_room_members
+               WHERE room_id = ? AND anonymous_alias IS NOT NULL`,
+              [roomId]
+            );
+            alias = generateAnonymousAlias(new Set(aliasRows.map((a) => String(a.anonymous_alias))));
+          }
+
+          await pool.query(
+            `INSERT INTO study_room_members
+               (room_id, user_id, member_role, is_anonymous, anonymous_alias, checklist_json, peer_verified_count, focused_minutes)
+             VALUES (?, ?, 'MEMBER', ?, ?, '[]', 0, 0)
+             ON DUPLICATE KEY UPDATE kicked_at = NULL, is_anonymous = VALUES(is_anonymous), anonymous_alias = COALESCE(anonymous_alias, VALUES(anonymous_alias))`,
+            [roomId, targetUserId, wantAnon, alias]
+          );
+          await pool.query(`UPDATE study_rooms SET last_empty_at = NULL WHERE id = ?`, [roomId]);
+
+          if (knock) {
+            studyRoomNs.to(knock.socketId).emit('room:knock_approved', {
+              roomCode: activeCode,
+              is_anonymous: wantAnon,
+              anonymous_alias: alias,
+            });
+          }
+
+          ack?.({ ok: true, approved: true, user_id: targetUserId });
+        } catch (err) {
+          console.error('[study-room] host:respond_knock error:', err);
+          ack?.({ ok: false, error: 'Không thể duyệt thành viên vào phòng lúc này.' });
+        }
+      }
+    );
+
     socket.on('disconnect', () => {
-      if (!joinedRoomCode || !joinedMemberId) return;
-      const state = studyRoomRuntimeMap.get(joinedRoomCode);
+      if (knockingRoomCode) {
+        const knocks = roomKnocksMap.get(knockingRoomCode);
+        if (knocks && knocks.get(authUserId)?.socketId === socket.id) {
+          knocks.delete(authUserId);
+          notifyHostsOfKnocks(knockingRoomCode);
+        }
+      }
+
+      const activeCode =
+        (socket.data as { activeRoomCode?: string }).activeRoomCode || joinedRoomCode;
+      if (!activeCode || !joinedMemberId) return;
+      const state = studyRoomRuntimeMap.get(activeCode);
       if (!state) return;
       const leaving = state.members.get(joinedMemberId);
       if (!leaving || leaving.socketId !== socket.id) return;
 
       const wasHost = leaving.memberRole === 'HOST';
       state.members.delete(joinedMemberId);
-      broadcastStudyRoomState(joinedRoomCode);
+      broadcastStudyRoomState(activeCode);
+
+      // Nếu là thành viên cuối cùng rời phòng PRIVATE -> đánh dấu last_empty_at để tự đóng sau 15 phút
+      if (state.members.size === 0 && state.settings.visibility === 'PRIVATE') {
+        void pool
+          .query(
+            `UPDATE study_rooms SET last_empty_at = NOW() WHERE id = ? AND status = 'ACTIVE'`,
+            [state.settings.roomId]
+          )
+          .catch(() => undefined);
+      }
 
       // Nếu Host mất kết nối quá 45s và vẫn còn thành viên khác -> tự bàn giao quyền Host
       if (wasHost && state.members.size > 0) {
-        scheduleAutoHostTransfer(joinedRoomCode, joinedMemberId);
+        scheduleAutoHostTransfer(activeCode, joinedMemberId);
       }
     });
   });
@@ -1724,6 +2058,7 @@ export function initRealtimeServer(server: HttpServer): {
         content: q.content,
         options_json: q.options_json,
         skill_tag: q.skill_tag,
+        media: q.media || [],
       },
     });
 
@@ -1853,6 +2188,8 @@ export function initRealtimeServer(server: HttpServer): {
           p.answeredQuestions = {};
         }
 
+        const arenaMediaMap = await fetchQuestionMediaMap(qRows.map((q) => Number(q.id)));
+
         state.status = 'LIVE';
         state.currentQuestionIndex = -1;
         state.questionDurationSec = Math.max(8, Math.min(60, Number(payload.questionDurationSec || 20)));
@@ -1864,6 +2201,7 @@ export function initRealtimeServer(server: HttpServer): {
           correct_answer: String(q.correct_answer),
           explanation: q.explanation ? String(q.explanation) : null,
           skill_tag: q.skill_tag ? String(q.skill_tag) : null,
+          media: arenaMediaMap.get(Number(q.id)) || [],
         }));
 
         await pool.query(
@@ -1988,7 +2326,25 @@ export function initRealtimeServer(server: HttpServer): {
     }
   });
 
+  // Tác vụ định kỳ mỗi 5 phút: tự đóng gọn phòng học RIÊNG TƯ đã trống người quá 15 phút
+  const privateRoomCleanupInterval = setInterval(async () => {
+    try {
+      await pool.query(
+        `UPDATE study_rooms
+         SET status = 'CLOSED', closed_at = NOW()
+         WHERE visibility = 'PRIVATE'
+           AND status = 'ACTIVE'
+           AND last_empty_at IS NOT NULL
+           AND last_empty_at < DATE_SUB(NOW(), INTERVAL 15 MINUTE)`
+      );
+    } catch {
+      // Ignore transient cleanup error
+    }
+  }, 5 * 60 * 1000);
+  privateRoomCleanupInterval.unref();
+
   async function closeRealtime() {
+    clearInterval(privateRoomCleanupInterval);
     for (const timer of arenaTimers.values()) {
       clearTimeout(timer);
     }
@@ -2001,6 +2357,7 @@ export function initRealtimeServer(server: HttpServer): {
       activeMiniGameManager?.clearRoomGame(code);
     }
     studyRoomRuntimeMap.clear();
+    roomKnocksMap.clear();
     activeMiniGameManager = null;
     activeStudyRoomNs = null;
     activeContractChatNs = null;

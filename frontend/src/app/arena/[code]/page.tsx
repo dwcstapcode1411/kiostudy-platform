@@ -24,8 +24,14 @@ import { useAuth, type AvatarConfig } from '@/contexts/AuthContext';
 import RoleGuard from '@/components/RoleGuard';
 import AvatarSvg from '@/components/AvatarSvg';
 import RichContent from '@/components/RichContent';
+import QuestionMediaGallery, {
+  type QuestionMediaItem,
+  type QuestionMediaSlot,
+} from '@/components/curriculum/QuestionMediaGallery';
 import RankBadge, { type ArenaTierInfo } from '@/components/arena/RankBadge';
 import { WildlifeMascot } from '@/components/theme/WildlifeTheme';
+
+const ARENA_OPTION_SLOTS: QuestionMediaSlot[] = ['OPTION_A', 'OPTION_B', 'OPTION_C', 'OPTION_D'];
 
 interface LeaderboardRow {
   rank: number;
@@ -57,6 +63,7 @@ interface ActiveQuestionPayload {
     content: string;
     options_json: string[] | null;
     skill_tag: string | null;
+    media?: QuestionMediaItem[];
   };
 }
 
@@ -323,6 +330,7 @@ function ArenaRoomPageContent() {
 
             <div className="text-lg font-extrabold leading-relaxed text-slate-900 sm:text-xl">
               <RichContent content={activeQ.question.content} />
+              <QuestionMediaGallery media={activeQ.question.media} slot="QUESTION" />
             </div>
 
             {activeQ.question.question_type === 'SHORT_ANSWER' ? (
@@ -357,6 +365,13 @@ function ArenaRoomPageContent() {
                     }`}
                   >
                     <RichContent inline content={opt} className="text-inherit" />
+                    {idx < ARENA_OPTION_SLOTS.length && (
+                      <QuestionMediaGallery
+                        media={activeQ.question.media}
+                        slot={ARENA_OPTION_SLOTS[idx]}
+                        compact
+                      />
+                    )}
                   </button>
                 ))}
               </div>

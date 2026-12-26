@@ -63,6 +63,7 @@ interface StudyRoomItem {
   visibility: 'PUBLIC' | 'FRIENDS_SCHOOL' | 'PRIVATE';
   has_password: boolean;
   is_locked: boolean;
+  require_host_approval?: boolean;
   room_mode: 'STRICT_FOCUS' | 'OPEN_DISCUSSION';
   allow_camera: boolean;
   allow_mic: boolean;
@@ -84,6 +85,7 @@ function SocialPageContent() {
 
   const [subjects, setSubjects] = useState<SubjectOption[]>([]);
   const [rooms, setRooms] = useState<StudyRoomItem[]>([]);
+  const [privateRooms, setPrivateRooms] = useState<StudyRoomItem[]>([]);
   const [matches, setMatches] = useState<MatchedPeer[]>([]);
   const [myGapProfile, setMyGapProfile] = useState<{
     concept_gap_pct: number;
@@ -106,6 +108,7 @@ function SocialPageContent() {
   const [maxMembers, setMaxMembers] = useState<number>(8);
   const [visibility, setVisibility] = useState<'PUBLIC' | 'FRIENDS_SCHOOL' | 'PRIVATE'>('PUBLIC');
   const [roomPassword, setRoomPassword] = useState('');
+  const [requireHostApproval, setRequireHostApproval] = useState(false);
   const [roomMode, setRoomMode] = useState<'STRICT_FOCUS' | 'OPEN_DISCUSSION'>('STRICT_FOCUS');
   const [allowCamera, setAllowCamera] = useState(true);
   const [allowMic, setAllowMic] = useState(true);
@@ -127,8 +130,12 @@ function SocialPageContent() {
   const loadRooms = useCallback(async () => {
     if (!user) return;
     try {
-      const res = await apiFetch<{ rooms: StudyRoomItem[] }>('/api/social/rooms');
-      setRooms(res.rooms || []);
+      const [pubRes, privRes] = await Promise.all([
+        apiFetch<{ rooms: StudyRoomItem[] }>('/api/social/rooms'),
+        apiFetch<{ rooms: StudyRoomItem[] }>('/api/social/rooms?scope=my_private'),
+      ]);
+      setRooms(pubRes.rooms || []);
+      setPrivateRooms(privRes.rooms || []);
     } catch {
       // ignore
     }
@@ -232,6 +239,7 @@ function SocialPageContent() {
           max_media_slots: Math.min(6, effectiveMax),
           visibility,
           room_password: visibility === 'PRIVATE' && roomPassword.trim() ? roomPassword.trim() : null,
+          require_host_approval: visibility === 'PRIVATE' ? requireHostApproval : false,
           room_mode: roomMode,
           allow_camera: allowCamera,
           allow_mic: allowMic,
@@ -252,8 +260,7 @@ function SocialPageContent() {
   async function handleJoinRoomCard(room: StudyRoomItem) {
     void roomAudioEngine.unlockAudio();
     const wantAnon = Boolean(room.allow_anonymous && anonPrefByRoom[room.room_code]);
-    if (room.has_password) {
-      // Điều hướng thẳng sang trang phòng để hiện hộp thoại nhập mật khẩu
+    if (room.has_password && room.visibility !== 'PRIVATE') {
       router.push(`/social/room/${room.room_code}${wantAnon ? '?anon=1' : ''}`);
       return;
     }
@@ -261,16 +268,25 @@ function SocialPageContent() {
     setJoiningRoomCode(room.room_code);
     setNotice(null);
     try {
-      const res = await apiFetch<{ message: string; room_code: string }>(
+      const res = await apiFetch<{ status?: string; message: string; room_code: string }>(
         `/api/social/rooms/${room.room_code}/join`,
         {
           method: 'POST',
           body: { join_anonymous: wantAnon },
         }
       );
+      if (res.status === 'WAITING_APPROVAL') {
+        toast.info(res.message);
+        router.push(`/social/room/${res.room_code}?waiting=1${wantAnon ? '&anon=1' : ''}`);
+        return;
+      }
       toast.success(res.message);
       router.push(`/social/room/${res.room_code}`);
     } catch (err) {
+      if (err instanceof ApiError && err.code === 'INVALID_ROOM_PASSWORD') {
+        router.push(`/social/room/${room.room_code}${wantAnon ? '?anon=1' : ''}`);
+        return;
+      }
       const msg = err instanceof ApiError ? err.message : 'Không thể vào phòng học.';
       setNotice(msg);
       toast.error(msg);
@@ -288,7 +304,7 @@ function SocialPageContent() {
     setJoiningRoomCode(cleanCode);
     setNotice(null);
     try {
-      const res = await apiFetch<{ message: string; room_code: string }>(
+      const res = await apiFetch<{ status?: string; message: string; room_code: string }>(
         `/api/social/rooms/${cleanCode}/join`,
         {
           method: 'POST',
@@ -298,6 +314,13 @@ function SocialPageContent() {
           },
         }
       );
+      if (res.status === 'WAITING_APPROVAL') {
+        toast.info(res.message);
+        router.push(
+          `/social/room/${res.room_code}?waiting=1${joinCodeAnonymous ? '&anon=1' : ''}`
+        );
+        return;
+      }
       toast.success(res.message);
       router.push(`/social/room/${res.room_code}`);
     } catch (err) {
@@ -719,17 +742,36 @@ function SocialPageContent() {
               </div>
 
               {visibility === 'PRIVATE' && (
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                    Mật khẩu phòng (tùy chọn)
+                <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5">
+                  <div>
+                    <label className="mb-1 block text-xs font-extrabold text-amber-950">
+                      Mật khẩu phòng (tùy chọn)
+                    </label>
+                    <input
+                      type="password"
+                      value={roomPassword}
+                      onChange={(e) => setRoomPassword(e.target.value)}
+                      placeholder="Để trống nếu chỉ cần mã phòng 6 ký tự"
+                      className="w-full rounded-xl border border-amber-300 bg-white px-3.5 py-2 text-sm text-slate-900"
+                    />
+                  </div>
+                  <label className="flex cursor-pointer items-start gap-2.5 text-xs font-bold text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={requireHostApproval}
+                      onChange={(e) => setRequireHostApproval(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded accent-[#1B3142]"
+                    />
+                    <span>
+                      Bật <strong>Gõ cửa chờ duyệt (Waiting Room)</strong> — Khách nhập mã phải chờ
+                      bạn chấp nhận mới được vào phòng
+                    </span>
                   </label>
-                  <input
-                    type="password"
-                    value={roomPassword}
-                    onChange={(e) => setRoomPassword(e.target.value)}
-                    placeholder="Để trống nếu chỉ cần mã phòng 6 ký tự"
-                    className="w-full rounded-xl border border-amber-300 bg-amber-50/40 px-3.5 py-2 text-sm text-slate-900"
-                  />
+                  <p className="text-[11px] font-medium leading-relaxed text-amber-900">
+                    🔒 Phòng Riêng tư <strong>hoàn toàn tàng hình</strong> khỏi danh sách công khai.
+                    Bạn học thân được mời 1 chạm sẽ vào thẳng; phòng tự đóng sau 15 phút nếu trống
+                    người.
+                  </p>
                 </div>
               )}
 
@@ -814,142 +856,207 @@ function SocialPageContent() {
               </button>
             </form>
 
-            {/* Danh sách phòng đang mở */}
-            <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
-              <div className="flex items-center justify-between">
-                <h2 className="text-lg font-extrabold text-slate-900">
-                  Các phòng học đang mở ({rooms.length})
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => void loadRooms()}
-                  className="text-xs font-bold text-indigo-600 hover:underline"
-                >
-                  Làm mới
-                </button>
-              </div>
-
-              {rooms.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
-                  Chưa có phòng học nào đang mở. Hãy tạo phòng đầu tiên bên trái!
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {rooms.map((r) => {
-                    const count = r.active_member_count ?? r.member_count ?? 0;
-                    const isFull = count >= r.max_members;
-                    const anonOn = Boolean(anonPrefByRoom[r.room_code]);
-
-                    return (
-                      <div
-                        key={r.id}
-                        className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 transition hover:border-sky-300 hover:bg-white"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-3">
+            {/* Danh sách phòng đang mở + Phòng riêng tư của tôi */}
+            <div className="space-y-5 lg:col-span-7">
+              {privateRooms.length > 0 && (
+                <div className="space-y-3 rounded-3xl border-2 border-amber-200 bg-amber-50/40 p-5 shadow-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
+                      <Lock className="h-4 w-4 text-amber-700" />
+                      Phòng riêng tư của tôi ({privateRooms.length})
+                    </h2>
+                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-900">
+                      Ẩn khỏi công khai
+                    </span>
+                  </div>
+                  <div className="space-y-2.5">
+                    {privateRooms.map((r) => {
+                      const count = r.active_member_count ?? r.member_count ?? 0;
+                      return (
+                        <div
+                          key={r.id}
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-white p-3.5 shadow-sm"
+                        >
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="rounded-lg bg-[#1B3142] px-2 py-0.5 font-mono text-[11px] font-extrabold text-white">
                                 {r.room_code}
                               </span>
-                              <span
-                                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                                  isFull
-                                    ? 'bg-rose-100 text-rose-800'
-                                    : 'bg-emerald-100 text-emerald-800'
-                                }`}
-                              >
-                                <Users className="h-3 w-3" />
-                                {count}/{r.max_members}
+                              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
+                                Riêng tư
                               </span>
-                              <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700 ring-1 ring-slate-200">
-                                {r.visibility === 'FRIENDS_SCHOOL' ? (
-                                  <>
-                                    <Shield className="h-3 w-3 text-indigo-600" /> Bạn thân &amp; Trường
-                                  </>
-                                ) : (
-                                  <>
-                                    <Globe className="h-3 w-3 text-sky-600" /> Công khai
-                                  </>
-                                )}
-                              </span>
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                                  r.room_mode === 'OPEN_DISCUSSION'
-                                    ? 'bg-amber-100 text-amber-900'
-                                    : 'bg-sky-100 text-sky-900'
-                                }`}
-                              >
-                                {r.room_mode === 'OPEN_DISCUSSION'
-                                  ? 'Thảo luận mở'
-                                  : 'Tập trung nghiêm túc'}
-                              </span>
-                              {r.is_locked && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-rose-800">
-                                  <Lock className="h-3 w-3" /> Đang khóa
+                              {r.require_host_approval && (
+                                <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-extrabold text-indigo-800">
+                                  Gõ cửa duyệt
                                 </span>
                               )}
                               {r.has_password && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
                                   <KeyRound className="h-3 w-3" /> Có mật khẩu
                                 </span>
                               )}
-                              {r.allow_break_games && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-extrabold text-indigo-800">
-                                  <Gamepad2 className="h-3 w-3" /> 4 Mini-game
-                                </span>
-                              )}
+                              <span className="text-[11px] font-bold text-emerald-700">
+                                {count}/{r.max_members} người
+                              </span>
                             </div>
-
-                            <h3 className="mt-1.5 text-sm font-extrabold text-slate-900">
+                            <h3 className="mt-1 truncate text-sm font-extrabold text-slate-900">
                               {r.title}
                             </h3>
-                            <p className="text-xs font-medium text-slate-600">
+                            <p className="text-[11px] font-medium text-slate-500">
                               Chủ phòng: {r.host_name} · Pomodoro {r.pomodoro_work_min}/
                               {r.pomodoro_break_min} phút
                             </p>
                           </div>
-
-                          <div className="flex flex-col items-end gap-2">
-                            <button
-                              type="button"
-                              disabled={joiningRoomCode === r.room_code || (isFull && !r.has_password)}
-                              onClick={() => void handleJoinRoomCard(r)}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B7A14] px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-600"
-                            >
-                              <span>
-                                {joiningRoomCode === r.room_code
-                                  ? 'Đang vào...'
-                                  : isFull
-                                    ? 'Đã đủ người'
-                                    : 'Vào phòng'}
-                              </span>
-                              <ArrowRight className="h-3.5 w-3.5" />
-                            </button>
-
-                            {r.allow_anonymous && (
-                              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-indigo-800">
-                                <input
-                                  type="checkbox"
-                                  checked={anonOn}
-                                  onChange={(e) =>
-                                    setAnonPrefByRoom((prev) => ({
-                                      ...prev,
-                                      [r.room_code]: e.target.checked,
-                                    }))
-                                  }
-                                  className="h-3.5 w-3.5 accent-indigo-600"
-                                />
-                                <EyeOff className="h-3 w-3" />
-                                <span>Vào ở chế độ Ẩn danh</span>
-                              </label>
-                            )}
-                          </div>
+                          <Link
+                            href={`/social/room/${r.room_code}`}
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#1B3142] px-4 py-2 text-xs font-extrabold text-white hover:bg-slate-800"
+                          >
+                            <span>Mở phòng</span>
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </Link>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
               )}
+
+              <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-extrabold text-slate-900">
+                    Các phòng học công khai đang mở ({rooms.length})
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => void loadRooms()}
+                    className="text-xs font-bold text-indigo-600 hover:underline"
+                  >
+                    Làm mới
+                  </button>
+                </div>
+
+                {rooms.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+                    Chưa có phòng học công khai nào đang mở. Hãy tạo phòng đầu tiên bên trái!
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {rooms.map((r) => {
+                      const count = r.active_member_count ?? r.member_count ?? 0;
+                      const isFull = count >= r.max_members;
+                      const anonOn = Boolean(anonPrefByRoom[r.room_code]);
+
+                      return (
+                        <div
+                          key={r.id}
+                          className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 transition hover:border-sky-300 hover:bg-white"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="rounded-lg bg-[#1B3142] px-2 py-0.5 font-mono text-[11px] font-extrabold text-white">
+                                  {r.room_code}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                                    isFull
+                                      ? 'bg-rose-100 text-rose-800'
+                                      : 'bg-emerald-100 text-emerald-800'
+                                  }`}
+                                >
+                                  <Users className="h-3 w-3" />
+                                  {count}/{r.max_members}
+                                </span>
+                                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700 ring-1 ring-slate-200">
+                                  {r.visibility === 'FRIENDS_SCHOOL' ? (
+                                    <>
+                                      <Shield className="h-3 w-3 text-indigo-600" /> Bạn thân &amp; Trường
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Globe className="h-3 w-3 text-sky-600" /> Công khai
+                                    </>
+                                  )}
+                                </span>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                                    r.room_mode === 'OPEN_DISCUSSION'
+                                      ? 'bg-amber-100 text-amber-900'
+                                      : 'bg-sky-100 text-sky-900'
+                                  }`}
+                                >
+                                  {r.room_mode === 'OPEN_DISCUSSION'
+                                    ? 'Thảo luận mở'
+                                    : 'Tập trung nghiêm túc'}
+                                </span>
+                                {r.is_locked && (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-rose-800">
+                                    <Lock className="h-3 w-3" /> Đang khóa
+                                  </span>
+                                )}
+                                {r.has_password && (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
+                                    <KeyRound className="h-3 w-3" /> Có mật khẩu
+                                  </span>
+                                )}
+                                {r.allow_break_games && (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-extrabold text-indigo-800">
+                                    <Gamepad2 className="h-3 w-3" /> 4 Mini-game
+                                  </span>
+                                )}
+                              </div>
+
+                              <h3 className="mt-1.5 text-sm font-extrabold text-slate-900">
+                                {r.title}
+                              </h3>
+                              <p className="text-xs font-medium text-slate-600">
+                                Chủ phòng: {r.host_name} · Pomodoro {r.pomodoro_work_min}/
+                                {r.pomodoro_break_min} phút
+                              </p>
+                            </div>
+
+                            <div className="flex flex-col items-end gap-2">
+                              <button
+                                type="button"
+                                disabled={joiningRoomCode === r.room_code || (isFull && !r.has_password)}
+                                onClick={() => void handleJoinRoomCard(r)}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B7A14] px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-600"
+                              >
+                                <span>
+                                  {joiningRoomCode === r.room_code
+                                    ? 'Đang vào...'
+                                    : isFull
+                                      ? 'Đã đủ người'
+                                      : 'Vào phòng'}
+                                </span>
+                                <ArrowRight className="h-3.5 w-3.5" />
+                              </button>
+
+                              {r.allow_anonymous && (
+                                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-indigo-800">
+                                  <input
+                                    type="checkbox"
+                                    checked={anonOn}
+                                    onChange={(e) =>
+                                      setAnonPrefByRoom((prev) => ({
+                                        ...prev,
+                                        [r.room_code]: e.target.checked,
+                                      }))
+                                    }
+                                    className="h-3.5 w-3.5 accent-indigo-600"
+                                  />
+                                  <EyeOff className="h-3 w-3" />
+                                  <span>Vào ở chế độ Ẩn danh</span>
+                                </label>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </section>
         </>

@@ -11,6 +11,7 @@ import {
   Edit3,
   FileCheck2,
   Filter,
+  Image as ImageIcon,
   Lock,
   ScanLine,
   Search,
@@ -63,6 +64,7 @@ interface ExamItem {
   subject_code: string;
   subject_name: string;
   question_count: number;
+  media_count?: number;
   is_verified?: boolean;
   is_owner?: boolean;
   locked: boolean;
@@ -410,6 +412,11 @@ function CurriculumContent() {
                       <span className="rounded-full bg-[#1B3142]/10 px-2.5 py-0.5 text-[10px] font-extrabold text-[#1B3142]">
                         {exam.exam_category}
                       </span>
+                      {(exam.media_count ?? 0) > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-extrabold text-sky-900">
+                          <ImageIcon className="h-3 w-3" /> {exam.media_count} hình
+                        </span>
+                      )}
                     </div>
 
                     {exam.locked ? (

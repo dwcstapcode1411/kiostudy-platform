@@ -133,11 +133,16 @@ export async function recordBuddyStudyFromPomodoro(
   focusedMinutesDelta: number
 ): Promise<{ updated_pairs: number; milestone_xp: number }> {
   if (focusedMinutesDelta < 25) return { updated_pairs: 0, milestone_xp: 0 };
+  // Chống farm XP 1 mình (đặc biệt trong phòng Riêng tư): bắt buộc có ít nhất 1 bạn khác trong phòng
+  const otherDistinctIds = Array.from(new Set(roomMemberIds.filter((id) => id !== userId)));
+  if (otherDistinctIds.length === 0) return { updated_pairs: 0, milestone_xp: 0 };
+
   const friendIds = await getAcceptedFriendIds(userId);
   if (friendIds.length === 0) return { updated_pairs: 0, milestone_xp: 0 };
 
   const friendSet = new Set(friendIds);
-  const peersInRoom = roomMemberIds.filter((id) => id !== userId && friendSet.has(id));
+  const peersInRoom = otherDistinctIds.filter((id) => friendSet.has(id));
+  if (peersInRoom.length === 0) return { updated_pairs: 0, milestone_xp: 0 };
   let updatedPairs = 0;
   let totalMilestoneXp = 0;
 

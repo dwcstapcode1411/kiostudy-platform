@@ -100,6 +100,8 @@ export interface ScanExamInput {
   grade_level?: number;
   subject_code?: string;
   exam_title_hint?: string;
+  batch_page_from?: number;
+  batch_page_to?: number;
 }
 
 export interface ScannedQuestionItem {
@@ -110,6 +112,9 @@ export interface ScannedQuestionItem {
   explanation: string;
   skill_tag: string;
   ai_solved?: boolean;
+  needs_image?: boolean;
+  image_hint?: string | null;
+  source_page_number?: number;
 }
 
 export interface ScanExamOutput {
@@ -749,12 +754,17 @@ QUY TẮC BẮT BUỘC VỀ CÔNG THỨC TOÁN / LÝ / HÓA (KATEX):
 7. Chỉ trả về JSON hợp lệ theo schema, không thêm markdown thừa.
 `.trim();
 
+    const batchPageFrom = Math.max(1, Number(input.batch_page_from || 1));
+    const batchPageTo = Math.max(batchPageFrom, Number(input.batch_page_to || batchPageFrom));
+    const visualCueRegex =
+      /(hình\s*(vẽ|bên|sau|dưới|trên|\d+)|đồ\s*thị\s*(bên|sau|hàm\s*số|dưới)|bảng\s*(số\s*liệu|biến\s*thiên|sau|bên)|mạch\s*điện|sơ\s*đồ|biểu\s*đồ|lược\s*đồ|bản\s*đồ|như\s*hình)/i;
+
     const prompt = `
-Hãy số hóa đề thi sau thành bộ đề luyện thi KIOSTUDY:
+Hãy số hóa đề thi sau thành bộ đề luyện thi KIOSTUDY (đang xử lý khoảng trang gốc: Trang ${batchPageFrom} đến Trang ${batchPageTo}):
 ${input.exam_title_hint ? `- Gợi ý tiêu đề: ${input.exam_title_hint}` : ''}
 ${input.grade_level ? `- Gợi ý khối lớp: Lớp ${input.grade_level}` : ''}
 ${input.subject_code ? `- Gợi ý mã môn: ${input.subject_code}` : ''}
-${input.raw_text ? `\nNội dung văn bản đề thi:\n"""\n${input.raw_text.slice(0, 12000)}\n"""` : '\n(Đề thi nằm trong các ảnh/PDF đính kèm)'}
+${input.raw_text ? `\nNội dung văn bản đề thi:\n"""\n${input.raw_text.slice(0, 14000)}\n"""` : '\n(Đề thi nằm trong các ảnh/PDF đính kèm)'}
 
 Trả về JSON đúng cấu trúc sau:
 {
@@ -771,7 +781,10 @@ Trả về JSON đúng cấu trúc sau:
       "correct_answer": "Phương án 1",
       "explanation": "Lời giải ngắn gọn từng bước",
       "skill_tag": "Tên chuyên đề/kỹ năng",
-      "ai_solved": true
+      "ai_solved": true,
+      "needs_image": false,
+      "image_hint": null,
+      "source_page_number": ${batchPageFrom}
     }
   ]
 }
@@ -781,6 +794,7 @@ Lưu ý:
 - exam_category chọn trong: MIDTERM, FINAL, GRADE10, THPTQG, HSG.
 - Với TRUE_FALSE, options là ["Đúng", "Sai"] và correct_answer là "Đúng" hoặc "Sai".
 - Với SHORT_ANSWER, options là [] và correct_answer là đáp án ngắn gọn.
+- Đặt "needs_image": true nếu câu hỏi nhắc tới hình vẽ, đồ thị, bảng số liệu, mạch điện, sơ đồ, biểu đồ; kèm "image_hint" mô tả ngắn hình cần cắt (VD: "Đồ thị hàm số y = ax^3 + bx^2 + cx + d") và "source_page_number" là số trang gốc (nằm trong ${batchPageFrom}..${batchPageTo}) chứa câu hỏi đó.
 `.trim();
 
     const geminiRes = await this.callGeminiJson<ScanExamOutput>(
@@ -822,9 +836,17 @@ Lưu ý:
           if (!correct) {
             correct = qType === 'TRUE_FALSE' ? 'Đúng' : options[0] || 'Đang cập nhật';
           }
+          const cleanContent = normalizeExamLatex(String(q.content));
+          const detectedVisual = visualCueRegex.test(cleanContent);
+          const needsImage = Boolean(q.needs_image) || detectedVisual;
+          const rawPage = Number(q.source_page_number);
+          const sourcePageNumber =
+            Number.isFinite(rawPage) && rawPage >= batchPageFrom && rawPage <= batchPageTo
+              ? Math.round(rawPage)
+              : batchPageFrom;
           return {
             question_type: qType,
-            content: normalizeExamLatex(String(q.content)),
+            content: cleanContent,
             options,
             correct_answer: correct,
             explanation: normalizeExamLatex(
@@ -832,6 +854,13 @@ Lưu ý:
             ),
             skill_tag: String(q.skill_tag || 'Tổng hợp').trim().slice(0, 100),
             ai_solved: Boolean(q.ai_solved),
+            needs_image: needsImage,
+            image_hint: needsImage
+              ? String(q.image_hint || 'Hình vẽ / đồ thị minh họa của câu hỏi trong đề gốc')
+                  .trim()
+                  .slice(0, 200)
+              : null,
+            source_page_number: sourcePageNumber,
           };
         });
 
@@ -862,30 +891,38 @@ Lưu ý:
 
       for (const blk of blocks.slice(0, 25)) {
         const optMatches = blk.match(/(?:^|\n|\s)([A-D])\.\s*([^\n]+)/g);
+        const cleanBlk = blk.replace(/---\s*\[Trang\s*\d+\]\s*---/g, '').trim();
+        const needsImage = visualCueRegex.test(cleanBlk);
         if (optMatches && optMatches.length >= 2) {
-          const firstIdx = blk.search(/(?:^|\n|\s)A\.\s*/);
-          const stem = firstIdx > 0 ? blk.slice(0, firstIdx).trim() : blk.split('\n')[0].trim();
+          const firstIdx = cleanBlk.search(/(?:^|\n|\s)A\.\s*/);
+          const stem = firstIdx > 0 ? cleanBlk.slice(0, firstIdx).trim() : cleanBlk.split('\n')[0].trim();
           const options = optMatches.map((m) => normalizeExamLatex(m.replace(/^\s*[A-D]\.\s*/, '').trim()));
-          const ansMatch = blk.match(/(?:Đáp án|Key|Answer)\s*[:\-]?\s*([A-D])/i);
+          const ansMatch = cleanBlk.match(/(?:Đáp án|Key|Answer)\s*[:\-]?\s*([A-D])/i);
           const ansIdx = ansMatch ? ['A', 'B', 'C', 'D'].indexOf(ansMatch[1].toUpperCase()) : 0;
           fallbackQuestions.push({
             question_type: 'MCQ',
-            content: normalizeExamLatex(stem || blk.slice(0, 200)),
+            content: normalizeExamLatex(stem || cleanBlk.slice(0, 200)),
             options,
             correct_answer: options[Math.max(0, ansIdx)] || options[0],
             explanation: 'Được bóc tách tự động từ văn bản đề thi — vui lòng rà soát lại đáp án.',
             skill_tag: 'Tự bóc tách',
             ai_solved: !ansMatch,
+            needs_image: needsImage,
+            image_hint: needsImage ? 'Cắt hoặc chọn hình minh họa tương ứng từ đề gốc' : null,
+            source_page_number: batchPageFrom,
           });
         } else {
           fallbackQuestions.push({
             question_type: 'SHORT_ANSWER',
-            content: normalizeExamLatex(blk.slice(0, 500)),
+            content: normalizeExamLatex(cleanBlk.slice(0, 500)),
             options: [],
             correct_answer: 'Đang cập nhật',
             explanation: 'Vui lòng điền đáp án chuẩn trước khi lưu bộ đề.',
             skill_tag: 'Tự luận / Trả lời ngắn',
             ai_solved: true,
+            needs_image: needsImage,
+            image_hint: needsImage ? 'Cắt hoặc chọn hình minh họa tương ứng từ đề gốc' : null,
+            source_page_number: batchPageFrom,
           });
         }
       }

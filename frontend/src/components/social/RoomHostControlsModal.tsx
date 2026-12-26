@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Crown, Lock, Settings, Shield, Trash2, Unlock, X } from 'lucide-react';
+import { Crown, KeyRound, Lock, RefreshCw, Settings, Shield, Trash2, Unlock, X } from 'lucide-react';
 
 export interface RoomSettingsState {
   is_locked: boolean;
+  require_host_approval: boolean;
   max_members: number;
   max_media_slots: number;
   room_mode: 'STRICT_FOCUS' | 'OPEN_DISCUSSION';
@@ -25,6 +26,8 @@ export interface HostTransferCandidate {
 interface RoomHostControlsModalProps {
   open: boolean;
   initialTab?: 'settings' | 'transfer';
+  roomCode?: string;
+  visibility?: 'PUBLIC' | 'FRIENDS_SCHOOL' | 'PRIVATE';
   settings: RoomSettingsState;
   candidates: HostTransferCandidate[];
   myMemberId: number | null;
@@ -32,12 +35,15 @@ interface RoomHostControlsModalProps {
   onClose: () => void;
   onSaveSettings: (next: RoomSettingsState) => Promise<void>;
   onTransferHost: (targetMemberId: number) => Promise<void>;
+  onRequestRegenerateCode?: () => void;
   onRequestDeleteRoom: () => void;
 }
 
 export default function RoomHostControlsModal({
   open,
   initialTab = 'settings',
+  roomCode,
+  visibility,
   settings,
   candidates,
   myMemberId,
@@ -45,6 +51,7 @@ export default function RoomHostControlsModal({
   onClose,
   onSaveSettings,
   onTransferHost,
+  onRequestRegenerateCode,
   onRequestDeleteRoom,
 }: RoomHostControlsModalProps) {
   const [tab, setTab] = useState<'settings' | 'transfer'>(initialTab);
@@ -201,6 +208,11 @@ export default function RoomHostControlsModal({
               <div className="space-y-2">
                 {[
                   {
+                    key: 'require_host_approval' as const,
+                    label: 'Bật chế độ Gõ cửa chờ duyệt (Waiting Room)',
+                    desc: 'Người lạ nhập mã phải chờ bạn chấp nhận mới được vào phòng (Bạn thân có vé mời vẫn vào thẳng)',
+                  },
+                  {
                     key: 'allow_camera' as const,
                     label: 'Cho phép bật Camera',
                     desc: 'Thành viên không ẩn danh được bật Cam bàn học (tối đa 6 slot)',
@@ -245,6 +257,38 @@ export default function RoomHostControlsModal({
                   </label>
                 ))}
               </div>
+
+              {/* Đổi mã phòng mới tức thì */}
+              {onRequestRegenerateCode && (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-950">
+                        <KeyRound className="h-3.5 w-3.5 text-amber-700" />
+                        <span>
+                          Đổi mã phòng mới {roomCode ? `(Hiện tại: ${roomCode})` : ''}
+                          {visibility === 'PRIVATE' ? ' · Phòng Riêng tư' : ''}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-amber-900/90">
+                        Vô hiệu hóa ngay mã phòng &amp; lời mời cũ bị lộ; các bạn đang ngồi trong
+                        phòng không bị gián đoạn.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onRequestRegenerateCode();
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-amber-700"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Đổi mã mới
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Vùng nguy hiểm: Giải tán phòng */}
               <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3.5">

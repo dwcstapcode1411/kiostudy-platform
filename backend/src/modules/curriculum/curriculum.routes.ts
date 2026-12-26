@@ -14,29 +14,124 @@ import {
   isTierLocked,
 } from '../../utils/studentStats';
 import { advanceCoopQuests, recordBuddyStudyFromExam } from '../../utils/coopRewards';
-import { aiTutorProvider } from '../ai-engine/aiProvider';
+import { aiTutorProvider, ScannedQuestionItem } from '../ai-engine/aiProvider';
+import { getDailyAiQuotaStatus } from '../ai-engine/aiService';
+import {
+  buildExamScanBatches,
+  ExamDocumentError,
+  inspectExamInput,
+  validatePageRange,
+} from '../ai-engine/examDocumentParser';
+import {
+  fetchQuestionMediaMap,
+  insertQuestionMediaAttachments,
+  isSafeHttpsUrl,
+  isValidQuestionMediaSlot,
+  MAX_IMAGES_PER_SLOT,
+  MAX_QUESTION_MEDIA_BYTES,
+  QUESTION_MEDIA_SLOTS,
+} from '../../utils/questionMedia';
 import { normalizeExamLatex } from '../../utils/latex';
 import { sendNotification } from '../../utils/notify';
 
 const router = Router();
 
-// Bắt buộc đăng nhập cho toàn bộ phân hệ Kho học liệu & Luyện thi
+// GET /api/curriculum/media/:mediaId — Trả ảnh nhị phân minh họa câu hỏi (đặt trước authenticateJWT để thẻ <img> trình duyệt nạp mượt với Cache-Control)
+router.get('/media/:mediaId', async (req: Request, res: Response): Promise<void> => {
+  const mediaId = Number(req.params.mediaId);
+  if (!Number.isInteger(mediaId) || mediaId <= 0) {
+    res.status(400).json({ error: 'Mã hình ảnh không hợp lệ.' });
+    return;
+  }
+
+  try {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT id, mime_type, file_data, external_url
+       FROM question_media
+       WHERE id = ?
+       LIMIT 1`,
+      [mediaId]
+    );
+    if (rows.length === 0) {
+      res.status(404).json({ error: 'Không tìm thấy hình ảnh minh họa.' });
+      return;
+    }
+
+    const row = rows[0];
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+
+    if (row.file_data && Buffer.isBuffer(row.file_data)) {
+      res.setHeader('Content-Type', String(row.mime_type || 'image/webp'));
+      res.status(200).send(row.file_data);
+      return;
+    }
+    if (row.external_url && isSafeHttpsUrl(String(row.external_url))) {
+      res.redirect(302, String(row.external_url));
+      return;
+    }
+
+    res.status(404).json({ error: 'Dữ liệu hình ảnh trống.' });
+  } catch (error) {
+    console.error('[curriculum/media/:mediaId] Error:', error);
+    res.status(500).json({ error: 'Không thể tải hình ảnh minh họa.' });
+  }
+});
+
+// Bắt buộc đăng nhập cho toàn bộ các endpoint Kho học liệu & Luyện thi còn lại
 router.use(authenticateJWT);
 
 const examScanUpload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 10 * 1024 * 1024, // Tối đa 10MB trên RAM
-    files: 5,
+    fileSize: 15 * 1024 * 1024, // Tối đa 15MB/tệp trên RAM
+    files: 12,
   },
   fileFilter: (_req, file, cb) => {
-    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
-    if (allowed.includes(file.mimetype)) {
+    const name = (file.originalname || '').toLowerCase();
+    // Cho phép .doc đi qua multer để handler trả đúng mã lỗi 400 UNSUPPORTED_LEGACY_DOC
+    const allowedMimes = [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/msword',
+      'application/octet-stream',
+    ];
+    const allowedExt = /\.(jpe?g|png|webp|pdf|docx|doc)$/i.test(name);
+    if (allowedMimes.includes(file.mimetype) || allowedExt) {
       cb(null, true);
     } else {
-      cb(new Error('Chỉ hỗ trợ ảnh JPG/PNG/WEBP hoặc file PDF (tối đa 10MB).'));
+      cb(new Error('Chỉ hỗ trợ Ảnh (JPG/PNG/WebP), PDF (.pdf) hoặc Word (.docx).'));
     }
   },
+});
+
+const questionMediaUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_QUESTION_MEDIA_BYTES,
+    files: 1,
+  },
+  fileFilter: (_req, file, cb) => {
+    const allowed = ['image/webp', 'image/png', 'image/jpeg', 'image/jpg'];
+    if (allowed.includes(file.mimetype.toLowerCase())) {
+      cb(null, true);
+    } else {
+      cb(new Error('Chỉ hỗ trợ ảnh WebP, PNG hoặc JPG (tối đa 350KB).'));
+    }
+  },
+});
+
+const mediaAttachmentSchema = z.object({
+  slot: z.enum(QUESTION_MEDIA_SLOTS).optional().default('QUESTION'),
+  image_base64: z.string().optional().nullable(),
+  external_url: z.string().max(500).optional().nullable(),
+  caption: z.string().max(200).optional().nullable(),
+  alt_text: z.string().max(200).optional().nullable(),
+  sort_order: z.coerce.number().int().min(0).max(20).optional(),
 });
 
 const submitExamSchema = z.object({
@@ -69,6 +164,7 @@ const createExamSchema = z.object({
         correct_answer: z.string().min(1),
         explanation: z.string().optional().nullable(),
         skill_tag: z.string().max(100).optional().nullable(),
+        media_attachments: z.array(mediaAttachmentSchema).max(12).optional().default([]),
       })
     )
     .optional()
@@ -247,7 +343,8 @@ router.get(
                 e.min_plan_tier, e.is_verified, e.created_by, e.created_at,
                 u.full_name AS creator_name,
                 sg.grade_level, sg.subject_code, sg.subject_name,
-                (SELECT COUNT(*) FROM questions q WHERE q.exam_id = e.id) AS question_count
+                (SELECT COUNT(*) FROM questions q WHERE q.exam_id = e.id) AS question_count,
+                (SELECT COUNT(*) FROM question_media qm INNER JOIN questions q2 ON q2.id = qm.question_id WHERE q2.exam_id = e.id) AS media_count
          FROM exams e
          INNER JOIN subjects_grades sg ON sg.id = e.subject_grade_id
          LEFT JOIN users u ON u.id = e.created_by
@@ -278,13 +375,13 @@ router.get(
   }
 );
 
-// POST /api/curriculum/exams/ai-scan — Quét đề thi từ Ảnh (1-5 ảnh) / PDF (<=10MB) / Văn bản thành JSON câu hỏi
+// POST /api/curriculum/exams/ai-scan/inspect — Phân tích nhanh số trang, số lượt tiêu thụ & bóc ảnh DOCX (0 lượt AI)
 router.post(
-  '/exams/ai-scan',
+  '/exams/ai-scan/inspect',
   authenticateJWT,
   requireRoles('STUDENT', 'MENTOR', 'SCHOOL_ADMIN', 'SUPER_ADMIN'),
   (req: Request, res: Response, next) => {
-    examScanUpload.array('files', 5)(req, res, (err) => {
+    examScanUpload.array('files', 12)(req, res, (err) => {
       if (err) {
         res.status(400).json({ error: err.message || 'File tải lên không hợp lệ.' });
         return;
@@ -295,6 +392,83 @@ router.post(
   async (req: Request, res: Response): Promise<void> => {
     try {
       const files = (req.files as Express.Multer.File[] | undefined) || [];
+      const totalBytes = files.reduce((acc, f) => acc + f.size, 0);
+      if (totalBytes > 15 * 1024 * 1024) {
+        res.status(400).json({
+          code: 'TOTAL_SIZE_EXCEEDED',
+          error: 'Tổng dung lượng tệp tải lên vượt quá 15MB. Vui lòng nén nhỏ lại trước khi quét.',
+        });
+        return;
+      }
+
+      const rawText = typeof req.body?.raw_text === 'string' ? req.body.raw_text.trim() : '';
+      const inspected = await inspectExamInput(files, rawText);
+      const quota = await getDailyAiQuotaStatus(req.user!.id, req.user!.role);
+
+      // Nếu client có gửi kèm page_from/page_to khi inspect để tính trước
+      let creditsRequired = inspected.credits_required;
+      let selectedRange = inspected.default_range;
+      if (req.body?.page_from !== undefined || req.body?.page_to !== undefined) {
+        const range = validatePageRange(inspected.total_pages, req.body?.page_from, req.body?.page_to);
+        creditsRequired = range.creditsRequired;
+        selectedRange = { from: range.pageFrom, to: range.pageTo };
+      }
+
+      res.status(200).json({
+        source_format: inspected.source_format,
+        total_pages: inspected.total_pages,
+        default_range: selectedRange,
+        max_pages_per_scan: inspected.max_pages_per_scan,
+        pages_per_credit: inspected.pages_per_credit,
+        credits_required: creditsRequired,
+        remaining_credits_today: quota.remaining,
+        used_today: quota.used_today,
+        daily_limit: quota.daily_limit,
+        plan_code: quota.plan_code,
+        docx_image_count: inspected.docx_image_count,
+        extracted_docx_images: inspected.extracted_docx_images,
+      });
+    } catch (error) {
+      if (error instanceof ExamDocumentError) {
+        res.status(error.status).json({
+          code: error.code,
+          error: error.message,
+          ...(error.details ? { details: error.details } : {}),
+        });
+        return;
+      }
+      console.error('[curriculum/exams/ai-scan/inspect] Error:', error);
+      res.status(500).json({ error: 'Không thể phân tích tài liệu lúc này.' });
+    }
+  }
+);
+
+// POST /api/curriculum/exams/ai-scan — Quét đề thi Ảnh/PDF/DOCX/Text theo lô 4 trang = 1 lượt (tối đa 12 trang = 3 lượt)
+router.post(
+  '/exams/ai-scan',
+  authenticateJWT,
+  requireRoles('STUDENT', 'MENTOR', 'SCHOOL_ADMIN', 'SUPER_ADMIN'),
+  (req: Request, res: Response, next) => {
+    examScanUpload.array('files', 12)(req, res, (err) => {
+      if (err) {
+        res.status(400).json({ error: err.message || 'File tải lên không hợp lệ.' });
+        return;
+      }
+      next();
+    });
+  },
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const files = (req.files as Express.Multer.File[] | undefined) || [];
+      const totalBytes = files.reduce((acc, f) => acc + f.size, 0);
+      if (totalBytes > 15 * 1024 * 1024) {
+        res.status(400).json({
+          code: 'TOTAL_SIZE_EXCEEDED',
+          error: 'Tổng dung lượng tệp tải lên vượt quá 15MB.',
+        });
+        return;
+      }
+
       const rawText = typeof req.body?.raw_text === 'string' ? req.body.raw_text.trim() : '';
       const gradeLevel = req.body?.grade_level ? Number(req.body.grade_level) : undefined;
       const subjectCode =
@@ -305,31 +479,105 @@ router.post(
         typeof req.body?.title === 'string' && req.body.title.trim()
           ? req.body.title.trim()
           : undefined;
+      const requestedCategory =
+        typeof req.body?.exam_category === 'string' &&
+        ['MIDTERM', 'FINAL', 'GRADE10', 'THPTQG', 'HSG'].includes(req.body.exam_category.toUpperCase())
+          ? (req.body.exam_category.toUpperCase() as 'MIDTERM' | 'FINAL' | 'GRADE10' | 'THPTQG' | 'HSG')
+          : undefined;
 
-      if (files.length === 0 && rawText.length < 15) {
-        res.status(400).json({
-          error: 'Vui lòng tải lên ít nhất 1 ảnh/PDF đề thi hoặc dán nội dung đề thi (tối thiểu 15 ký tự).',
+      // 1. Phân tích định dạng & kiểm tra khoảng trang (tối đa 12 trang = 3 lượt)
+      const inspected = await inspectExamInput(files, rawText);
+      const { pageFrom, pageTo, selectedPages, creditsRequired } = validatePageRange(
+        inspected.total_pages,
+        req.body?.page_from,
+        req.body?.page_to
+      );
+
+      // 2. Kiểm tra hạn mức Quota Guard trước khi gọi Gemini
+      const quotaBefore = await getDailyAiQuotaStatus(req.user!.id, req.user!.role);
+      if (quotaBefore.used_today + creditsRequired > quotaBefore.daily_limit) {
+        res.status(403).json({
+          code: 'QUOTA_EXCEEDED',
+          error: `Quét ${selectedPages} trang cần ${creditsRequired} lượt AI, nhưng hôm nay bạn chỉ còn ${quotaBefore.remaining}/${quotaBefore.daily_limit} lượt. Hãy thu hẹp khoảng trang (1–4 trang chỉ tốn 1 lượt) hoặc nâng cấp gói.`,
+          credits_required: creditsRequired,
+          remaining_today: quotaBefore.remaining,
+          daily_limit: quotaBefore.daily_limit,
+          plan_code: quotaBefore.plan_code,
         });
         return;
       }
 
-      const attachments = files.map((f) => ({
-        base64: f.buffer.toString('base64'),
-        mimeType: f.mimetype,
-      }));
+      // 3. Tách thành các lô tối đa 4 trang / lần gọi AI và chạy tuần tự bảo vệ RAM Render
+      const batches = await buildExamScanBatches(files, rawText, inspected, pageFrom, pageTo);
+      const mergedQuestions: ScannedQuestionItem[] = [];
+      let batchesSucceeded = 0;
+      let anyGeminiSuccess = false;
+      let detectedTitle = examTitleHint || '';
+      let detectedGrade = gradeLevel || 10;
+      let detectedSubject = subjectCode || 'TOAN';
+      let detectedCategory: 'MIDTERM' | 'FINAL' | 'GRADE10' | 'THPTQG' | 'HSG' =
+        requestedCategory || 'MIDTERM';
+      let detectedDuration = 45;
 
-      const scanRes = await aiTutorProvider.scanExamToStructuredJson({
-        raw_text: rawText || undefined,
-        attachments,
-        grade_level: gradeLevel,
-        subject_code: subjectCode,
-        exam_title_hint: examTitleHint,
-      });
+      for (const batch of batches) {
+        const batchRes = await aiTutorProvider.scanExamToStructuredJson({
+          raw_text: batch.raw_text,
+          attachments: batch.attachments,
+          grade_level: gradeLevel,
+          subject_code: subjectCode,
+          exam_title_hint: examTitleHint,
+          batch_page_from: batch.page_from,
+          batch_page_to: batch.page_to,
+        });
 
-      if (!scanRes.data.questions || scanRes.data.questions.length === 0) {
+        const batchQuestions = batchRes.data.questions || [];
+        if (batchRes.ai_provider_mode === 'GEMINI' && batchQuestions.length > 0) {
+          batchesSucceeded += 1;
+          anyGeminiSuccess = true;
+        }
+
+        if (batch.batch_index === 0) {
+          if (!detectedTitle) detectedTitle = batchRes.data.title;
+          detectedGrade = batchRes.data.suggested_grade || detectedGrade;
+          detectedSubject = batchRes.data.suggested_subject_code || detectedSubject;
+          if (!requestedCategory) detectedCategory = batchRes.data.exam_category || detectedCategory;
+          detectedDuration = batchRes.data.duration_minutes || detectedDuration;
+        }
+
+        for (const q of batchQuestions) {
+          mergedQuestions.push(q);
+        }
+      }
+
+      // 4. Nguyên tắc hoàn lượt công bằng: chỉ trừ đúng batches_succeeded (0 nếu toàn bộ Fallback / 0 câu)
+      const creditsConsumed = anyGeminiSuccess && mergedQuestions.length > 0 ? batchesSucceeded : 0;
+      const providerMode: 'GEMINI' | 'FALLBACK' = anyGeminiSuccess ? 'GEMINI' : 'FALLBACK';
+
+      await pool.query(
+        `INSERT INTO ai_scan_logs
+           (user_id, source_format, total_pages, scanned_pages, batches_total, batches_succeeded, credits_consumed, questions_extracted, ai_provider_mode)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          req.user!.id,
+          inspected.source_format,
+          Math.min(127, inspected.total_pages),
+          Math.min(127, selectedPages),
+          batches.length,
+          batchesSucceeded,
+          creditsConsumed,
+          mergedQuestions.length,
+          providerMode,
+        ]
+      );
+
+      const quotaAfter = await getDailyAiQuotaStatus(req.user!.id, req.user!.role);
+
+      if (mergedQuestions.length === 0) {
         res.status(422).json({
           error:
-            'Không thể bóc tách câu hỏi rõ ràng từ tài liệu này (ảnh có thể quá mờ hoặc thiếu chữ). Vui lòng chụp rõ hơn hoặc dán văn bản đề.',
+            'Không thể bóc tách câu hỏi rõ ràng từ khoảng trang đã chọn (không trừ lượt AI). Vui lòng chụp rõ hơn hoặc chọn đúng trang có câu hỏi.',
+          credits_consumed: 0,
+          remaining_credits_today: quotaAfter.remaining,
         });
         return;
       }
@@ -340,26 +588,49 @@ router.post(
          FROM subjects_grades
          WHERE grade_level = ? AND UPPER(subject_code) = ?
          LIMIT 1`,
-        [scanRes.data.suggested_grade, scanRes.data.suggested_subject_code]
+        [detectedGrade, detectedSubject]
       );
       let suggestedSubjectGradeId: number | null = sgRows[0] ? Number(sgRows[0].id) : null;
 
       if (!suggestedSubjectGradeId) {
         const [fallbackSg] = await pool.query<RowDataPacket[]>(
           `SELECT id FROM subjects_grades WHERE grade_level = ? ORDER BY id ASC LIMIT 1`,
-          [scanRes.data.suggested_grade]
+          [detectedGrade]
         );
         suggestedSubjectGradeId = fallbackSg[0] ? Number(fallbackSg[0].id) : 1;
       }
 
       res.status(200).json({
-        message: `Đã tách thành công ${scanRes.data.questions.length} câu hỏi từ đề thi!`,
+        message: `Đã tách thành công ${mergedQuestions.length} câu hỏi từ trang ${pageFrom}–${pageTo} (tiêu thụ ${creditsConsumed} lượt AI)!`,
+        source_format: inspected.source_format,
+        total_pages: inspected.total_pages,
+        scanned_pages: selectedPages,
+        page_range: { from: pageFrom, to: pageTo },
+        batches_total: batches.length,
+        batches_succeeded: batchesSucceeded,
+        credits_consumed: creditsConsumed,
+        remaining_credits_today: quotaAfter.remaining,
+        daily_limit: quotaAfter.daily_limit,
+        extracted_docx_images: inspected.extracted_docx_images,
         draft: {
-          ...scanRes.data,
+          title: detectedTitle || `Đề luyện tập lớp ${detectedGrade}`,
+          suggested_grade: detectedGrade,
+          suggested_subject_code: detectedSubject,
+          exam_category: detectedCategory,
+          duration_minutes: detectedDuration,
           suggested_subject_grade_id: suggestedSubjectGradeId,
+          questions: mergedQuestions,
         },
       });
     } catch (error) {
+      if (error instanceof ExamDocumentError) {
+        res.status(error.status).json({
+          code: error.code,
+          error: error.message,
+          ...(error.details ? { details: error.details } : {}),
+        });
+        return;
+      }
       console.error('[curriculum/exams/ai-scan] Error:', error);
       res.status(500).json({ error: 'Không thể phân tích đề thi lúc này. Vui lòng thử lại.' });
     }
@@ -411,11 +682,12 @@ router.post(
       );
       const examId = examRes.insertId;
 
+      let totalMediaSaved = 0;
       for (const q of d.questions) {
         const cleanOptions = Array.isArray(q.options_json)
           ? q.options_json.map((o) => normalizeExamLatex(o))
           : null;
-        await conn.query(
+        const [qIns] = await conn.query<ResultSetHeader>(
           `INSERT INTO questions (exam_id, question_type, content, options_json, correct_answer, explanation, skill_tag)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
           [
@@ -428,6 +700,15 @@ router.post(
             q.skill_tag ?? null,
           ]
         );
+        if (q.media_attachments && q.media_attachments.length > 0) {
+          const added = await insertQuestionMediaAttachments(
+            conn,
+            qIns.insertId,
+            q.media_attachments,
+            req.user!.id
+          );
+          totalMediaSaved += added.length;
+        }
       }
 
       await conn.commit();
@@ -442,6 +723,7 @@ router.post(
         newValue: {
           title: d.title,
           question_count: d.questions.length,
+          media_count: totalMediaSaved,
           is_verified: Boolean(verifiedFlag),
         },
       });
@@ -453,6 +735,7 @@ router.post(
         exam_id: examId,
         is_verified: Boolean(verifiedFlag),
         question_count: d.questions.length,
+        media_count: totalMediaSaved,
       });
     } catch (error) {
       if (conn) {
@@ -516,9 +799,15 @@ router.get(
         [examId]
       );
 
+      const mediaMap = await fetchQuestionMediaMap(questions.map((q) => Number(q.id)));
+      const questionsWithMedia = questions.map((q) => ({
+        ...q,
+        media: mediaMap.get(Number(q.id)) || [],
+      }));
+
       res.status(200).json({
         exam: { ...exam, is_verified: Boolean(exam.is_verified), locked: false },
-        questions,
+        questions: questionsWithMedia,
       });
     } catch (error) {
       console.error('[curriculum/exams/:id] Error:', error);
@@ -579,6 +868,8 @@ router.post(
         return;
       }
 
+      const mediaMap = await fetchQuestionMediaMap(questions.map((q) => Number(q.id)));
+
       let totalCorrect = 0;
       const wrongQuestions: Array<{
         question_id: number;
@@ -588,6 +879,7 @@ router.post(
         correct_answer: string;
         explanation: string | null;
         skill_tag: string | null;
+        media: unknown[];
       }> = [];
 
       for (const q of questions) {
@@ -607,6 +899,7 @@ router.post(
             correct_answer: String(q.correct_answer),
             explanation: q.explanation ? String(q.explanation) : null,
             skill_tag: q.skill_tag ? String(q.skill_tag) : null,
+            media: mediaMap.get(Number(q.id)) || [],
           });
         }
       }
@@ -874,6 +1167,7 @@ const questionPayloadSchema = z.object({
   correct_answer: z.string().trim().min(1),
   explanation: z.string().optional().nullable(),
   skill_tag: z.string().max(100).optional().nullable(),
+  media_attachments: z.array(mediaAttachmentSchema).max(12).optional(),
 });
 
 async function canManageExam(
@@ -1025,9 +1319,15 @@ router.get(
         [examId]
       );
 
+      const mediaMap = await fetchQuestionMediaMap(questions.map((q) => Number(q.id)));
+      const questionsWithMedia = questions.map((q) => ({
+        ...q,
+        media: mediaMap.get(Number(q.id)) || [],
+      }));
+
       res.status(200).json({
         exam: { ...examRows[0], is_verified: Boolean(examRows[0].is_verified) },
-        questions,
+        questions: questionsWithMedia,
       });
     } catch (error) {
       console.error('[curriculum/exams/:id/manage] Error:', error);
@@ -1221,6 +1521,9 @@ router.post(
             q.skill_tag ?? null,
           ]
         );
+        if (q.media_attachments && q.media_attachments.length > 0) {
+          await insertQuestionMediaAttachments(pool, ins.insertId, q.media_attachments, req.user!.id);
+        }
         insertedIds.push(ins.insertId);
       }
 
@@ -1379,6 +1682,159 @@ router.delete(
     } catch (error) {
       console.error('[curriculum/questions/:questionId] DELETE Error:', error);
       res.status(500).json({ error: 'Không thể xóa câu hỏi.' });
+    }
+  }
+);
+
+// POST /api/curriculum/questions/:questionId/media — Gắn ảnh minh họa cho câu hỏi (multipart file HOẶC image_base64 / external_url)
+router.post(
+  '/questions/:questionId/media',
+  authenticateJWT,
+  requireRoles('STUDENT', 'MENTOR', 'SCHOOL_ADMIN', 'SUPER_ADMIN'),
+  (req: Request, res: Response, next) => {
+    const ct = String(req.headers['content-type'] || '');
+    if (ct.includes('multipart/form-data')) {
+      questionMediaUpload.single('file')(req, res, (err) => {
+        if (err) {
+          res.status(400).json({ error: err.message || 'Ảnh tải lên không hợp lệ (tối đa 350KB).' });
+          return;
+        }
+        next();
+      });
+    } else {
+      next();
+    }
+  },
+  async (req: Request, res: Response): Promise<void> => {
+    const questionId = Number(req.params.questionId);
+    if (!Number.isInteger(questionId) || questionId <= 0) {
+      res.status(400).json({ error: 'Mã câu hỏi không hợp lệ.' });
+      return;
+    }
+
+    try {
+      const [qRows] = await pool.query<RowDataPacket[]>(
+        `SELECT id, exam_id FROM questions WHERE id = ? LIMIT 1`,
+        [questionId]
+      );
+      if (qRows.length === 0) {
+        res.status(404).json({ error: 'Không tìm thấy câu hỏi.' });
+        return;
+      }
+
+      const check = await canManageExam(Number(qRows[0].exam_id), req.user!);
+      if (!check.allowed) {
+        res.status(403).json({ error: 'Bạn không có quyền gắn hình ảnh cho câu hỏi này.' });
+        return;
+      }
+
+      const rawSlot = String(req.body?.slot || 'QUESTION').toUpperCase();
+      const slot = isValidQuestionMediaSlot(rawSlot) ? rawSlot : 'QUESTION';
+      const caption = req.body?.caption ? String(req.body.caption).trim().slice(0, 200) : null;
+      const altText = req.body?.alt_text ? String(req.body.alt_text).trim().slice(0, 200) : caption;
+
+      let imageBase64: string | null = null;
+      if (req.file && req.file.buffer) {
+        const mime = req.file.mimetype === 'image/jpg' ? 'image/jpeg' : req.file.mimetype;
+        imageBase64 = `data:${mime};base64,${req.file.buffer.toString('base64')}`;
+      } else if (typeof req.body?.image_base64 === 'string' && req.body.image_base64.trim()) {
+        imageBase64 = req.body.image_base64.trim();
+      }
+      const externalUrl =
+        !imageBase64 && typeof req.body?.external_url === 'string' && req.body.external_url.trim()
+          ? req.body.external_url.trim()
+          : null;
+
+      if (!imageBase64 && !externalUrl) {
+        res.status(400).json({
+          error: `Vui lòng gửi tệp ảnh WebP/PNG/JPG (<= ${Math.round(MAX_QUESTION_MEDIA_BYTES / 1024)}KB) hoặc đường dẫn HTTPS hợp lệ.`,
+        });
+        return;
+      }
+
+      const [existingSlotRows] = await pool.query<RowDataPacket[]>(
+        `SELECT COUNT(*) AS cnt FROM question_media WHERE question_id = ? AND slot = ?`,
+        [questionId, slot]
+      );
+      if (Number(existingSlotRows[0]?.cnt || 0) >= MAX_IMAGES_PER_SLOT) {
+        res.status(400).json({
+          error: `Vị trí ${slot} chỉ hỗ trợ tối đa ${MAX_IMAGES_PER_SLOT} hình ảnh minh họa.`,
+        });
+        return;
+      }
+
+      const inserted = await insertQuestionMediaAttachments(
+        pool,
+        questionId,
+        [{ slot, image_base64: imageBase64, external_url: externalUrl, caption, alt_text: altText }],
+        req.user!.id
+      );
+
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'ADD_QUESTION_MEDIA',
+        targetTable: 'question_media',
+        targetId: inserted[0]?.id ?? questionId,
+        newValue: { question_id: questionId, slot, file_size: inserted[0]?.file_size ?? 0 },
+      });
+
+      res.status(201).json({
+        message: 'Đã gắn hình ảnh minh họa cho câu hỏi!',
+        media: inserted[0],
+      });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Không thể gắn hình ảnh minh họa.';
+      res.status(400).json({ error: msg });
+    }
+  }
+);
+
+// DELETE /api/curriculum/media/:mediaId — Xóa hình ảnh minh họa của câu hỏi
+router.delete(
+  '/media/:mediaId',
+  authenticateJWT,
+  requireRoles('STUDENT', 'MENTOR', 'SCHOOL_ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const mediaId = Number(req.params.mediaId);
+    if (!Number.isInteger(mediaId) || mediaId <= 0) {
+      res.status(400).json({ error: 'Mã hình ảnh không hợp lệ.' });
+      return;
+    }
+
+    try {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT qm.id, qm.question_id, q.exam_id
+         FROM question_media qm
+         INNER JOIN questions q ON q.id = qm.question_id
+         WHERE qm.id = ?
+         LIMIT 1`,
+        [mediaId]
+      );
+      if (rows.length === 0) {
+        res.status(404).json({ error: 'Không tìm thấy hình ảnh minh họa.' });
+        return;
+      }
+
+      const check = await canManageExam(Number(rows[0].exam_id), req.user!);
+      if (!check.allowed) {
+        res.status(403).json({ error: 'Bạn không có quyền xóa hình ảnh này.' });
+        return;
+      }
+
+      await pool.query(`DELETE FROM question_media WHERE id = ?`, [mediaId]);
+
+      await writeAuditLog({
+        userId: req.user!.id,
+        action: 'DELETE_QUESTION_MEDIA',
+        targetTable: 'question_media',
+        targetId: mediaId,
+        oldValue: { question_id: Number(rows[0].question_id), exam_id: Number(rows[0].exam_id) },
+      });
+
+      res.status(200).json({ message: 'Đã xóa hình ảnh minh họa.' });
+    } catch (error) {
+      console.error('[curriculum/media/:mediaId] DELETE Error:', error);
+      res.status(500).json({ error: 'Không thể xóa hình ảnh minh họa.' });
     }
   }
 );

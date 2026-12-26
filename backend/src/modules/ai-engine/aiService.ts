@@ -53,8 +53,9 @@ export async function getDailyAiQuotaStatus(
     `SELECT
        (SELECT COUNT(*) FROM ai_diagnoses WHERE student_id = ? AND DATE(created_at) = CURDATE()) +
        (SELECT COUNT(*) FROM flashcard_decks WHERE student_id = ? AND DATE(created_at) = CURDATE()) +
-       (SELECT COUNT(*) FROM reverse_proof_submissions WHERE student_id = ? AND DATE(submitted_at) = CURDATE()) AS used_today`,
-    [userId, userId, userId]
+       (SELECT COUNT(*) FROM reverse_proof_submissions WHERE student_id = ? AND DATE(submitted_at) = CURDATE()) +
+       COALESCE((SELECT SUM(credits_consumed) FROM ai_scan_logs WHERE user_id = ? AND DATE(created_at) = CURDATE()), 0) AS used_today`,
+    [userId, userId, userId, userId]
   );
 
   const usedToday = Number(rows[0]?.used_today || 0);

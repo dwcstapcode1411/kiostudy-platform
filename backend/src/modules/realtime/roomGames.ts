@@ -1,6 +1,7 @@
 import { RowDataPacket } from 'mysql2/promise';
 import { pool } from '../../config/db';
 import { awardRoomGameXpWithDailyCap } from '../../utils/studyRoomHelpers';
+import { fetchQuestionMediaMap, QuestionMediaMeta } from '../../utils/questionMedia';
 
 export type MiniGameType =
   | 'QUIZ_SPRINT'
@@ -676,6 +677,7 @@ export interface RoomGamePublicState {
     questionContent: string;
     options: string[];
     skillTag: string | null;
+    media?: QuestionMediaMeta[];
     answeredMemberIds: number[];
     correctAnswer?: string;
     explanation?: string | null;
@@ -740,6 +742,7 @@ interface InternalRoomGameRuntime {
     correctAnswer: string;
     explanation: string | null;
     skillTag: string | null;
+    media?: QuestionMediaMeta[];
   }>;
   quizAnsweredThisRound?: Set<number>;
   termItems?: TermBankItem[];
@@ -1406,7 +1409,10 @@ export class RoomMiniGameManager {
         correctAnswer: string;
         explanation: string | null;
         skillTag: string | null;
+        media?: QuestionMediaMeta[];
       }> = [];
+
+      const mediaMap = await fetchQuestionMediaMap(rows.map((r) => Number(r.id)));
 
       for (const r of rows) {
         let opts: string[] = [];
@@ -1440,6 +1446,7 @@ export class RoomMiniGameManager {
             correctAnswer: matchedCorrect,
             explanation: r.explanation ? String(r.explanation) : null,
             skillTag: r.skill_tag ? String(r.skill_tag) : null,
+            media: mediaMap.get(Number(r.id)) || [],
           });
         }
       }
@@ -1505,6 +1512,7 @@ export class RoomMiniGameManager {
       questionContent: q.content,
       options: q.options,
       skillTag: q.skillTag,
+      media: q.media || [],
       answeredMemberIds: [],
     };
     this.broadcastState(rt);
@@ -1527,6 +1535,7 @@ export class RoomMiniGameManager {
       questionContent: q.content,
       options: q.options,
       skillTag: q.skillTag,
+      media: q.media || [],
       answeredMemberIds: Array.from(rt.quizAnsweredThisRound || []),
       correctAnswer: q.correctAnswer,
       explanation: q.explanation,

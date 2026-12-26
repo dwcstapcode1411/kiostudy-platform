@@ -20,7 +20,13 @@ import {
   Zap,
 } from 'lucide-react';
 import RichContent from '@/components/RichContent';
+import QuestionMediaGallery, {
+  type QuestionMediaItem,
+  type QuestionMediaSlot,
+} from '@/components/curriculum/QuestionMediaGallery';
 import { roomAudioEngine } from '@/lib/roomAudioEngine';
+
+const QUIZ_OPTION_SLOTS: QuestionMediaSlot[] = ['OPTION_A', 'OPTION_B', 'OPTION_C', 'OPTION_D'];
 
 export type MiniGameType =
   | 'QUIZ_SPRINT'
@@ -53,6 +59,7 @@ export interface RoomGamePublicState {
     questionContent: string;
     options: string[];
     skillTag: string | null;
+    media?: QuestionMediaItem[];
     answeredMemberIds: number[];
     correctAnswer?: string;
     explanation?: string | null;
@@ -645,6 +652,7 @@ export default function RoomMiniGamesPanel({
               )}
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-bold text-slate-900">
                 <RichContent content={activeGame.quiz.questionContent} />
+                <QuestionMediaGallery media={activeGame.quiz.media} slot="QUESTION" compact />
               </div>
 
               <div className="grid gap-2.5 sm:grid-cols-2">
@@ -677,7 +685,7 @@ export default function RoomMiniGamesPanel({
                           }
                         }
                       }}
-                      className={`flex items-center gap-2.5 rounded-2xl border-2 px-4 py-3 text-left text-xs font-extrabold transition ${
+                      className={`flex items-start gap-2.5 rounded-2xl border-2 px-4 py-3 text-left text-xs font-extrabold transition ${
                         activeGame.status === 'INTERMISSION'
                           ? isCorrectOpt
                             ? 'border-emerald-600 bg-emerald-600 text-white shadow-md'
@@ -694,20 +702,32 @@ export default function RoomMiniGamesPanel({
                       </span>
                       <span className="min-w-0 flex-1">
                         <RichContent content={opt} inline />
+                        {idx < QUIZ_OPTION_SLOTS.length && (
+                          <QuestionMediaGallery
+                            media={activeGame.quiz?.media}
+                            slot={QUIZ_OPTION_SLOTS[idx]}
+                            compact
+                          />
+                        )}
                       </span>
                     </button>
                   );
                 })}
               </div>
 
-              {activeGame.status === 'INTERMISSION' && activeGame.quiz.explanation && (
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-950">
-                  <div className="font-extrabold text-emerald-800">Giải thích nhanh:</div>
-                  <div className="mt-1">
-                    <RichContent content={activeGame.quiz.explanation} />
+              {activeGame.status === 'INTERMISSION' &&
+                (activeGame.quiz.explanation ||
+                  (activeGame.quiz.media || []).some((m) => m.slot === 'EXPLANATION')) && (
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-950">
+                    <div className="font-extrabold text-emerald-800">Giải thích nhanh:</div>
+                    {activeGame.quiz.explanation && (
+                      <div className="mt-1">
+                        <RichContent content={activeGame.quiz.explanation} />
+                      </div>
+                    )}
+                    <QuestionMediaGallery media={activeGame.quiz.media} slot="EXPLANATION" compact />
                   </div>
-                </div>
-              )}
+                )}
             </div>
           )}
 

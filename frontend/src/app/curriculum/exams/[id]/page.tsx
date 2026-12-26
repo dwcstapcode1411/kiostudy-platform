@@ -19,9 +19,15 @@ import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import RoleGuard from '@/components/RoleGuard';
 import RichContent from '@/components/RichContent';
+import QuestionMediaGallery, {
+  type QuestionMediaItem,
+  type QuestionMediaSlot,
+} from '@/components/curriculum/QuestionMediaGallery';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/ToastProvider';
+
+const OPTION_SLOTS: QuestionMediaSlot[] = ['OPTION_A', 'OPTION_B', 'OPTION_C', 'OPTION_D'];
 
 interface ExamDetail {
   id: number;
@@ -39,6 +45,7 @@ interface QuestionItem {
   content: string;
   options_json: string[] | null;
   skill_tag: string | null;
+  media?: QuestionMediaItem[];
 }
 
 interface SubmitResult {
@@ -57,6 +64,7 @@ interface SubmitResult {
     correct_answer: string;
     explanation: string | null;
     skill_tag: string | null;
+    media?: QuestionMediaItem[];
   }>;
 }
 
@@ -427,6 +435,7 @@ function ExamRoomPageContent() {
                   </div>
 
                   <RichContent content={w.content} className="font-bold text-slate-900" />
+                  <QuestionMediaGallery media={w.media} slot="QUESTION" compact />
 
                   <div className="grid gap-2 text-xs sm:grid-cols-2">
                     <div className="rounded-xl bg-white p-2.5 ring-1 ring-rose-200">
@@ -447,10 +456,12 @@ function ExamRoomPageContent() {
                     </div>
                   </div>
 
-                  {w.explanation && (
+                  {(w.explanation ||
+                    (w.media || []).some((m) => m.slot === 'EXPLANATION')) && (
                     <div className="rounded-xl bg-white/90 p-3 text-xs text-slate-700 ring-1 ring-slate-200/70">
                       <span className="font-extrabold text-indigo-700">Lời giải chi tiết:</span>
-                      <RichContent content={w.explanation} className="mt-1" />
+                      {w.explanation && <RichContent content={w.explanation} className="mt-1" />}
+                      <QuestionMediaGallery media={w.media} slot="EXPLANATION" compact />
                     </div>
                   )}
                 </div>
@@ -513,6 +524,7 @@ function ExamRoomPageContent() {
 
                   <div className="mt-3 text-sm font-bold text-slate-900 sm:text-base">
                     <RichContent content={q.content} />
+                    <QuestionMediaGallery media={q.media} slot="QUESTION" />
                   </div>
 
                   {q.question_type === 'SHORT_ANSWER' ? (
@@ -543,6 +555,13 @@ function ExamRoomPageContent() {
                             }`}
                           >
                             <RichContent inline content={opt} />
+                            {optIdx < OPTION_SLOTS.length && (
+                              <QuestionMediaGallery
+                                media={q.media}
+                                slot={OPTION_SLOTS[optIdx]}
+                                compact
+                              />
+                            )}
                           </button>
                         );
                       })}

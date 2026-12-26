@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Edit3,
   FileCheck2,
+  Image as ImageIcon,
   PlusCircle,
   ScanLine,
   Search,
@@ -26,6 +27,7 @@ interface ExamRow {
   duration_minutes: number;
   min_plan_tier: string;
   question_count: number;
+  media_count?: number;
   is_verified: boolean;
   creator_name: string | null;
 }
@@ -206,7 +208,7 @@ export default function AdminCurriculumTab() {
               onClick={() => setScannerOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 hover:bg-amber-300"
             >
-              <ScanLine className="h-4 w-4" /> AI Quét Đề Thi (Ảnh/PDF)
+              <ScanLine className="h-4 w-4" /> AI Quét Đề Thi (Ảnh/PDF/Word)
             </button>
             <button
               type="button"
@@ -274,6 +276,11 @@ export default function AdminCurriculumTab() {
                     >
                       {ex.is_verified ? 'Đã duyệt' : 'Chờ duyệt'}
                     </span>
+                    {(ex.media_count ?? 0) > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-extrabold text-sky-900">
+                        <ImageIcon className="h-3 w-3" /> {ex.media_count} hình minh họa
+                      </span>
+                    )}
                   </div>
                   <div className="mt-1 text-xs text-slate-500">
                     Lớp {ex.grade_level} · {ex.subject_name} · {ex.question_count} câu ·{' '}
