@@ -29,6 +29,7 @@ DROP TABLE IF EXISTS contracts_3party;
 DROP TABLE IF EXISTS mentor_profiles;
 DROP TABLE IF EXISTS quiz_attempts;
 DROP TABLE IF EXISTS quiz_arenas;
+DROP TABLE IF EXISTS study_room_reports;
 DROP TABLE IF EXISTS study_room_members;
 DROP TABLE IF EXISTS study_rooms;
 DROP TABLE IF EXISTS flashcard_decks;
@@ -170,6 +171,8 @@ CREATE TABLE student_profiles (
     bio VARCHAR(240) NULL,
     privacy_settings_json JSON NULL,
     focus_mode BOOLEAN NOT NULL DEFAULT FALSE,
+    room_game_xp_date DATE NULL,
+    room_game_xp_count TINYINT NOT NULL DEFAULT 0,
     INDEX idx_student_arena_points (arena_points DESC),
     CONSTRAINT chk_student_grade CHECK (grade_level BETWEEN 6 AND 12),
     CONSTRAINT fk_student_profiles_user FOREIGN KEY (user_id) REFERENCES users(id)
@@ -323,11 +326,23 @@ CREATE TABLE study_rooms (
     room_code VARCHAR(16) NOT NULL UNIQUE,
     title VARCHAR(200) NOT NULL,
     room_type ENUM('MATCH_1_1','GROUP_FRIENDS','CLUSTER_1_N') NOT NULL,
+    visibility VARCHAR(24) NOT NULL DEFAULT 'PUBLIC',
+    room_password_hash VARCHAR(255) NULL,
     pomodoro_work_min TINYINT NOT NULL DEFAULT 25,
     pomodoro_break_min TINYINT NOT NULL DEFAULT 5,
-    max_members TINYINT NOT NULL DEFAULT 6,
-    status ENUM('ACTIVE','CLOSED') NOT NULL DEFAULT 'ACTIVE',
+    max_members TINYINT NOT NULL DEFAULT 8,
+    max_media_slots TINYINT NOT NULL DEFAULT 6,
+    room_mode VARCHAR(24) NOT NULL DEFAULT 'STRICT_FOCUS',
+    allow_camera BOOLEAN NOT NULL DEFAULT TRUE,
+    allow_mic BOOLEAN NOT NULL DEFAULT TRUE,
+    allow_anonymous BOOLEAN NOT NULL DEFAULT TRUE,
+    auto_mute_in_focus BOOLEAN NOT NULL DEFAULT TRUE,
+    allow_break_games BOOLEAN NOT NULL DEFAULT TRUE,
+    is_locked BOOLEAN NOT NULL DEFAULT FALSE,
+    status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+    closed_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_study_rooms_status_visibility (status, visibility, created_at),
     CONSTRAINT fk_sr_host FOREIGN KEY (host_id) REFERENCES users(id)
         ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT fk_sr_subject FOREIGN KEY (subject_grade_id) REFERENCES subjects_grades(id)
@@ -338,6 +353,13 @@ CREATE TABLE study_room_members (
     id INT AUTO_INCREMENT PRIMARY KEY,
     room_id INT NOT NULL,
     user_id INT NOT NULL,
+    member_role VARCHAR(16) NOT NULL DEFAULT 'MEMBER',
+    is_anonymous BOOLEAN NOT NULL DEFAULT FALSE,
+    anonymous_alias VARCHAR(64) NULL,
+    is_banned BOOLEAN NOT NULL DEFAULT FALSE,
+    kicked_at DATETIME NULL,
+    kicked_by INT NULL,
+    ban_reason VARCHAR(200) NULL,
     checklist_json JSON NULL,
     peer_verified_count INT NOT NULL DEFAULT 0,
     focused_minutes INT NOT NULL DEFAULT 0,
@@ -346,6 +368,27 @@ CREATE TABLE study_room_members (
     CONSTRAINT fk_srm_room FOREIGN KEY (room_id) REFERENCES study_rooms(id)
         ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT fk_srm_user FOREIGN KEY (user_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_srm_kicked_by FOREIGN KEY (kicked_by) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE study_room_reports (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    room_id INT NOT NULL,
+    reporter_id INT NOT NULL,
+    reported_user_id INT NOT NULL,
+    reason VARCHAR(240) NOT NULL,
+    was_anonymous BOOLEAN NOT NULL DEFAULT FALSE,
+    status ENUM('OPEN','REVIEWED','DISMISSED') NOT NULL DEFAULT 'OPEN',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_srr_room_status (room_id, status),
+    INDEX idx_srr_reported_user (reported_user_id, created_at),
+    CONSTRAINT fk_srr_room FOREIGN KEY (room_id) REFERENCES study_rooms(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_srr_reporter FOREIGN KEY (reporter_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_srr_reported FOREIGN KEY (reported_user_id) REFERENCES users(id)
         ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

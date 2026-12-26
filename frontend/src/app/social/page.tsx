@@ -6,9 +6,15 @@ import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
   Clock,
+  EyeOff,
   Flame,
+  Gamepad2,
+  Globe,
+  KeyRound,
+  Lock,
   PlusCircle,
   Search,
+  Shield,
   Sparkles,
   Users,
 } from 'lucide-react';
@@ -22,6 +28,8 @@ import {
   WildlifeMascot,
   WoodenSignBadge,
 } from '@/components/theme/WildlifeTheme';
+import { useToast } from '@/components/ui/ToastProvider';
+import { roomAudioEngine } from '@/lib/roomAudioEngine';
 
 interface SubjectOption {
   id: number;
@@ -52,17 +60,27 @@ interface StudyRoomItem {
   room_code: string;
   title: string;
   room_type: 'MATCH_1_1' | 'GROUP_FRIENDS' | 'CLUSTER_1_N';
+  visibility: 'PUBLIC' | 'FRIENDS_SCHOOL' | 'PRIVATE';
+  has_password: boolean;
+  is_locked: boolean;
+  room_mode: 'STRICT_FOCUS' | 'OPEN_DISCUSSION';
+  allow_camera: boolean;
+  allow_mic: boolean;
+  allow_anonymous: boolean;
+  allow_break_games: boolean;
   pomodoro_work_min: number;
   pomodoro_break_min: number;
   max_members: number;
   host_name: string;
   subject_name: string | null;
+  active_member_count: number;
   member_count: number;
 }
 
 function SocialPageContent() {
   const { user, loading: authLoading, avatarItems } = useAuth();
   const router = useRouter();
+  const toast = useToast();
 
   const [subjects, setSubjects] = useState<SubjectOption[]>([]);
   const [rooms, setRooms] = useState<StudyRoomItem[]>([]);
@@ -79,13 +97,30 @@ function SocialPageContent() {
   const [subjectGradeId, setSubjectGradeId] = useState<string>('17');
   const [targetExam, setTargetExam] = useState<string>('FINAL');
 
-  // Create room form
+  // Create room form (nâng cấp đầy đủ)
   const [roomTitle, setRoomTitle] = useState('');
   const [roomType, setRoomType] = useState<'MATCH_1_1' | 'GROUP_FRIENDS' | 'CLUSTER_1_N'>(
     'GROUP_FRIENDS'
   );
   const [pomodoroPreset, setPomodoroPreset] = useState<'25/5' | '50/10'>('25/5');
+  const [maxMembers, setMaxMembers] = useState<number>(8);
+  const [visibility, setVisibility] = useState<'PUBLIC' | 'FRIENDS_SCHOOL' | 'PRIVATE'>('PUBLIC');
+  const [roomPassword, setRoomPassword] = useState('');
+  const [roomMode, setRoomMode] = useState<'STRICT_FOCUS' | 'OPEN_DISCUSSION'>('STRICT_FOCUS');
+  const [allowCamera, setAllowCamera] = useState(true);
+  const [allowMic, setAllowMic] = useState(true);
+  const [allowAnonymous, setAllowAnonymous] = useState(true);
+  const [allowBreakGames, setAllowBreakGames] = useState(true);
   const [creatingRoom, setCreatingRoom] = useState(false);
+
+  // Join by 6-char code
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [joinPasswordInput, setJoinPasswordInput] = useState('');
+  const [showJoinPasswordField, setShowJoinPasswordField] = useState(false);
+  const [joinCodeAnonymous, setJoinCodeAnonymous] = useState(false);
+  const [joiningRoomCode, setJoiningRoomCode] = useState<string | null>(null);
+  const [anonPrefByRoom, setAnonPrefByRoom] = useState<Record<string, boolean>>({});
+
   const [notice, setNotice] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'rooms' | 'connections' | 'coop'>('rooms');
 
@@ -151,6 +186,7 @@ function SocialPageContent() {
   async function handlePairAndOpenRoom(peer: MatchedPeer) {
     setCreatingRoom(true);
     setNotice(null);
+    void roomAudioEngine.unlockAudio();
     try {
       const res = await apiFetch<{ room: { room_code: string } }>('/api/social/rooms', {
         method: 'POST',
@@ -161,6 +197,8 @@ function SocialPageContent() {
           pomodoro_work_min: 25,
           pomodoro_break_min: 5,
           max_members: 2,
+          visibility: 'PUBLIC',
+          room_mode: 'STRICT_FOCUS',
         },
       });
       router.push(`/social/room/${res.room.room_code}`);
@@ -176,8 +214,11 @@ function SocialPageContent() {
     if (!roomTitle.trim()) return;
     setCreatingRoom(true);
     setNotice(null);
+    void roomAudioEngine.unlockAudio();
 
     const [workMin, breakMin] = pomodoroPreset === '50/10' ? [50, 10] : [25, 5];
+    const effectiveMax = roomType === 'MATCH_1_1' ? 2 : Math.max(2, Math.min(12, maxMembers));
+
     try {
       const res = await apiFetch<{ room: { room_code: string } }>('/api/social/rooms', {
         method: 'POST',
@@ -187,14 +228,90 @@ function SocialPageContent() {
           subject_grade_id: subjectGradeId ? Number(subjectGradeId) : undefined,
           pomodoro_work_min: workMin,
           pomodoro_break_min: breakMin,
-          max_members: roomType === 'MATCH_1_1' ? 2 : 6,
+          max_members: effectiveMax,
+          max_media_slots: Math.min(6, effectiveMax),
+          visibility,
+          room_password: visibility === 'PRIVATE' && roomPassword.trim() ? roomPassword.trim() : null,
+          room_mode: roomMode,
+          allow_camera: allowCamera,
+          allow_mic: allowMic,
+          allow_anonymous: allowAnonymous,
+          auto_mute_in_focus: roomMode === 'STRICT_FOCUS',
+          allow_break_games: allowBreakGames,
         },
       });
+      toast.success(`Đã mở phòng học ${res.room.room_code}!`);
       router.push(`/social/room/${res.room.room_code}`);
     } catch (err) {
       setNotice(err instanceof ApiError ? err.message : 'Không thể tạo phòng học nhóm.');
     } finally {
       setCreatingRoom(false);
+    }
+  }
+
+  async function handleJoinRoomCard(room: StudyRoomItem) {
+    void roomAudioEngine.unlockAudio();
+    const wantAnon = Boolean(room.allow_anonymous && anonPrefByRoom[room.room_code]);
+    if (room.has_password) {
+      // Điều hướng thẳng sang trang phòng để hiện hộp thoại nhập mật khẩu
+      router.push(`/social/room/${room.room_code}${wantAnon ? '?anon=1' : ''}`);
+      return;
+    }
+
+    setJoiningRoomCode(room.room_code);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{ message: string; room_code: string }>(
+        `/api/social/rooms/${room.room_code}/join`,
+        {
+          method: 'POST',
+          body: { join_anonymous: wantAnon },
+        }
+      );
+      toast.success(res.message);
+      router.push(`/social/room/${res.room_code}`);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Không thể vào phòng học.';
+      setNotice(msg);
+      toast.error(msg);
+    } finally {
+      setJoiningRoomCode(null);
+    }
+  }
+
+  async function handleJoinByCode(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanCode = joinCodeInput.trim().toUpperCase();
+    if (!cleanCode) return;
+    void roomAudioEngine.unlockAudio();
+
+    setJoiningRoomCode(cleanCode);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{ message: string; room_code: string }>(
+        `/api/social/rooms/${cleanCode}/join`,
+        {
+          method: 'POST',
+          body: {
+            room_password: joinPasswordInput.trim() || undefined,
+            join_anonymous: joinCodeAnonymous,
+          },
+        }
+      );
+      toast.success(res.message);
+      router.push(`/social/room/${res.room_code}`);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.code === 'INVALID_ROOM_PASSWORD') {
+          setShowJoinPasswordField(true);
+        }
+        setNotice(err.message);
+        toast.error(err.message);
+      } else {
+        setNotice('Không thể vào phòng với mã đã nhập.');
+      }
+    } finally {
+      setJoiningRoomCode(null);
     }
   }
 
@@ -234,14 +351,14 @@ function SocialPageContent() {
             <WildlifeMascot animal="giraffe" size={82} className="hidden sm:block" />
             <div>
               <WoodenSignBadge icon={<Sparkles className="h-3.5 w-3.5" />}>
-                MATCHING 1:1 &amp; POMODORO REALTIME
+                PHÒNG HỌC TƯƠNG TÁC ĐA PHƯƠNG TIỆN &amp; MATCHING 1:1
               </WoodenSignBadge>
               <h1 className="font-display mt-2 text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-                Học tập Xã hội – Ghép bạn bù trừ lỗ hổng 3 trục
+                Học tập Xã hội – Ghép bạn &amp; Phòng Pomodoro Tương tác
               </h1>
               <p className="mt-1 max-w-2xl text-xs font-medium text-slate-700 sm:text-sm">
-                Thuật toán ghép cặp thông minh tìm bạn học cùng khối lớp có điểm mạnh bù trừ chính xác cho
-                3 trục Khái niệm – Thao tác – Đọc hiểu của bạn.
+                Bàn học trực tiếp Camera/Mic P2P, chế độ Ẩn danh bảo vệ danh tính, âm thanh tập trung
+                Web Audio API và 4 Mini-game học thuật giờ giải lao.
               </p>
             </div>
           </div>
@@ -267,8 +384,8 @@ function SocialPageContent() {
             onClick={() => setActiveTab(t.id as 'rooms' | 'connections' | 'coop')}
             className={`rounded-xl px-4 py-2 text-xs font-extrabold transition sm:text-sm ${
               activeTab === t.id
-                ? 'bg-meadow-600 text-white shadow-sm'
-                : 'text-slate-600 hover:bg-slate-100'
+                ? 'bg-[#3B7A14] text-white shadow-sm'
+                : 'text-slate-700 hover:bg-slate-100'
             }`}
           >
             {t.label}
@@ -277,284 +394,565 @@ function SocialPageContent() {
       </div>
 
       {activeTab === 'connections' && (
-        <SocialConnectionsPanel
-          mode="connections"
-          activeRoomCode={rooms[0]?.room_code || null}
-        />
+        <SocialConnectionsPanel mode="connections" activeRoomCode={rooms[0]?.room_code || null} />
       )}
 
       {activeTab === 'coop' && (
-        <SocialConnectionsPanel
-          mode="coop"
-          activeRoomCode={rooms[0]?.room_code || null}
-        />
+        <SocialConnectionsPanel mode="coop" activeRoomCode={rooms[0]?.room_code || null} />
       )}
 
       {activeTab === 'rooms' && (
-      <>
-      {/* Matching 1:1 Section */}
-      <section className="kio-card p-6">
-        <form onSubmit={(e) => void handleFindMatches(e)} className="grid gap-4 md:grid-cols-4">
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-slate-700">Khối lớp (6–12)</label>
-            <select
-              value={gradeLevel}
-              onChange={(e) => setGradeLevel(Number(e.target.value))}
-              className="kio-input font-semibold"
-            >
-              {[6, 7, 8, 9, 10, 11, 12].map((g) => (
-                <option key={g} value={g}>
-                  Lớp {g}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-slate-700">Môn học</label>
-            <select
-              value={subjectGradeId}
-              onChange={(e) => setSubjectGradeId(e.target.value)}
-              className="kio-input font-semibold"
-            >
-              {subjects.map((s) => (
-                <option key={s.id} value={String(s.id)}>
-                  {s.subject_name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-slate-700">Mục tiêu kỳ thi</label>
-            <select
-              value={targetExam}
-              onChange={(e) => setTargetExam(e.target.value)}
-              className="kio-input font-semibold"
-            >
-              <option value="MIDTERM">Thi Giữa kỳ</option>
-              <option value="FINAL">Thi Cuối kỳ</option>
-              <option value="GRADE10">Ôn thi vào 10</option>
-              <option value="THPTQG">Ôn thi THPTQG</option>
-              <option value="HSG">Bồi dưỡng HSG</option>
-            </select>
-          </div>
-
-          <div className="flex items-end">
-            <button
-              type="submit"
-              disabled={matchLoading}
-              className="kio-btn-primary w-full py-3 text-sm"
-            >
-              <Search className="h-4 w-4" />
-              <span>{matchLoading ? 'Đang quét bạn học...' : 'Tìm bạn học 1:1'}</span>
-            </button>
-          </div>
-        </form>
-
-        {matches.length > 0 && (
-          <div className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {matches.map((peer) => (
-              <div
-                key={peer.user_id}
-                className="flex flex-col justify-between rounded-2xl border border-indigo-200 bg-indigo-50/40 p-5"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <AvatarSvg avatarJson={peer.avatar_json} items={avatarItems} size="sm" />
-                      <div>
-                        <h3 className="text-sm font-extrabold text-slate-900">{peer.full_name}</h3>
-                        <p className="text-[11px] font-medium text-slate-600">
-                          Lớp {peer.grade_level} · {peer.school_name || 'KIOSTUDY'}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="rounded-full bg-emerald-600 px-2.5 py-1 text-xs font-extrabold text-white">
-                      {peer.compatibility_pct}% hợp
-                    </span>
-                  </div>
-
-                  <p className="mt-3 text-xs leading-relaxed text-slate-700">
-                    {peer.complementarity_note}
-                  </p>
-
-                  {/* So sánh trực quan 3 trục Bạn vs Bạn học */}
-                  <div className="mt-3 space-y-1.5 rounded-xl bg-white p-3 text-[11px] ring-1 ring-indigo-100">
-                    <div className="font-extrabold text-indigo-800">
-                      So sánh bù trừ 3 trục (Bạn vs {peer.full_name.split(' ').slice(-1)[0]})
-                    </div>
-                    {[
-                      {
-                        label: 'Khái niệm',
-                        mine: myGapProfile?.concept_gap_pct ?? 40,
-                        theirs: peer.gap_profile.concept_gap_pct,
-                      },
-                      {
-                        label: 'Thao tác',
-                        mine: myGapProfile?.operation_gap_pct ?? 35,
-                        theirs: peer.gap_profile.operation_gap_pct,
-                      },
-                      {
-                        label: 'Đọc hiểu',
-                        mine: myGapProfile?.comprehension_gap_pct ?? 25,
-                        theirs: peer.gap_profile.comprehension_gap_pct,
-                      },
-                    ].map((row) => (
-                      <div key={row.label} className="flex items-center justify-between text-slate-600">
-                        <span className="font-semibold">{row.label}</span>
-                        <span className="font-mono font-bold">
-                          <span className="text-indigo-700">{row.mine}%</span> ↔{' '}
-                          <span className="text-emerald-700">{row.theirs}%</span>
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="mt-3 flex items-center gap-3 text-[11px] font-bold text-slate-600">
-                    <span className="inline-flex items-center gap-1 text-amber-600">
-                      <Flame className="h-3.5 w-3.5" /> {peer.streak_days} ngày
-                    </span>
-                    <span>{peer.xp_points} XP</span>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={creatingRoom}
-                  onClick={() => void handlePairAndOpenRoom(peer)}
-                  className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-indigo-700"
+        <>
+          {/* Matching 1:1 Section */}
+          <section className="kio-card p-6">
+            <form onSubmit={(e) => void handleFindMatches(e)} className="grid gap-4 md:grid-cols-4">
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                  Khối lớp (6–12)
+                </label>
+                <select
+                  value={gradeLevel}
+                  onChange={(e) => setGradeLevel(Number(e.target.value))}
+                  className="kio-input font-semibold"
                 >
-                  <span>Ghép cặp &amp; Mở phòng 1:1</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  {[6, 7, 8, 9, 10, 11, 12].map((g) => (
+                    <option key={g} value={g}>
+                      Lớp {g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-slate-700">Môn học</label>
+                <select
+                  value={subjectGradeId}
+                  onChange={(e) => setSubjectGradeId(e.target.value)}
+                  className="kio-input font-semibold"
+                >
+                  {subjects.map((s) => (
+                    <option key={s.id} value={String(s.id)}>
+                      {s.subject_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                  Mục tiêu kỳ thi
+                </label>
+                <select
+                  value={targetExam}
+                  onChange={(e) => setTargetExam(e.target.value)}
+                  className="kio-input font-semibold"
+                >
+                  <option value="MIDTERM">Thi Giữa kỳ</option>
+                  <option value="FINAL">Thi Cuối kỳ</option>
+                  <option value="GRADE10">Ôn thi vào 10</option>
+                  <option value="THPTQG">Ôn thi THPTQG</option>
+                  <option value="HSG">Bồi dưỡng HSG</option>
+                </select>
+              </div>
+
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  disabled={matchLoading}
+                  className="kio-btn-primary w-full py-3 text-sm"
+                >
+                  <Search className="h-4 w-4" />
+                  <span>{matchLoading ? 'Đang quét bạn học...' : 'Tìm bạn học 1:1'}</span>
                 </button>
               </div>
-            ))}
-          </div>
-        )}
-      </section>
+            </form>
 
-      {/* Create Room + Active Rooms */}
-      <section className="grid gap-8 lg:grid-cols-12">
-        <form
-          onSubmit={(e) => void handleCreateRoom(e)}
-          className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5"
-        >
-          <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900">
-            <PlusCircle className="h-5 w-5 text-sky-600" />
-            Tạo phòng học nhóm bạn bè
-          </h2>
-
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-slate-700">Tên phòng học</label>
-            <input
-              type="text"
-              required
-              value={roomTitle}
-              onChange={(e) => setRoomTitle(e.target.value)}
-              placeholder="VD: Pomodoro Ôn Toán 10A5 – Không xao nhãng"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-700">Loại phòng</label>
-              <select
-                value={roomType}
-                onChange={(e) =>
-                  setRoomType(e.target.value as 'MATCH_1_1' | 'GROUP_FRIENDS' | 'CLUSTER_1_N')
-                }
-                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-semibold"
-              >
-                <option value="GROUP_FRIENDS">Nhóm bạn bè (GROUP_FRIENDS)</option>
-                <option value="MATCH_1_1">Đôi 1:1 (MATCH_1_1)</option>
-                <option value="CLUSTER_1_N">Cụm ôn thi (CLUSTER_1_N)</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                Nhịp Pomodoro
-              </label>
-              <select
-                value={pomodoroPreset}
-                onChange={(e) => setPomodoroPreset(e.target.value as '25/5' | '50/10')}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-semibold"
-              >
-                <option value="25/5">25 phút học / 5 phút nghỉ</option>
-                <option value="50/10">50 phút học / 10 phút nghỉ</option>
-              </select>
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={creatingRoom || !roomTitle.trim()}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-sky-600 px-5 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-sky-700 disabled:opacity-60"
-          >
-            <Clock className="h-4 w-4" />
-            <span>{creatingRoom ? 'Đang mở phòng...' : 'Mở phòng Pomodoro ngay'}</span>
-          </button>
-        </form>
-
-        <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-extrabold text-slate-900">
-              Các phòng học đang mở ({rooms.length})
-            </h2>
-            <button
-              type="button"
-              onClick={() => void loadRooms()}
-              className="text-xs font-bold text-indigo-600 hover:underline"
-            >
-              Làm mới
-            </button>
-          </div>
-
-          {rooms.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
-              Chưa có phòng học nào đang mở. Hãy tạo phòng đầu tiên bên trái!
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {rooms.map((r) => (
-                <div
-                  key={r.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-lg bg-indigo-100 px-2 py-0.5 font-mono text-[11px] font-extrabold text-indigo-700">
-                        {r.room_code}
-                      </span>
-                      <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600 ring-1 ring-slate-200">
-                        {r.room_type}
-                      </span>
-                      <span className="text-xs font-semibold text-slate-500">
-                        {r.pomodoro_work_min}/{r.pomodoro_break_min} phút
-                      </span>
-                    </div>
-                    <h3 className="mt-1 text-sm font-extrabold text-slate-900">{r.title}</h3>
-                    <p className="text-xs text-slate-500">
-                      Chủ phòng: {r.host_name} · {r.member_count}/{r.max_members} thành viên
-                    </p>
-                  </div>
-
-                  <Link
-                    href={`/social/room/${r.room_code}`}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-emerald-700"
+            {matches.length > 0 && (
+              <div className="mt-6 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {matches.map((peer) => (
+                  <div
+                    key={peer.user_id}
+                    className="flex flex-col justify-between rounded-2xl border border-indigo-200 bg-indigo-50/40 p-5"
                   >
-                    <span>Vào phòng</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
+                    <div>
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <AvatarSvg avatarJson={peer.avatar_json} items={avatarItems} size="sm" />
+                          <div>
+                            <h3 className="text-sm font-extrabold text-slate-900">
+                              {peer.full_name}
+                            </h3>
+                            <p className="text-[11px] font-medium text-slate-600">
+                              Lớp {peer.grade_level} · {peer.school_name || 'KIOSTUDY'}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="rounded-full bg-emerald-600 px-2.5 py-1 text-xs font-extrabold text-white">
+                          {peer.compatibility_pct}% hợp
+                        </span>
+                      </div>
+
+                      <p className="mt-3 text-xs leading-relaxed text-slate-700">
+                        {peer.complementarity_note}
+                      </p>
+
+                      <div className="mt-3 space-y-1.5 rounded-xl bg-white p-3 text-[11px] ring-1 ring-indigo-100">
+                        <div className="font-extrabold text-indigo-800">
+                          So sánh bù trừ 3 trục (Bạn vs {peer.full_name.split(' ').slice(-1)[0]})
+                        </div>
+                        {[
+                          {
+                            label: 'Khái niệm',
+                            mine: myGapProfile?.concept_gap_pct ?? 40,
+                            theirs: peer.gap_profile.concept_gap_pct,
+                          },
+                          {
+                            label: 'Thao tác',
+                            mine: myGapProfile?.operation_gap_pct ?? 35,
+                            theirs: peer.gap_profile.operation_gap_pct,
+                          },
+                          {
+                            label: 'Đọc hiểu',
+                            mine: myGapProfile?.comprehension_gap_pct ?? 25,
+                            theirs: peer.gap_profile.comprehension_gap_pct,
+                          },
+                        ].map((row) => (
+                          <div
+                            key={row.label}
+                            className="flex items-center justify-between text-slate-600"
+                          >
+                            <span className="font-semibold">{row.label}</span>
+                            <span className="font-mono font-bold">
+                              <span className="text-indigo-700">{row.mine}%</span> ↔{' '}
+                              <span className="text-emerald-700">{row.theirs}%</span>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="mt-3 flex items-center gap-3 text-[11px] font-bold text-slate-600">
+                        <span className="inline-flex items-center gap-1 text-amber-600">
+                          <Flame className="h-3.5 w-3.5" /> {peer.streak_days} ngày
+                        </span>
+                        <span>{peer.xp_points} XP</span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={creatingRoom}
+                      onClick={() => void handlePairAndOpenRoom(peer)}
+                      className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-indigo-700"
+                    >
+                      <span>Ghép cặp &amp; Mở phòng 1:1</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Thanh Vào nhanh bằng Mã phòng 6 ký tự (phòng Riêng tư / có mật khẩu) */}
+          <section className="rounded-3xl border border-sky-200 bg-gradient-to-r from-sky-50 via-white to-emerald-50 p-5 shadow-sm">
+            <form
+              onSubmit={(e) => void handleJoinByCode(e)}
+              className="flex flex-wrap items-end gap-3"
+            >
+              <div className="min-w-[200px] flex-1">
+                <label className="mb-1.5 flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
+                  <KeyRound className="h-4 w-4 text-sky-600" />
+                  Vào trực tiếp phòng Riêng tư bằng Mã phòng (6 ký tự)
+                </label>
+                <input
+                  type="text"
+                  value={joinCodeInput}
+                  onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                  placeholder="VD: K8P4M2 hoặc POMO-ABCD"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm font-extrabold uppercase tracking-wider text-slate-900 focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              {(showJoinPasswordField || joinPasswordInput.length > 0) && (
+                <div className="min-w-[180px] flex-1">
+                  <label className="mb-1.5 block text-xs font-extrabold text-slate-800">
+                    Mật khẩu phòng
+                  </label>
+                  <input
+                    type="password"
+                    value={joinPasswordInput}
+                    onChange={(e) => setJoinPasswordInput(e.target.value)}
+                    placeholder="Nhập mật khẩu phòng..."
+                    className="w-full rounded-xl border border-amber-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-amber-500 focus:outline-none"
+                  />
                 </div>
-              ))}
+              )}
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {!showJoinPasswordField && (
+                  <button
+                    type="button"
+                    onClick={() => setShowJoinPasswordField(true)}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  >
+                    + Có mật khẩu
+                  </button>
+                )}
+
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-xs font-extrabold text-indigo-900">
+                  <input
+                    type="checkbox"
+                    checked={joinCodeAnonymous}
+                    onChange={(e) => setJoinCodeAnonymous(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-indigo-600"
+                  />
+                  <EyeOff className="h-3.5 w-3.5" />
+                  <span>Ẩn danh</span>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={!joinCodeInput.trim() || joiningRoomCode !== null}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1B3142] px-5 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-slate-800 disabled:opacity-50"
+                >
+                  <span>{joiningRoomCode ? 'Đang vào...' : 'Vào phòng ngay'}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            </form>
+          </section>
+
+          {/* Create Room (Nâng cấp) + Active Rooms */}
+          <section className="grid gap-8 lg:grid-cols-12">
+            <form
+              onSubmit={(e) => void handleCreateRoom(e)}
+              className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-5"
+            >
+              <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900">
+                <PlusCircle className="h-5 w-5 text-sky-600" />
+                Tạo phòng học nhóm Tương tác
+              </h2>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                  Tên phòng học
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={roomTitle}
+                  onChange={(e) => setRoomTitle(e.target.value)}
+                  placeholder="VD: Pomodoro Ôn Toán 10A5 – Không xao nhãng"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                    Loại phòng
+                  </label>
+                  <select
+                    value={roomType}
+                    onChange={(e) => {
+                      const val = e.target.value as 'MATCH_1_1' | 'GROUP_FRIENDS' | 'CLUSTER_1_N';
+                      setRoomType(val);
+                      if (val === 'MATCH_1_1') setMaxMembers(2);
+                    }}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold text-slate-800"
+                  >
+                    <option value="GROUP_FRIENDS">Nhóm bạn bè</option>
+                    <option value="MATCH_1_1">Học đôi 1:1 (2 người)</option>
+                    <option value="CLUSTER_1_N">Cụm ôn thi (tới 12 người)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                    Nhịp Pomodoro
+                  </label>
+                  <select
+                    value={pomodoroPreset}
+                    onChange={(e) => setPomodoroPreset(e.target.value as '25/5' | '50/10')}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold text-slate-800"
+                  >
+                    <option value="25/5">25 phút học / 5 phút nghỉ</option>
+                    <option value="50/10">50 phút học / 10 phút nghỉ</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                    Giới hạn sĩ số (2–12)
+                  </label>
+                  <input
+                    type="number"
+                    min={2}
+                    max={12}
+                    disabled={roomType === 'MATCH_1_1'}
+                    value={roomType === 'MATCH_1_1' ? 2 : maxMembers}
+                    onChange={(e) =>
+                      setMaxMembers(Math.max(2, Math.min(12, Number(e.target.value) || 2)))
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-extrabold text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                    Phạm vi truy cập
+                  </label>
+                  <select
+                    value={visibility}
+                    onChange={(e) =>
+                      setVisibility(e.target.value as 'PUBLIC' | 'FRIENDS_SCHOOL' | 'PRIVATE')
+                    }
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold text-slate-800"
+                  >
+                    <option value="PUBLIC">Công khai (Mọi bạn học)</option>
+                    <option value="FRIENDS_SCHOOL">Chỉ Bạn thân &amp; Cùng trường</option>
+                    <option value="PRIVATE">Riêng tư (Vào bằng mã 6 ký tự)</option>
+                  </select>
+                </div>
+              </div>
+
+              {visibility === 'PRIVATE' && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                    Mật khẩu phòng (tùy chọn)
+                  </label>
+                  <input
+                    type="password"
+                    value={roomPassword}
+                    onChange={(e) => setRoomPassword(e.target.value)}
+                    placeholder="Để trống nếu chỉ cần mã phòng 6 ký tự"
+                    className="w-full rounded-xl border border-amber-300 bg-amber-50/40 px-3.5 py-2 text-sm text-slate-900"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-slate-700">
+                  Nội quy phòng
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRoomMode('STRICT_FOCUS')}
+                    className={`rounded-xl border px-3 py-2.5 text-left text-xs font-extrabold transition ${
+                      roomMode === 'STRICT_FOCUS'
+                        ? 'border-[#1B3142] bg-[#1B3142] text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <div>Tập trung nghiêm túc</div>
+                    <div
+                      className={`mt-0.5 text-[10px] font-medium ${
+                        roomMode === 'STRICT_FOCUS' ? 'text-sky-100' : 'text-slate-500'
+                      }`}
+                    >
+                      Tự tắt mic trong pha học
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRoomMode('OPEN_DISCUSSION')}
+                    className={`rounded-xl border px-3 py-2.5 text-left text-xs font-extrabold transition ${
+                      roomMode === 'OPEN_DISCUSSION'
+                        ? 'border-[#3B7A14] bg-[#3B7A14] text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <div>Thảo luận mở</div>
+                    <div
+                      className={`mt-0.5 text-[10px] font-medium ${
+                        roomMode === 'OPEN_DISCUSSION' ? 'text-emerald-100' : 'text-slate-500'
+                      }`}
+                    >
+                      Bật Mic &amp; Mini-game tự do
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {/* 4 Công tắc gọn */}
+              <div className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                {[
+                  { label: 'Cho phép Camera', checked: allowCamera, onChange: setAllowCamera },
+                  { label: 'Cho phép Mic', checked: allowMic, onChange: setAllowMic },
+                  { label: 'Cho phép Ẩn danh', checked: allowAnonymous, onChange: setAllowAnonymous },
+                  {
+                    label: 'Mini-game giải lao',
+                    checked: allowBreakGames,
+                    onChange: setAllowBreakGames,
+                  },
+                ].map((sw) => (
+                  <label
+                    key={sw.label}
+                    className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-800"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={sw.checked}
+                      onChange={(e) => sw.onChange(e.target.checked)}
+                      className="h-4 w-4 rounded accent-[#3B7A14]"
+                    />
+                    <span>{sw.label}</span>
+                  </label>
+                ))}
+              </div>
+
+              <button
+                type="submit"
+                disabled={creatingRoom || !roomTitle.trim()}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-sky-600 px-5 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-sky-700 disabled:opacity-60"
+              >
+                <Clock className="h-4 w-4" />
+                <span>{creatingRoom ? 'Đang mở phòng...' : 'Mở phòng Pomodoro ngay'}</span>
+              </button>
+            </form>
+
+            {/* Danh sách phòng đang mở */}
+            <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  Các phòng học đang mở ({rooms.length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => void loadRooms()}
+                  className="text-xs font-bold text-indigo-600 hover:underline"
+                >
+                  Làm mới
+                </button>
+              </div>
+
+              {rooms.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+                  Chưa có phòng học nào đang mở. Hãy tạo phòng đầu tiên bên trái!
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {rooms.map((r) => {
+                    const count = r.active_member_count ?? r.member_count ?? 0;
+                    const isFull = count >= r.max_members;
+                    const anonOn = Boolean(anonPrefByRoom[r.room_code]);
+
+                    return (
+                      <div
+                        key={r.id}
+                        className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 transition hover:border-sky-300 hover:bg-white"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="rounded-lg bg-[#1B3142] px-2 py-0.5 font-mono text-[11px] font-extrabold text-white">
+                                {r.room_code}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                                  isFull
+                                    ? 'bg-rose-100 text-rose-800'
+                                    : 'bg-emerald-100 text-emerald-800'
+                                }`}
+                              >
+                                <Users className="h-3 w-3" />
+                                {count}/{r.max_members}
+                              </span>
+                              <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700 ring-1 ring-slate-200">
+                                {r.visibility === 'FRIENDS_SCHOOL' ? (
+                                  <>
+                                    <Shield className="h-3 w-3 text-indigo-600" /> Bạn thân &amp; Trường
+                                  </>
+                                ) : (
+                                  <>
+                                    <Globe className="h-3 w-3 text-sky-600" /> Công khai
+                                  </>
+                                )}
+                              </span>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                                  r.room_mode === 'OPEN_DISCUSSION'
+                                    ? 'bg-amber-100 text-amber-900'
+                                    : 'bg-sky-100 text-sky-900'
+                                }`}
+                              >
+                                {r.room_mode === 'OPEN_DISCUSSION'
+                                  ? 'Thảo luận mở'
+                                  : 'Tập trung nghiêm túc'}
+                              </span>
+                              {r.is_locked && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-rose-800">
+                                  <Lock className="h-3 w-3" /> Đang khóa
+                                </span>
+                              )}
+                              {r.has_password && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
+                                  <KeyRound className="h-3 w-3" /> Có mật khẩu
+                                </span>
+                              )}
+                              {r.allow_break_games && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-extrabold text-indigo-800">
+                                  <Gamepad2 className="h-3 w-3" /> 4 Mini-game
+                                </span>
+                              )}
+                            </div>
+
+                            <h3 className="mt-1.5 text-sm font-extrabold text-slate-900">
+                              {r.title}
+                            </h3>
+                            <p className="text-xs font-medium text-slate-600">
+                              Chủ phòng: {r.host_name} · Pomodoro {r.pomodoro_work_min}/
+                              {r.pomodoro_break_min} phút
+                            </p>
+                          </div>
+
+                          <div className="flex flex-col items-end gap-2">
+                            <button
+                              type="button"
+                              disabled={joiningRoomCode === r.room_code || (isFull && !r.has_password)}
+                              onClick={() => void handleJoinRoomCard(r)}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B7A14] px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-600"
+                            >
+                              <span>
+                                {joiningRoomCode === r.room_code
+                                  ? 'Đang vào...'
+                                  : isFull
+                                    ? 'Đã đủ người'
+                                    : 'Vào phòng'}
+                              </span>
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </button>
+
+                            {r.allow_anonymous && (
+                              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-indigo-800">
+                                <input
+                                  type="checkbox"
+                                  checked={anonOn}
+                                  onChange={(e) =>
+                                    setAnonPrefByRoom((prev) => ({
+                                      ...prev,
+                                      [r.room_code]: e.target.checked,
+                                    }))
+                                  }
+                                  className="h-3.5 w-3.5 accent-indigo-600"
+                                />
+                                <EyeOff className="h-3 w-3" />
+                                <span>Vào ở chế độ Ẩn danh</span>
+                              </label>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      </section>
-      </>
+          </section>
+        </>
       )}
     </main>
   );

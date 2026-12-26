@@ -11,6 +11,8 @@ import { getArenaRankInfo } from '../../utils/arenaRank';
 import { sendNotification } from '../../utils/notify';
 import { applyCoopBonusXp, getAcceptedFriendIds } from '../../utils/coopRewards';
 import { sanitizeMaskedMessage } from '../contracts/piiFilter';
+import { parseAvatarJson, parseChecklistJson } from '../../utils/studyRoomHelpers';
+import { MiniGameType, RoomMiniGameManager } from './roomGames';
 
 class HybridStateStore {
   private redis: Redis | null = null;
@@ -78,17 +80,46 @@ class HybridStateStore {
   }
 }
 
-interface StudyRoomMemberState {
+export interface StudyRoomSettingsCache {
+  roomId: number;
+  hostUserId: number;
+  visibility: string;
+  maxMembers: number;
+  maxMediaSlots: number;
+  roomMode: 'STRICT_FOCUS' | 'OPEN_DISCUSSION';
+  allowCamera: boolean;
+  allowMic: boolean;
+  allowAnonymous: boolean;
+  autoMuteInFocus: boolean;
+  allowBreakGames: boolean;
+  isLocked: boolean;
+}
+
+interface StudyRoomMemberRuntime {
   socketId: string;
-  userId: number;
-  fullName: string;
+  memberId: number;
+  userId: number; // NEVER broadcast when isAnonymous === true
+  memberRole: 'HOST' | 'MEMBER';
+  isAnonymous: boolean;
+  displayName: string;
+  fullName: string; // NEVER broadcast when isAnonymous === true
+  schoolName: string | null;
+  className: string | null;
   avatarJson: Record<string, number> | null;
   checklist: Array<{ task: string; done: boolean }>;
   peerVerifiedCount: number;
+  focusedMinutes: number;
+  joinedOrder: number;
+  camOn: boolean;
+  micOn: boolean;
+  speaking: boolean;
+  deskMode: boolean;
+  blurOn: boolean;
 }
 
-interface StudyRoomState {
+interface StudyRoomRuntimeState {
   roomCode: string;
+  settings: StudyRoomSettingsCache;
   phase: 'WORK' | 'BREAK';
   workMinutes: number;
   breakMinutes: number;
@@ -96,7 +127,9 @@ interface StudyRoomState {
   isRunning: boolean;
   serverTimestamp: number;
   endsAt: number | null;
-  members: Record<string, StudyRoomMemberState>;
+  focusStartedAt: number | null;
+  accumulatedFocusSeconds: number;
+  members: Map<number, StudyRoomMemberRuntime>;
 }
 
 interface ArenaQuestion {
@@ -138,8 +171,236 @@ function normalizeAnswer(val: string | undefined | null): string {
     .replace(/\s+/g, ' ');
 }
 
+let activeStudyRoomNs: ReturnType<SocketIOServer['of']> | null = null;
 let activeContractChatNs: ReturnType<SocketIOServer['of']> | null = null;
 let activeNotificationsNs: ReturnType<SocketIOServer['of']> | null = null;
+
+const studyRoomRuntimeMap = new Map<string, StudyRoomRuntimeState>();
+const hostTransferTimers = new Map<string, NodeJS.Timeout>();
+let activeMiniGameManager: RoomMiniGameManager | null = null;
+let memberJoinSeq = 0;
+
+function computeLiveSecondsLeft(state: StudyRoomRuntimeState): number {
+  if (!state.isRunning || !state.endsAt) return state.secondsLeft;
+  return Math.max(0, Math.ceil((state.endsAt - Date.now()) / 1000));
+}
+
+function serializeStudyRoomRuntimeForBroadcast(state: StudyRoomRuntimeState) {
+  const membersRecord: Record<string, Record<string, unknown>> = {};
+  let activeMediaCount = 0;
+
+  for (const m of state.members.values()) {
+    if (m.camOn || m.micOn) activeMediaCount += 1;
+    const base: Record<string, unknown> = {
+      socketId: m.socketId,
+      memberId: m.memberId,
+      member_id: m.memberId,
+      memberRole: m.memberRole,
+      member_role: m.memberRole,
+      isAnonymous: m.isAnonymous,
+      is_anonymous: m.isAnonymous,
+      displayName: m.displayName,
+      display_name: m.displayName,
+      avatarJson: m.avatarJson,
+      checklist: m.checklist,
+      peerVerifiedCount: m.peerVerifiedCount,
+      focusedMinutes: m.focusedMinutes,
+      camOn: m.camOn,
+      micOn: m.micOn,
+      speaking: m.speaking,
+      deskMode: m.deskMode,
+      blurOn: m.blurOn,
+    };
+    // Nguyên tắc Ẩn danh tuyệt đối: khi isAnonymous === true, KHÔNG broadcast userId, fullName, schoolName, className
+    if (!m.isAnonymous) {
+      base.userId = m.userId;
+      base.user_id = m.userId;
+      base.fullName = m.fullName;
+      base.schoolName = m.schoolName;
+      base.className = m.className;
+    }
+    membersRecord[String(m.memberId)] = base;
+  }
+
+  return {
+    roomCode: state.roomCode,
+    phase: state.phase,
+    workMinutes: state.workMinutes,
+    breakMinutes: state.breakMinutes,
+    secondsLeft: computeLiveSecondsLeft(state),
+    isRunning: state.isRunning,
+    serverTimestamp: Date.now(),
+    endsAt: state.endsAt,
+    activeMediaCount,
+    maxMediaSlots: Math.min(6, state.settings.maxMediaSlots || 6),
+    settings: {
+      visibility: state.settings.visibility,
+      maxMembers: state.settings.maxMembers,
+      maxMediaSlots: Math.min(6, state.settings.maxMediaSlots || 6),
+      roomMode: state.settings.roomMode,
+      allowCamera: state.settings.allowCamera,
+      allowMic: state.settings.allowMic,
+      allowAnonymous: state.settings.allowAnonymous,
+      autoMuteInFocus: state.settings.autoMuteInFocus,
+      allowBreakGames: state.settings.allowBreakGames,
+      isLocked: state.settings.isLocked,
+    },
+    members: membersRecord,
+    activeGame: activeMiniGameManager?.getPublicState(state.roomCode) ?? null,
+  };
+}
+
+function broadcastStudyRoomState(roomCode: string): void {
+  if (!activeStudyRoomNs) return;
+  const code = roomCode.toUpperCase();
+  const state = studyRoomRuntimeMap.get(code);
+  if (!state) return;
+  activeStudyRoomNs.to(code).emit('room:state', serializeStudyRoomRuntimeForBroadcast(state));
+}
+
+export function emitStudyRoomEvent(roomCode: string, event: string, payload: unknown): void {
+  if (!activeStudyRoomNs) return;
+  activeStudyRoomNs.to(roomCode.toUpperCase()).emit(event, payload);
+}
+
+export function syncStudyRoomSettings(
+  roomCode: string,
+  partial: Partial<StudyRoomSettingsCache>
+): void {
+  const code = roomCode.toUpperCase();
+  const state = studyRoomRuntimeMap.get(code);
+  if (state) {
+    state.settings = { ...state.settings, ...partial };
+    // Nếu Host tắt Camera hoặc Mic toàn phòng -> cưỡng chế tắt ngay các luồng đang mở
+    if (partial.allowCamera === false || partial.allowMic === false) {
+      for (const m of state.members.values()) {
+        const forceCam = partial.allowCamera === false && m.camOn;
+        const forceMic = partial.allowMic === false && m.micOn;
+        if (forceCam || forceMic) {
+          if (forceCam) m.camOn = false;
+          if (forceMic) {
+            m.micOn = false;
+            m.speaking = false;
+          }
+          if (activeStudyRoomNs) {
+            activeStudyRoomNs.to(m.socketId).emit('media:force_muted', {
+              muteMic: forceMic,
+              muteCam: forceCam,
+              reason: 'ROOM_SETTINGS_UPDATED',
+            });
+          }
+        }
+      }
+    }
+    broadcastStudyRoomState(code);
+  }
+  emitStudyRoomEvent(code, 'room:settings_updated', {
+    roomCode: code,
+    settings: state ? serializeStudyRoomRuntimeForBroadcast(state).settings : partial,
+  });
+}
+
+export function syncStudyRoomHost(
+  roomCode: string,
+  newHostUserId: number,
+  newHostMemberId: number,
+  newHostDisplayName: string,
+  reason: 'MANUAL_TRANSFER' | 'AUTO_TRANSFER_DISCONNECT' = 'MANUAL_TRANSFER'
+): void {
+  const code = roomCode.toUpperCase();
+  const pending = hostTransferTimers.get(code);
+  if (pending) {
+    clearTimeout(pending);
+    hostTransferTimers.delete(code);
+  }
+
+  const state = studyRoomRuntimeMap.get(code);
+  if (state) {
+    state.settings.hostUserId = newHostUserId;
+    for (const m of state.members.values()) {
+      m.memberRole = m.memberId === newHostMemberId ? 'HOST' : 'MEMBER';
+    }
+    broadcastStudyRoomState(code);
+  }
+
+  emitStudyRoomEvent(code, 'room:host_changed', {
+    roomCode: code,
+    newHostMemberId,
+    newHostDisplayName,
+    reason,
+  });
+}
+
+export function forceKickStudyRoomMember(
+  roomCode: string,
+  targetUserId: number,
+  targetMemberId: number,
+  reason: string,
+  isBanned: boolean
+): void {
+  const code = roomCode.toUpperCase();
+  const state = studyRoomRuntimeMap.get(code);
+  const targetMember = state?.members.get(targetMemberId);
+
+  if (activeStudyRoomNs) {
+    const sockets = activeStudyRoomNs.adapter.rooms.get(code);
+    if (sockets) {
+      for (const sid of sockets) {
+        const s = activeStudyRoomNs.sockets.get(sid);
+        if (!s) continue;
+        const uid = (s.data as { userId?: number }).userId;
+        if (uid === targetUserId || sid === targetMember?.socketId) {
+          s.emit('room:kicked', {
+            roomCode: code,
+            reason: reason || 'Chủ phòng đã mời bạn rời khỏi phòng học.',
+            isBanned,
+          });
+          void s.leave(code);
+          setTimeout(() => {
+            s.disconnect(true);
+          }, 120);
+        }
+      }
+    }
+  }
+
+  if (state) {
+    state.members.delete(targetMemberId);
+    broadcastStudyRoomState(code);
+  }
+}
+
+export function getLiveUnloggedPomodoroMinutes(roomCode: string): number {
+  const code = roomCode.toUpperCase();
+  const state = studyRoomRuntimeMap.get(code);
+  if (!state) return 0;
+
+  let elapsedSec = state.accumulatedFocusSeconds;
+  if (state.phase === 'WORK' && state.isRunning && state.focusStartedAt) {
+    elapsedSec += Math.max(0, Math.floor((Date.now() - state.focusStartedAt) / 1000));
+  }
+  // Chỉ bảo toàn nếu phiên đang chạy dở đạt từ 5 phút trở lên
+  if (elapsedSec < 300) return 0;
+  return Math.min(state.workMinutes, Math.floor(elapsedSec / 60));
+}
+
+export function closeStudyRoomRealtime(
+  roomCode: string,
+  payload: { closedBy: string; minutesSaved: number; summary: unknown }
+): void {
+  const code = roomCode.toUpperCase();
+  const pending = hostTransferTimers.get(code);
+  if (pending) {
+    clearTimeout(pending);
+    hostTransferTimers.delete(code);
+  }
+  activeMiniGameManager?.clearRoomGame(code);
+  emitStudyRoomEvent(code, 'room:closed', {
+    roomCode: code,
+    ...payload,
+  });
+  studyRoomRuntimeMap.delete(code);
+}
 
 export function emitContractChatMessage(channelKey: string, payload: unknown): void {
   if (!activeContractChatNs) return;
@@ -197,75 +458,372 @@ export function initRealtimeServer(server: HttpServer): {
   };
 
   // ==========================================================================
-  // NAMESPACE 1: /study-room (Pomodoro serverTimestamp Sync, Peer Checklist, Safe Quick Chat)
+  // NAMESPACE 1: /study-room (Pomodoro Sync, WebRTC Mesh P2P Signaling, Host Controls & 4 Mini-Games)
   // ==========================================================================
   const studyRoomNs = io.of('/study-room');
+  activeStudyRoomNs = studyRoomNs;
   studyRoomNs.use(requireSocketJwt);
 
-  function computeLiveSecondsLeft(state: StudyRoomState): number {
-    if (!state.isRunning || !state.endsAt) return state.secondsLeft;
-    return Math.max(0, Math.ceil((state.endsAt - Date.now()) / 1000));
+  activeMiniGameManager = new RoomMiniGameManager(
+    (roomCode, event, payload) => {
+      studyRoomNs.to(roomCode.toUpperCase()).emit(event, payload);
+    },
+    (roomCode) => {
+      const st = studyRoomRuntimeMap.get(roomCode.toUpperCase());
+      if (!st) return [];
+      return Array.from(st.members.values()).map((m) => ({
+        memberId: m.memberId,
+        userId: m.userId,
+        displayName: m.displayName,
+        isAnonymous: m.isAnonymous,
+        avatarJson: m.avatarJson,
+      }));
+    }
+  );
+
+  function countActiveMediaMembers(
+    state: StudyRoomRuntimeState,
+    excludeMemberId?: number
+  ): number {
+    let count = 0;
+    for (const m of state.members.values()) {
+      if (excludeMemberId !== undefined && m.memberId === excludeMemberId) continue;
+      if (m.camOn || m.micOn) count += 1;
+    }
+    return count;
+  }
+
+  function scheduleAutoHostTransfer(roomCode: string, disconnectedHostMemberId: number): void {
+    const code = roomCode.toUpperCase();
+    const existingTimer = hostTransferTimers.get(code);
+    if (existingTimer) clearTimeout(existingTimer);
+
+    const timer = setTimeout(async () => {
+      hostTransferTimers.delete(code);
+      const state = studyRoomRuntimeMap.get(code);
+      if (!state || state.members.size === 0) return;
+
+      // Nếu Host đã quay lại thì không cần chuyển
+      const currentHostStillHere = Array.from(state.members.values()).some(
+        (m) => m.memberId === disconnectedHostMemberId || m.memberRole === 'HOST'
+      );
+      if (currentHostStillHere) return;
+
+      // Chọn thành viên vào sớm nhất còn đang online trong phòng
+      const remaining = Array.from(state.members.values()).sort(
+        (a, b) => a.joinedOrder - b.joinedOrder
+      );
+      const nextHost = remaining[0];
+      if (!nextHost) return;
+
+      try {
+        await pool.query(`UPDATE study_rooms SET host_id = ? WHERE id = ? AND status = 'ACTIVE'`, [
+          nextHost.userId,
+          state.settings.roomId,
+        ]);
+        await pool.query(
+          `UPDATE study_room_members SET member_role = 'MEMBER' WHERE room_id = ?`,
+          [state.settings.roomId]
+        );
+        await pool.query(
+          `UPDATE study_room_members SET member_role = 'HOST' WHERE id = ?`,
+          [nextHost.memberId]
+        );
+        syncStudyRoomHost(
+          code,
+          nextHost.userId,
+          nextHost.memberId,
+          nextHost.displayName,
+          'AUTO_TRANSFER_DISCONNECT'
+        );
+      } catch (err) {
+        console.error('[study-room] Auto host transfer failed:', err);
+      }
+    }, 45_000);
+
+    hostTransferTimers.set(code, timer);
   }
 
   studyRoomNs.on('connection', (socket) => {
+    const authUserId = Number((socket.data as { userId?: number }).userId || 0);
     let joinedRoomCode: string | null = null;
-    let joinedUserKey: string | null = null;
+    let joinedMemberId: number | null = null;
+    let joinedUserRole = 'STUDENT';
 
     socket.on(
       'room:join',
-      async (payload: {
-        roomCode?: string;
-        userId?: number;
-        fullName?: string;
-        avatarJson?: Record<string, number> | null;
-        workMinutes?: number;
-        breakMinutes?: number;
-      }) => {
-        if (!payload?.roomCode) return;
+      async (
+        payload: { roomCode?: string },
+        ack?: (res: Record<string, unknown>) => void
+      ) => {
+        if (!payload?.roomCode || !authUserId) {
+          ack?.({ ok: false, code: 'INVALID_REQUEST', error: 'Mã phòng hoặc phiên đăng nhập không hợp lệ.' });
+          return;
+        }
         const roomCode = payload.roomCode.trim().toUpperCase();
-        const userId = Number(payload.userId || 0);
-        const userKey = userId > 0 ? String(userId) : socket.id;
 
-        joinedRoomCode = roomCode;
-        joinedUserKey = userKey;
-        await socket.join(roomCode);
+        try {
+          const [roomRows] = await pool.query<RowDataPacket[]>(
+            `SELECT id, host_id, room_code, pomodoro_work_min, pomodoro_break_min,
+                    visibility, room_password_hash, max_members, max_media_slots,
+                    room_mode, allow_camera, allow_mic, allow_anonymous,
+                    auto_mute_in_focus, allow_break_games, is_locked, status
+             FROM study_rooms
+             WHERE UPPER(room_code) = ?
+             LIMIT 1`,
+            [roomCode]
+          );
 
-        const stateKey = `study_room:${roomCode}`;
-        const existing = (await store.getJson<StudyRoomState>(stateKey)) || {
-          roomCode,
-          phase: 'WORK',
-          workMinutes: Number(payload.workMinutes || 25),
-          breakMinutes: Number(payload.breakMinutes || 5),
-          secondsLeft: Number(payload.workMinutes || 25) * 60,
-          isRunning: false,
-          serverTimestamp: Date.now(),
-          endsAt: null,
-          members: {},
-        };
+          if (roomRows.length === 0 || String(roomRows[0].status) !== 'ACTIVE') {
+            const errObj = { ok: false, code: 'ROOM_CLOSED', error: 'Phòng học không tồn tại hoặc đã giải tán.' };
+            socket.emit('room:error', errObj);
+            ack?.(errObj);
+            return;
+          }
 
-        existing.members[userKey] = {
-          socketId: socket.id,
-          userId,
-          fullName: payload.fullName || 'Học sinh KIOSTUDY',
-          avatarJson: payload.avatarJson ?? null,
-          checklist: existing.members[userKey]?.checklist || [],
-          peerVerifiedCount: existing.members[userKey]?.peerVerifiedCount || 0,
-        };
-        existing.secondsLeft = computeLiveSecondsLeft(existing);
-        existing.serverTimestamp = Date.now();
+          const roomRow = roomRows[0];
+          const roomId = Number(roomRow.id);
+          const hostUserId = Number(roomRow.host_id);
 
-        await store.setJson(stateKey, existing);
-        studyRoomNs.to(roomCode).emit('room:state', existing);
+          // Lấy thông tin vai trò user
+          const [uRows] = await pool.query<RowDataPacket[]>(
+            `SELECT u.id, u.full_name, u.school_name, sch.name AS official_school_name,
+                    sp.avatar_json, sp.class_name, r.code AS role_code
+             FROM users u
+             INNER JOIN roles r ON r.id = u.role_id
+             LEFT JOIN schools sch ON sch.id = u.school_id
+             LEFT JOIN student_profiles sp ON sp.user_id = u.id
+             WHERE u.id = ?
+             LIMIT 1`,
+            [authUserId]
+          );
+          if (uRows.length === 0) {
+            const errObj = { ok: false, code: 'UNAUTHORIZED', error: 'Tài khoản không tồn tại.' };
+            socket.emit('room:error', errObj);
+            ack?.(errObj);
+            return;
+          }
+          const uRow = uRows[0];
+          joinedUserRole = String(uRow.role_code || 'STUDENT');
+
+          // Kiểm tra thành viên trong study_room_members & chặn is_banned
+          const [memberRows] = await pool.query<RowDataPacket[]>(
+            `SELECT id, member_role, is_anonymous, anonymous_alias, is_banned, kicked_at,
+                    checklist_json, peer_verified_count, focused_minutes
+             FROM study_room_members
+             WHERE room_id = ? AND user_id = ?
+             LIMIT 1`,
+            [roomId, authUserId]
+          );
+
+          let memberRow = memberRows[0];
+          if (memberRow && Boolean(memberRow.is_banned)) {
+            const errObj = {
+              ok: false,
+              code: 'ROOM_BANNED',
+              error: 'Bạn đã bị Chủ phòng chặn vào lại phòng học này.',
+            };
+            socket.emit('room:error', errObj);
+            ack?.(errObj);
+            return;
+          }
+
+          // Nếu chưa join qua REST và phòng PUBLIC không khóa, không mật khẩu, chưa đầy -> tự ghi danh
+          if (!memberRow) {
+            const visibility = String(roomRow.visibility || 'PUBLIC');
+            const isLocked = Boolean(roomRow.is_locked);
+            const hasPassword = Boolean(roomRow.room_password_hash);
+            if (
+              authUserId !== hostUserId &&
+              (visibility !== 'PUBLIC' || isLocked || hasPassword)
+            ) {
+              const errObj = {
+                ok: false,
+                code: 'JOIN_REQUIRED',
+                error: 'Vui lòng xác nhận tham gia phòng trước khi kết nối.',
+              };
+              socket.emit('room:error', errObj);
+              ack?.(errObj);
+              return;
+            }
+            const [cntRows] = await pool.query<RowDataPacket[]>(
+              `SELECT COUNT(*) AS cnt FROM study_room_members
+               WHERE room_id = ? AND is_banned = FALSE AND kicked_at IS NULL`,
+              [roomId]
+            );
+            const currentCnt = Number(cntRows[0]?.cnt || 0);
+            const maxMem = Math.max(2, Math.min(12, Number(roomRow.max_members || 8)));
+            if (authUserId !== hostUserId && currentCnt >= maxMem) {
+              const errObj = {
+                ok: false,
+                code: 'ROOM_FULL',
+                error: `Phòng đã đủ sĩ số (${maxMem}/${maxMem} thành viên).`,
+              };
+              socket.emit('room:error', errObj);
+              ack?.(errObj);
+              return;
+            }
+            await pool.query(
+              `INSERT INTO study_room_members (room_id, user_id, member_role, is_anonymous, checklist_json, peer_verified_count, focused_minutes)
+               VALUES (?, ?, ?, FALSE, '[]', 0, 0)
+               ON DUPLICATE KEY UPDATE kicked_at = NULL`,
+              [roomId, authUserId, authUserId === hostUserId ? 'HOST' : 'MEMBER']
+            );
+            const [refetch] = await pool.query<RowDataPacket[]>(
+              `SELECT id, member_role, is_anonymous, anonymous_alias, is_banned, kicked_at,
+                      checklist_json, peer_verified_count, focused_minutes
+               FROM study_room_members
+               WHERE room_id = ? AND user_id = ?
+               LIMIT 1`,
+              [roomId, authUserId]
+            );
+            memberRow = refetch[0];
+          } else if (memberRow.kicked_at) {
+            const errObj = {
+              ok: false,
+              code: 'JOIN_REQUIRED',
+              error: 'Bạn đã rời hoặc bị mời ra khỏi phòng. Vui lòng tham gia lại.',
+            };
+            socket.emit('room:error', errObj);
+            ack?.(errObj);
+            return;
+          }
+
+          const memberId = Number(memberRow.id);
+          const isAnonymous = Boolean(memberRow.is_anonymous);
+          const memberRole: 'HOST' | 'MEMBER' =
+            authUserId === hostUserId || String(memberRow.member_role) === 'HOST'
+              ? 'HOST'
+              : 'MEMBER';
+          const realName = String(uRow.full_name || 'Học sinh KIOSTUDY');
+          const displayName = isAnonymous
+            ? String(memberRow.anonymous_alias || 'Bạn Học Ẩn Danh')
+            : realName;
+
+          let state = studyRoomRuntimeMap.get(roomCode);
+          if (!state) {
+            const workMin = Number(roomRow.pomodoro_work_min || 25);
+            const breakMin = Number(roomRow.pomodoro_break_min || 5);
+            state = {
+              roomCode,
+              settings: {
+                roomId,
+                hostUserId,
+                visibility: String(roomRow.visibility || 'PUBLIC'),
+                maxMembers: Math.max(2, Math.min(12, Number(roomRow.max_members || 8))),
+                maxMediaSlots: Math.max(2, Math.min(6, Number(roomRow.max_media_slots || 6))),
+                roomMode:
+                  String(roomRow.room_mode) === 'OPEN_DISCUSSION'
+                    ? 'OPEN_DISCUSSION'
+                    : 'STRICT_FOCUS',
+                allowCamera: Boolean(roomRow.allow_camera ?? true),
+                allowMic: Boolean(roomRow.allow_mic ?? true),
+                allowAnonymous: Boolean(roomRow.allow_anonymous ?? true),
+                autoMuteInFocus: Boolean(roomRow.auto_mute_in_focus ?? true),
+                allowBreakGames: Boolean(roomRow.allow_break_games ?? true),
+                isLocked: Boolean(roomRow.is_locked ?? false),
+              },
+              phase: 'WORK',
+              workMinutes: workMin,
+              breakMinutes: breakMin,
+              secondsLeft: workMin * 60,
+              isRunning: false,
+              serverTimestamp: Date.now(),
+              endsAt: null,
+              focusStartedAt: null,
+              accumulatedFocusSeconds: 0,
+              members: new Map(),
+            };
+            studyRoomRuntimeMap.set(roomCode, state);
+          } else {
+            // Đồng bộ các cài đặt mới nhất từ DB
+            state.settings.hostUserId = hostUserId;
+            state.settings.maxMembers = Math.max(2, Math.min(12, Number(roomRow.max_members || 8)));
+            state.settings.maxMediaSlots = Math.max(2, Math.min(6, Number(roomRow.max_media_slots || 6)));
+            state.settings.roomMode =
+              String(roomRow.room_mode) === 'OPEN_DISCUSSION'
+                ? 'OPEN_DISCUSSION'
+                : 'STRICT_FOCUS';
+            state.settings.allowCamera = Boolean(roomRow.allow_camera ?? true);
+            state.settings.allowMic = Boolean(roomRow.allow_mic ?? true);
+            state.settings.allowAnonymous = Boolean(roomRow.allow_anonymous ?? true);
+            state.settings.autoMuteInFocus = Boolean(roomRow.auto_mute_in_focus ?? true);
+            state.settings.allowBreakGames = Boolean(roomRow.allow_break_games ?? true);
+            state.settings.isLocked = Boolean(roomRow.is_locked ?? false);
+          }
+
+          // Nếu Host quay lại trước 45s -> hủy timer tự động bàn giao Host
+          if (memberRole === 'HOST') {
+            const pending = hostTransferTimers.get(roomCode);
+            if (pending) {
+              clearTimeout(pending);
+              hostTransferTimers.delete(roomCode);
+            }
+          }
+
+          joinedRoomCode = roomCode;
+          joinedMemberId = memberId;
+          await socket.join(roomCode);
+
+          const prev = state.members.get(memberId);
+          memberJoinSeq += 1;
+          state.members.set(memberId, {
+            socketId: socket.id,
+            memberId,
+            userId: authUserId,
+            memberRole,
+            isAnonymous,
+            displayName,
+            fullName: realName,
+            schoolName: uRow.official_school_name
+              ? String(uRow.official_school_name)
+              : uRow.school_name
+                ? String(uRow.school_name)
+                : null,
+            className: uRow.class_name ? String(uRow.class_name) : null,
+            avatarJson: parseAvatarJson(uRow.avatar_json),
+            checklist: prev?.checklist ?? parseChecklistJson(memberRow.checklist_json),
+            peerVerifiedCount: prev?.peerVerifiedCount ?? Number(memberRow.peer_verified_count || 0),
+            focusedMinutes: Number(memberRow.focused_minutes || 0),
+            joinedOrder: prev?.joinedOrder ?? memberJoinSeq,
+            camOn: false,
+            micOn: false,
+            speaking: false,
+            deskMode: false,
+            blurOn: false,
+          });
+
+          const safeState = serializeStudyRoomRuntimeForBroadcast(state);
+          const joinedPayload = {
+            ok: true,
+            roomCode,
+            myMemberId: memberId,
+            myMemberRole: memberRole,
+            myIsAnonymous: isAnonymous,
+            myDisplayName: displayName,
+            state: safeState,
+          };
+          socket.emit('room:joined', joinedPayload);
+          ack?.(joinedPayload);
+          broadcastStudyRoomState(roomCode);
+        } catch (err) {
+          console.error('[study-room] room:join error:', err);
+          const errObj = { ok: false, code: 'SERVER_ERROR', error: 'Không thể kết nối phòng học lúc này.' };
+          socket.emit('room:error', errObj);
+          ack?.(errObj);
+        }
       }
     );
 
+    // ------------------------------------------------------------------------
+    // POMODORO SYNC (với Auto-Mute in Focus & Focus duration tracking)
+    // ------------------------------------------------------------------------
     socket.on(
       'pomodoro:start',
-      async (payload: { roomCode?: string; secondsLeft?: number }) => {
+      (payload: { roomCode?: string; secondsLeft?: number }) => {
         const roomCode = (payload?.roomCode || joinedRoomCode || '').toUpperCase();
         if (!roomCode) return;
-        const stateKey = `study_room:${roomCode}`;
-        const state = await store.getJson<StudyRoomState>(stateKey);
+        const state = studyRoomRuntimeMap.get(roomCode);
         if (!state) return;
 
         const now = Date.now();
@@ -280,8 +838,26 @@ export function initRealtimeServer(server: HttpServer): {
         state.secondsLeft = remaining;
         state.serverTimestamp = now;
         state.endsAt = now + remaining * 1000;
+        if (state.phase === 'WORK' && !state.focusStartedAt) {
+          state.focusStartedAt = now;
+        }
 
-        await store.setJson(stateKey, state);
+        // Tự động tắt mic toàn phòng khi bắt đầu pha Tập trung (auto_mute_in_focus)
+        if (state.phase === 'WORK' && state.settings.autoMuteInFocus) {
+          for (const m of state.members.values()) {
+            if (m.micOn) {
+              m.micOn = false;
+              m.speaking = false;
+              studyRoomNs.to(m.socketId).emit('media:force_muted', {
+                muteMic: true,
+                muteCam: false,
+                reason: 'AUTO_MUTE_IN_FOCUS',
+              });
+            }
+          }
+          broadcastStudyRoomState(roomCode);
+        }
+
         studyRoomNs.to(roomCode).emit('pomodoro:state', {
           roomCode,
           phase: state.phase,
@@ -297,14 +873,21 @@ export function initRealtimeServer(server: HttpServer): {
 
     socket.on(
       'pomodoro:pause',
-      async (payload: { roomCode?: string; secondsLeft?: number }) => {
+      (payload: { roomCode?: string; secondsLeft?: number }) => {
         const roomCode = (payload?.roomCode || joinedRoomCode || '').toUpperCase();
         if (!roomCode) return;
-        const stateKey = `study_room:${roomCode}`;
-        const state = await store.getJson<StudyRoomState>(stateKey);
+        const state = studyRoomRuntimeMap.get(roomCode);
         if (!state) return;
 
         const now = Date.now();
+        if (state.phase === 'WORK' && state.isRunning && state.focusStartedAt) {
+          state.accumulatedFocusSeconds += Math.max(
+            0,
+            Math.floor((now - state.focusStartedAt) / 1000)
+          );
+          state.focusStartedAt = null;
+        }
+
         const remaining =
           typeof payload?.secondsLeft === 'number' && payload.secondsLeft >= 0
             ? payload.secondsLeft
@@ -315,7 +898,6 @@ export function initRealtimeServer(server: HttpServer): {
         state.serverTimestamp = now;
         state.endsAt = null;
 
-        await store.setJson(stateKey, state);
         studyRoomNs.to(roomCode).emit('pomodoro:state', {
           roomCode,
           phase: state.phase,
@@ -331,11 +913,10 @@ export function initRealtimeServer(server: HttpServer): {
 
     socket.on(
       'pomodoro:switch_phase',
-      async (payload: { roomCode?: string; phase?: 'WORK' | 'BREAK' }) => {
+      (payload: { roomCode?: string; phase?: 'WORK' | 'BREAK' }) => {
         const roomCode = (payload?.roomCode || joinedRoomCode || '').toUpperCase();
         if (!roomCode) return;
-        const stateKey = `study_room:${roomCode}`;
-        const state = await store.getJson<StudyRoomState>(stateKey);
+        const state = studyRoomRuntimeMap.get(roomCode);
         if (!state) return;
 
         const now = Date.now();
@@ -347,8 +928,20 @@ export function initRealtimeServer(server: HttpServer): {
         state.isRunning = false;
         state.serverTimestamp = now;
         state.endsAt = null;
+        state.focusStartedAt = null;
+        if (nextPhase === 'WORK') {
+          state.accumulatedFocusSeconds = 0;
+        }
 
-        await store.setJson(stateKey, state);
+        // Nếu chuyển sang pha WORK ở chế độ STRICT_FOCUS -> dừng Mini-game nếu còn đang mở
+        if (
+          nextPhase === 'WORK' &&
+          state.settings.roomMode === 'STRICT_FOCUS' &&
+          activeMiniGameManager?.hasActiveGame(roomCode)
+        ) {
+          void activeMiniGameManager.stopGame(roomCode);
+        }
+
         studyRoomNs.to(roomCode).emit('pomodoro:state', {
           roomCode,
           phase: state.phase,
@@ -359,72 +952,349 @@ export function initRealtimeServer(server: HttpServer): {
           serverTimestamp: now,
           endsAt: null,
         });
+        broadcastStudyRoomState(roomCode);
+      }
+    );
+
+    // ------------------------------------------------------------------------
+    // WEBRTC MESH P2P SIGNALING & TRẦN 6 SLOT MEDIA
+    // ------------------------------------------------------------------------
+    socket.on(
+      'media:request_slot',
+      (
+        payload: { wantCam?: boolean; wantMic?: boolean },
+        ack?: (res: Record<string, unknown>) => void
+      ) => {
+        if (!joinedRoomCode || !joinedMemberId) {
+          ack?.({ ok: false, code: 'NOT_IN_ROOM', error: 'Bạn chưa kết nối vào phòng học.' });
+          return;
+        }
+        const state = studyRoomRuntimeMap.get(joinedRoomCode);
+        const member = state?.members.get(joinedMemberId);
+        if (!state || !member) {
+          ack?.({ ok: false, code: 'NOT_IN_ROOM', error: 'Không tìm thấy trạng thái thành viên.' });
+          return;
+        }
+
+        const wantCam = Boolean(payload?.wantCam);
+        const wantMic = Boolean(payload?.wantMic);
+
+        // Khóa cứng Camera khi đang ở chế độ Ẩn danh
+        if (wantCam && member.isAnonymous) {
+          const errObj = {
+            ok: false,
+            code: 'ANONYMOUS_CAMERA_BLOCKED',
+            error: 'Chế độ Ẩn danh không cho phép bật Camera để bảo vệ danh tính. Bạn chỉ có thể dùng Mic dạng Push-to-Talk.',
+          };
+          socket.emit('media:slot_denied', errObj);
+          ack?.(errObj);
+          return;
+        }
+
+        if (wantCam && !state.settings.allowCamera) {
+          const errObj = {
+            ok: false,
+            code: 'CAMERA_DISABLED',
+            error: 'Chủ phòng hiện đang tắt quyền bật Camera trong phòng này.',
+          };
+          socket.emit('media:slot_denied', errObj);
+          ack?.(errObj);
+          return;
+        }
+
+        if (wantMic && !state.settings.allowMic) {
+          const errObj = {
+            ok: false,
+            code: 'MIC_DISABLED',
+            error: 'Chủ phòng hiện đang tắt quyền bật Mic trong phòng này.',
+          };
+          socket.emit('media:slot_denied', errObj);
+          ack?.(errObj);
+          return;
+        }
+
+        if (
+          wantMic &&
+          state.settings.autoMuteInFocus &&
+          state.phase === 'WORK' &&
+          state.isRunning
+        ) {
+          const errObj = {
+            ok: false,
+            code: 'AUTO_MUTED_IN_FOCUS',
+            error: 'Đang trong phiên Tập trung nghiêm túc — Mic tạm khóa cho tới giờ giải lao.',
+          };
+          socket.emit('media:slot_denied', errObj);
+          ack?.(errObj);
+          return;
+        }
+
+        const maxSlots = Math.min(6, Math.max(2, state.settings.maxMediaSlots || 6));
+        const otherActiveMedia = countActiveMediaMembers(state, member.memberId);
+        if ((wantCam || wantMic) && otherActiveMedia >= maxSlots) {
+          const errObj = {
+            ok: false,
+            code: 'MEDIA_SLOTS_FULL',
+            error: `Phòng đã đạt trần ${maxSlots}/${maxSlots} slot Camera/Mic đồng thời. Vui lòng đợi một bạn tắt Cam/Mic.`,
+            maxSlots,
+          };
+          socket.emit('media:slot_denied', errObj);
+          ack?.(errObj);
+          return;
+        }
+
+        member.camOn = wantCam;
+        member.micOn = wantMic;
+        if (!wantMic) member.speaking = false;
+
+        const okRes = {
+          ok: true,
+          memberId: member.memberId,
+          camOn: member.camOn,
+          micOn: member.micOn,
+          pushToTalkRequired: member.isAnonymous,
+          activeMediaCount: countActiveMediaMembers(state),
+          maxMediaSlots: maxSlots,
+        };
+        socket.emit('media:slot_granted', okRes);
+        ack?.(okRes);
+
+        studyRoomNs.to(joinedRoomCode).emit('media:member_state', {
+          roomCode: joinedRoomCode,
+          memberId: member.memberId,
+          camOn: member.camOn,
+          micOn: member.micOn,
+          speaking: member.speaking,
+          deskMode: member.deskMode,
+          blurOn: member.blurOn,
+        });
+        broadcastStudyRoomState(joinedRoomCode);
       }
     );
 
     socket.on(
+      'media:state_change',
+      (payload: {
+        camOn?: boolean;
+        micOn?: boolean;
+        speaking?: boolean;
+        deskMode?: boolean;
+        blurOn?: boolean;
+      }) => {
+        if (!joinedRoomCode || !joinedMemberId) return;
+        const state = studyRoomRuntimeMap.get(joinedRoomCode);
+        const member = state?.members.get(joinedMemberId);
+        if (!state || !member) return;
+
+        let nextCam = payload.camOn !== undefined ? Boolean(payload.camOn) : member.camOn;
+        let nextMic = payload.micOn !== undefined ? Boolean(payload.micOn) : member.micOn;
+
+        // Cưỡng chế quy tắc an toàn ở máy chủ
+        if (member.isAnonymous || !state.settings.allowCamera) nextCam = false;
+        if (!state.settings.allowMic) nextMic = false;
+
+        const maxSlots = Math.min(6, Math.max(2, state.settings.maxMediaSlots || 6));
+        if ((nextCam || nextMic) && !member.camOn && !member.micOn) {
+          if (countActiveMediaMembers(state, member.memberId) >= maxSlots) {
+            nextCam = false;
+            nextMic = false;
+          }
+        }
+
+        member.camOn = nextCam;
+        member.micOn = nextMic;
+        member.speaking = nextMic && payload.speaking !== undefined ? Boolean(payload.speaking) : false;
+        if (payload.deskMode !== undefined) member.deskMode = Boolean(payload.deskMode);
+        if (payload.blurOn !== undefined) member.blurOn = Boolean(payload.blurOn);
+
+        studyRoomNs.to(joinedRoomCode).emit('media:member_state', {
+          roomCode: joinedRoomCode,
+          memberId: member.memberId,
+          camOn: member.camOn,
+          micOn: member.micOn,
+          speaking: member.speaking,
+          deskMode: member.deskMode,
+          blurOn: member.blurOn,
+        });
+      }
+    );
+
+    socket.on(
+      'webrtc:offer',
+      (payload: { targetMemberId?: number; sdp?: unknown }) => {
+        if (!joinedRoomCode || !joinedMemberId || !payload?.targetMemberId || !payload?.sdp) return;
+        const state = studyRoomRuntimeMap.get(joinedRoomCode);
+        const target = state?.members.get(Number(payload.targetMemberId));
+        if (!target) return;
+        studyRoomNs.to(target.socketId).emit('webrtc:offer', {
+          fromMemberId: joinedMemberId,
+          sdp: payload.sdp,
+        });
+      }
+    );
+
+    socket.on(
+      'webrtc:answer',
+      (payload: { targetMemberId?: number; sdp?: unknown }) => {
+        if (!joinedRoomCode || !joinedMemberId || !payload?.targetMemberId || !payload?.sdp) return;
+        const state = studyRoomRuntimeMap.get(joinedRoomCode);
+        const target = state?.members.get(Number(payload.targetMemberId));
+        if (!target) return;
+        studyRoomNs.to(target.socketId).emit('webrtc:answer', {
+          fromMemberId: joinedMemberId,
+          sdp: payload.sdp,
+        });
+      }
+    );
+
+    socket.on(
+      'webrtc:ice-candidate',
+      (payload: { targetMemberId?: number; candidate?: unknown }) => {
+        if (!joinedRoomCode || !joinedMemberId || !payload?.targetMemberId || !payload?.candidate) {
+          return;
+        }
+        const state = studyRoomRuntimeMap.get(joinedRoomCode);
+        const target = state?.members.get(Number(payload.targetMemberId));
+        if (!target) return;
+        studyRoomNs.to(target.socketId).emit('webrtc:ice-candidate', {
+          fromMemberId: joinedMemberId,
+          candidate: payload.candidate,
+        });
+      }
+    );
+
+    // Chủ phòng tắt Mic/Cam từ xa của thành viên
+    socket.on(
+      'host:force_mute',
+      (
+        payload: { target_member_id?: number; mute_cam?: boolean },
+        ack?: (res: Record<string, unknown>) => void
+      ) => {
+        if (!joinedRoomCode || !joinedMemberId) {
+          ack?.({ ok: false, error: 'Chưa kết nối phòng học.' });
+          return;
+        }
+        const state = studyRoomRuntimeMap.get(joinedRoomCode);
+        const caller = state?.members.get(joinedMemberId);
+        if (!state || !caller) {
+          ack?.({ ok: false, error: 'Phòng học không tồn tại.' });
+          return;
+        }
+        const isHostOrAdmin =
+          caller.memberRole === 'HOST' ||
+          state.settings.hostUserId === authUserId ||
+          joinedUserRole === 'SUPER_ADMIN';
+        if (!isHostOrAdmin) {
+          ack?.({ ok: false, error: 'Chỉ Chủ phòng mới có quyền tắt Mic/Cam từ xa.' });
+          return;
+        }
+
+        const targetId = Number(payload?.target_member_id || 0);
+        const target = state.members.get(targetId);
+        if (!target) {
+          ack?.({ ok: false, error: 'Thành viên mục tiêu hiện không trực tuyến.' });
+          return;
+        }
+
+        const muteCam = Boolean(payload?.mute_cam);
+        target.micOn = false;
+        target.speaking = false;
+        if (muteCam) target.camOn = false;
+
+        studyRoomNs.to(target.socketId).emit('media:force_muted', {
+          muteMic: true,
+          muteCam,
+          byHostName: caller.displayName,
+          reason: 'HOST_FORCE_MUTE',
+        });
+
+        studyRoomNs.to(joinedRoomCode).emit('media:member_state', {
+          roomCode: joinedRoomCode,
+          memberId: target.memberId,
+          camOn: target.camOn,
+          micOn: target.micOn,
+          speaking: false,
+          deskMode: target.deskMode,
+          blurOn: target.blurOn,
+        });
+        broadcastStudyRoomState(joinedRoomCode);
+        ack?.({ ok: true, targetMemberId: target.memberId, muteCam });
+      }
+    );
+
+    // ------------------------------------------------------------------------
+    // PEER CHECKLIST & SAFE CHAT (Ẩn danh an toàn + Masked-Phone Proxy)
+    // ------------------------------------------------------------------------
+    socket.on(
       'checklist:update',
-      async (payload: {
+      (payload: {
         roomCode?: string;
-        userId?: number;
         checklist?: Array<{ task: string; done: boolean }>;
       }) => {
         const roomCode = (payload?.roomCode || joinedRoomCode || '').toUpperCase();
-        if (!roomCode || !Array.isArray(payload?.checklist)) return;
-        const stateKey = `study_room:${roomCode}`;
-        const state = await store.getJson<StudyRoomState>(stateKey);
-        if (!state) return;
+        if (!roomCode || !joinedMemberId || !Array.isArray(payload?.checklist)) return;
+        const state = studyRoomRuntimeMap.get(roomCode);
+        const member = state?.members.get(joinedMemberId);
+        if (!state || !member) return;
 
-        const userKey = payload.userId ? String(payload.userId) : joinedUserKey;
-        if (userKey && state.members[userKey]) {
-          state.members[userKey].checklist = payload.checklist;
-          state.serverTimestamp = Date.now();
-          await store.setJson(stateKey, state);
-          studyRoomNs.to(roomCode).emit('checklist:updated', {
-            roomCode,
-            userKey,
-            members: state.members,
-          });
-        }
+        member.checklist = payload.checklist;
+        const safe = serializeStudyRoomRuntimeForBroadcast(state);
+        studyRoomNs.to(roomCode).emit('checklist:updated', {
+          roomCode,
+          memberId: joinedMemberId,
+          members: safe.members,
+        });
       }
     );
 
     socket.on(
       'checklist:peer_verify',
-      async (payload: { roomCode?: string; targetUserId?: number }) => {
+      (payload: { roomCode?: string; targetMemberId?: number; targetUserId?: number }) => {
         const roomCode = (payload?.roomCode || joinedRoomCode || '').toUpperCase();
-        if (!roomCode || !payload?.targetUserId) return;
-        const stateKey = `study_room:${roomCode}`;
-        const state = await store.getJson<StudyRoomState>(stateKey);
+        if (!roomCode) return;
+        const state = studyRoomRuntimeMap.get(roomCode);
         if (!state) return;
 
-        const targetKey = String(payload.targetUserId);
-        if (state.members[targetKey]) {
-          state.members[targetKey].peerVerifiedCount += 1;
-          state.serverTimestamp = Date.now();
-          await store.setJson(stateKey, state);
-          studyRoomNs.to(roomCode).emit('checklist:updated', {
-            roomCode,
-            verifiedUserId: payload.targetUserId,
-            members: state.members,
-          });
+        let target: StudyRoomMemberRuntime | undefined;
+        if (payload?.targetMemberId) {
+          target = state.members.get(Number(payload.targetMemberId));
+        } else if (payload?.targetUserId) {
+          target = Array.from(state.members.values()).find(
+            (m) => m.userId === Number(payload.targetUserId)
+          );
         }
+        if (!target || target.memberId === joinedMemberId) return;
+
+        target.peerVerifiedCount += 1;
+        const safe = serializeStudyRoomRuntimeForBroadcast(state);
+        studyRoomNs.to(roomCode).emit('checklist:updated', {
+          roomCode,
+          verifiedMemberId: target.memberId,
+          members: safe.members,
+        });
       }
     );
 
-    // Quick Safe Chat trong phòng học nhóm (dùng chung bộ lọc chặn SĐT/link ngoài)
+    // Quick Safe Chat (chặn SĐT/Zalo/link ngoài + ẩn danh chuẩn)
     socket.on(
       'room:chat',
-      (payload: { roomCode?: string; userId?: number; fullName?: string; content?: string }) => {
+      (payload: { roomCode?: string; content?: string }) => {
         const roomCode = (payload?.roomCode || joinedRoomCode || '').toUpperCase();
         const raw = (payload?.content || '').trim();
-        if (!roomCode || !raw) return;
+        if (!roomCode || !raw || !joinedMemberId) return;
+
+        const state = studyRoomRuntimeMap.get(roomCode);
+        const caller = state?.members.get(joinedMemberId);
+        if (!caller) return;
 
         const { content_sanitized, blocked_pii } = sanitizeMaskedMessage(raw.slice(0, 500));
         studyRoomNs.to(roomCode).emit('room:chat_message', {
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          userId: Number(payload.userId || 0),
-          fullName: payload.fullName || 'Thành viên',
+          memberId: caller.memberId,
+          displayName: caller.displayName,
+          isAnonymous: caller.isAnonymous,
+          // Giữ tương thích trường fullName cho UI nhưng khi ẩn danh CHỈ chứa biệt danh!
+          fullName: caller.displayName,
           content_sanitized,
           blocked_pii,
           createdAt: new Date().toISOString(),
@@ -432,16 +1302,156 @@ export function initRealtimeServer(server: HttpServer): {
       }
     );
 
-    socket.on('disconnect', async () => {
-      if (!joinedRoomCode || !joinedUserKey) return;
-      const stateKey = `study_room:${joinedRoomCode}`;
-      const state = await store.getJson<StudyRoomState>(stateKey);
-      if (!state || !state.members[joinedUserKey]) return;
+    // ------------------------------------------------------------------------
+    // 4 MINI-GAME HỌC THUẬT (RAM State Machine)
+    // ------------------------------------------------------------------------
+    socket.on(
+      'game:start',
+      async (
+        payload: {
+          type?: MiniGameType;
+          gradeLevel?: number;
+          subjectGradeId?: number;
+          termSubMode?: 'HINTS' | 'WORD_CHAIN';
+          deckId?: string | number;
+        },
+        ack?: (res: Record<string, unknown>) => void
+      ) => {
+        if (!joinedRoomCode || !joinedMemberId || !activeMiniGameManager) {
+          ack?.({ ok: false, error: 'Bạn chưa kết nối vào phòng học.' });
+          return;
+        }
+        const state = studyRoomRuntimeMap.get(joinedRoomCode);
+        const caller = state?.members.get(joinedMemberId);
+        if (!state || !caller) {
+          ack?.({ ok: false, error: 'Không tìm thấy phòng học.' });
+          return;
+        }
 
-      delete state.members[joinedUserKey];
-      state.serverTimestamp = Date.now();
-      await store.setJson(stateKey, state);
-      studyRoomNs.to(joinedRoomCode).emit('room:state', state);
+        const isHostOrAdmin =
+          caller.memberRole === 'HOST' ||
+          state.settings.hostUserId === authUserId ||
+          joinedUserRole === 'SUPER_ADMIN';
+        if (!isHostOrAdmin) {
+          ack?.({ ok: false, error: 'Chỉ Chủ phòng mới có thể bắt đầu Mini-game.' });
+          return;
+        }
+        if (!state.settings.allowBreakGames) {
+          ack?.({ ok: false, error: 'Phòng học hiện đang tắt tính năng Mini-game.' });
+          return;
+        }
+        const unlocked =
+          state.phase === 'BREAK' || state.settings.roomMode === 'OPEN_DISCUSSION';
+        if (!unlocked) {
+          ack?.({
+            ok: false,
+            code: 'GAME_LOCKED_IN_FOCUS',
+            error:
+              'Mini-game chỉ mở khi đến giờ giải lao Pomodoro (BREAK) hoặc khi phòng ở chế độ Thảo luận mở.',
+          });
+          return;
+        }
+
+        const gameType = payload?.type;
+        if (
+          !gameType ||
+          !['QUIZ_SPRINT', 'TERM_GUESS', 'REVERSE_PROOF_60S', 'FLASHCARD_RACE'].includes(gameType)
+        ) {
+          ack?.({ ok: false, error: 'Vui lòng chọn 1 trong 4 Mini-game hợp lệ.' });
+          return;
+        }
+
+        const res = await activeMiniGameManager.startGame(
+          joinedRoomCode,
+          caller.memberId,
+          gameType,
+          {
+            gradeLevel: payload.gradeLevel,
+            subjectGradeId: payload.subjectGradeId,
+            termSubMode: payload.termSubMode,
+            deckId: payload.deckId,
+            hostUserId: authUserId,
+          }
+        );
+        ack?.(res);
+      }
+    );
+
+    socket.on(
+      'game:action',
+      async (
+        payload: { action?: string; [key: string]: unknown },
+        ack?: (res: Record<string, unknown>) => void
+      ) => {
+        if (!joinedRoomCode || !joinedMemberId || !activeMiniGameManager) {
+          ack?.({ ok: false, error: 'Chưa kết nối phòng học.' });
+          return;
+        }
+        const state = studyRoomRuntimeMap.get(joinedRoomCode);
+        const caller = state?.members.get(joinedMemberId);
+        if (!state || !caller) {
+          ack?.({ ok: false, error: 'Không tìm thấy trạng thái phòng.' });
+          return;
+        }
+        const isHostOrAdmin =
+          caller.memberRole === 'HOST' ||
+          state.settings.hostUserId === authUserId ||
+          joinedUserRole === 'SUPER_ADMIN';
+
+        const res = await activeMiniGameManager.handleAction(
+          joinedRoomCode,
+          {
+            memberId: caller.memberId,
+            userId: caller.userId,
+            displayName: caller.displayName,
+            isAnonymous: caller.isAnonymous,
+            avatarJson: caller.avatarJson,
+          },
+          isHostOrAdmin,
+          payload || {}
+        );
+        ack?.(res);
+      }
+    );
+
+    socket.on(
+      'game:stop',
+      async (_payload: unknown, ack?: (res: Record<string, unknown>) => void) => {
+        if (!joinedRoomCode || !joinedMemberId || !activeMiniGameManager) {
+          ack?.({ ok: false, error: 'Chưa kết nối phòng học.' });
+          return;
+        }
+        const state = studyRoomRuntimeMap.get(joinedRoomCode);
+        const caller = state?.members.get(joinedMemberId);
+        if (!state || !caller) return;
+        const isHostOrAdmin =
+          caller.memberRole === 'HOST' ||
+          state.settings.hostUserId === authUserId ||
+          joinedUserRole === 'SUPER_ADMIN';
+        if (!isHostOrAdmin) {
+          ack?.({ ok: false, error: 'Chỉ Chủ phòng mới có thể dừng Mini-game.' });
+          return;
+        }
+        await activeMiniGameManager.stopGame(joinedRoomCode);
+        ack?.({ ok: true });
+      }
+    );
+
+    socket.on('disconnect', () => {
+      if (!joinedRoomCode || !joinedMemberId) return;
+      const state = studyRoomRuntimeMap.get(joinedRoomCode);
+      if (!state) return;
+      const leaving = state.members.get(joinedMemberId);
+      if (!leaving || leaving.socketId !== socket.id) return;
+
+      const wasHost = leaving.memberRole === 'HOST';
+      state.members.delete(joinedMemberId);
+      broadcastStudyRoomState(joinedRoomCode);
+
+      // Nếu Host mất kết nối quá 45s và vẫn còn thành viên khác -> tự bàn giao quyền Host
+      if (wasHost && state.members.size > 0) {
+        scheduleAutoHostTransfer(joinedRoomCode, joinedMemberId);
+      }
     });
   });
 
@@ -983,6 +1993,16 @@ export function initRealtimeServer(server: HttpServer): {
       clearTimeout(timer);
     }
     arenaTimers.clear();
+    for (const timer of hostTransferTimers.values()) {
+      clearTimeout(timer);
+    }
+    hostTransferTimers.clear();
+    for (const code of studyRoomRuntimeMap.keys()) {
+      activeMiniGameManager?.clearRoomGame(code);
+    }
+    studyRoomRuntimeMap.clear();
+    activeMiniGameManager = null;
+    activeStudyRoomNs = null;
     activeContractChatNs = null;
     activeNotificationsNs = null;
     io.close();

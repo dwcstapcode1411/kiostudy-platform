@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 import { ensureMultiSchoolCommunitySchema } from './multiSchoolSeed';
 import { ensureSocialAndMentorSchema } from './socialMentorSchema';
 import { ensureAuthOAuthSchema } from './authOAuthSchema';
+import { ensureStudyRoomProSchema } from './studyRoomProSchema';
 
 dotenv.config();
 
@@ -703,6 +704,9 @@ export async function ensureProductionSchema(): Promise<void> {
 
   // 11. Phân hệ Xác thực Email OTP (Brevo), Khôi phục mật khẩu & Google OAuth 2.0
   await ensureAuthOAuthSchema(pool);
+
+  // 12. Phân hệ Phòng học nhóm Tương tác Đa phương tiện (Ẩn danh, Quyền Chủ phòng, Báo cáo, Mini-game)
+  await ensureStudyRoomProSchema(pool);
 }
 
 export async function checkDbConnection(): Promise<{
