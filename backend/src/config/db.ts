@@ -715,6 +715,32 @@ export async function ensureProductionSchema(): Promise<void> {
 
   // 14. Phân hệ Đấu trường Team (1v1/3v3/5v5) & Trung tâm Gói cước + Đề xuất nhờ Phụ huynh duyệt (upgrade_requests)
   await ensureTeamArenaAndBillingSchema(pool);
+
+  // 15. Phân hệ Giám sát Toàn màn hình (Exam Proctor) & Chế độ Tập trung hẹn giờ (focus_mode_until)
+  const ensureColumnSafe = async (
+    tableName: string,
+    columnName: string,
+    columnDef: string
+  ): Promise<void> => {
+    const [cols] = await pool.query<mysql.RowDataPacket[]>(
+      `SELECT COLUMN_NAME
+       FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+      [tableName, columnName]
+    );
+    if (cols.length === 0) {
+      await pool.query(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${columnDef}`);
+    }
+  };
+
+  await ensureColumnSafe('student_profiles', 'focus_mode_until', 'DATETIME NULL');
+  await ensureColumnSafe('exam_submissions', 'proctor_mode', "VARCHAR(24) NOT NULL DEFAULT 'STANDARD'");
+  await ensureColumnSafe('exam_submissions', 'proctor_warnings_count', 'TINYINT NOT NULL DEFAULT 0');
+  await ensureColumnSafe('exam_submissions', 'tab_switch_count', 'TINYINT NOT NULL DEFAULT 0');
+  await ensureColumnSafe('exam_submissions', 'fullscreen_exit_count', 'TINYINT NOT NULL DEFAULT 0');
+  await ensureColumnSafe('exam_submissions', 'auto_submitted_by_proctor', 'BOOLEAN NOT NULL DEFAULT FALSE');
+  await ensureColumnSafe('exam_submissions', 'terminated_reason', 'VARCHAR(180) NULL');
+  await ensureColumnSafe('exam_submissions', 'proctor_events_json', 'JSON NULL');
 }
 
 export async function checkDbConnection(): Promise<{

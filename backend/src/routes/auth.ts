@@ -80,7 +80,8 @@ export async function fetchFullUserProfile(userId: number) {
       `SELECT user_id, grade_level, target_exam, xp_points, streak_days, last_study_date, avatar_json,
               arena_points, arena_wins, arena_matches,
               class_name, academic_rank_label, academic_rank_verified,
-              achievements_json, bio, privacy_settings_json, focus_mode,
+              achievements_json, bio, privacy_settings_json, focus_mode, focus_mode_until,
+              TIMESTAMPDIFF(SECOND, NOW(), focus_mode_until) AS focus_seconds_remaining,
               allow_friend_requests,
               DATE_FORMAT(coop_bonus_date, '%Y-%m-%d') AS coop_bonus_date,
               coop_bonus_count
@@ -91,6 +92,24 @@ export async function fetchFullUserProfile(userId: number) {
     );
     if (spRows[0]) {
       const sp = spRows[0];
+      let focusModeActive = Boolean(sp.focus_mode);
+      let focusModeUntilIso: string | null = null;
+      if (focusModeActive && sp.focus_mode_until) {
+        const secRem =
+          sp.focus_seconds_remaining !== null && sp.focus_seconds_remaining !== undefined
+            ? Number(sp.focus_seconds_remaining)
+            : null;
+        if (secRem !== null && secRem <= 0) {
+          focusModeActive = false;
+          focusModeUntilIso = null;
+          void pool.query(
+            `UPDATE student_profiles SET focus_mode = FALSE, focus_mode_until = NULL WHERE user_id = ?`,
+            [userId]
+          );
+        } else if (secRem !== null && secRem > 0) {
+          focusModeUntilIso = new Date(Date.now() + secRem * 1000).toISOString();
+        }
+      }
       const arenaPoints = Number(sp.arena_points || 0);
       const todayYmd = new Date().toISOString().slice(0, 10);
       studentProfile = {
@@ -105,7 +124,8 @@ export async function fetchFullUserProfile(userId: number) {
         achievements_json: parseAchievementsJson(sp.achievements_json),
         bio: sp.bio ? String(sp.bio) : null,
         privacy_settings_json: parsePrivacySettings(sp.privacy_settings_json, enrollmentMode),
-        focus_mode: Boolean(sp.focus_mode),
+        focus_mode: focusModeActive,
+        focus_mode_until: focusModeUntilIso,
         allow_friend_requests: sp.allow_friend_requests !== 0 && sp.allow_friend_requests !== false,
         coop_bonus_count_today:
           sp.coop_bonus_date === todayYmd ? Number(sp.coop_bonus_count || 0) : 0,
@@ -177,6 +197,7 @@ export async function fetchFullUserProfile(userId: number) {
     bio: studentProfile ? (studentProfile.bio as string | null) : null,
     privacy_settings_json: studentProfile ? studentProfile.privacy_settings_json : null,
     focus_mode: studentProfile ? Boolean(studentProfile.focus_mode) : false,
+    focus_mode_until: studentProfile ? (studentProfile.focus_mode_until as string | null) : null,
     email_verified: baseUser.email_verified !== 0 && baseUser.email_verified !== false,
     avatar_url: baseUser.avatar_url ? String(baseUser.avatar_url) : null,
     auth_provider: String(baseUser.auth_provider || 'LOCAL'),

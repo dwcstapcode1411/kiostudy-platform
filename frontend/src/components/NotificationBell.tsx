@@ -28,6 +28,7 @@ export interface NotificationItem {
   body: string;
   link_url: string | null;
   is_read: boolean;
+  silent_in_focus?: boolean;
   created_at: string;
 }
 
@@ -65,13 +66,16 @@ export function getNotifStyle(type: string) {
 }
 
 export default function NotificationBell() {
-  const { user } = useAuth();
+  const { user, incrementSilencedNotifCount } = useAuth();
   const toast = useToast();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const focusModeRef = useRef(false);
+
+  focusModeRef.current = Boolean(user?.focus_mode || user?.student_profile?.focus_mode);
 
   const loadNotifications = useCallback(async () => {
     if (!user) return;
@@ -100,6 +104,12 @@ export default function NotificationBell() {
     socket.on('notification:new', (notif: NotificationItem) => {
       setItems((prev) => [notif, ...prev.filter((x) => x.id !== notif.id)].slice(0, 15));
       setUnreadCount((c) => c + 1);
+      const isSocialOrLowPriority =
+        Boolean(notif.silent_in_focus) || notif.type === 'SOCIAL' || notif.type === 'XP';
+      if (focusModeRef.current && isSocialOrLowPriority) {
+        incrementSilencedNotifCount();
+        return;
+      }
       toast.info(`${notif.title}`);
     });
 
@@ -107,7 +117,7 @@ export default function NotificationBell() {
       clearInterval(poll);
       disconnectSocket(socket);
     };
-  }, [user, loadNotifications, toast]);
+  }, [user, loadNotifications, toast, incrementSilencedNotifCount]);
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {

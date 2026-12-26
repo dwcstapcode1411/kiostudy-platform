@@ -32,6 +32,7 @@ import { getRoleHomePath, useAuth, type RoleCode } from '@/contexts/AuthContext'
 import AvatarSvg from './AvatarSvg';
 import NotificationBell from './NotificationBell';
 import PlanStatusBadge from './billing/PlanStatusBadge';
+import FocusModeToggle from './FocusModeToggle';
 
 interface NavLinkItem {
   href: string;
@@ -178,6 +179,10 @@ export default function AppNavbar() {
           {user ? (
             <>
               <PlanStatusBadge size="sm" className="hidden lg:inline-flex" />
+
+              {user.role === 'STUDENT' && (
+                <FocusModeToggle compact className="hidden sm:inline-block" />
+              )}
 
               {user.role === 'STUDENT' && user.student_profile && (
                 <div className="hidden items-center gap-1.5 xl:flex">

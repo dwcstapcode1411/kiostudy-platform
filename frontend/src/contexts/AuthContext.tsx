@@ -57,6 +57,7 @@ export interface AuthUser {
   bio?: string | null;
   privacy_settings_json?: StudentPrivacySettings | null;
   focus_mode?: boolean;
+  focus_mode_until?: string | null;
   email_verified?: boolean;
   avatar_url?: string | null;
   auth_provider?: string;
@@ -83,6 +84,7 @@ export interface AuthUser {
     bio?: string | null;
     privacy_settings_json?: StudentPrivacySettings | null;
     focus_mode?: boolean;
+    focus_mode_until?: string | null;
     allow_friend_requests?: boolean;
     coop_bonus_count_today?: number;
   } | null;
@@ -130,6 +132,13 @@ interface AuthContextValue {
   token: string | null;
   loading: boolean;
   avatarItems: AvatarItem[];
+  silencedNotifCount: number;
+  incrementSilencedNotifCount: () => void;
+  resetSilencedNotifCount: () => void;
+  updateFocusMode: (
+    enabled: boolean,
+    durationMinutes?: number | null
+  ) => Promise<{ focus_mode: boolean; focus_mode_until: string | null; message: string }>;
   login: (email: string, password: string) => Promise<AuthUser>;
   register: (payload: RegisterPayload) => Promise<AuthUser>;
   setAuthSession: (token: string, user: AuthUser) => void;
@@ -161,6 +170,90 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setTokenState] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [avatarItems, setAvatarItems] = useState<AvatarItem[]>([]);
+  const [silencedNotifCount, setSilencedNotifCount] = useState(0);
+
+  const incrementSilencedNotifCount = useCallback(() => {
+    setSilencedNotifCount((c) => c + 1);
+  }, []);
+
+  const resetSilencedNotifCount = useCallback(() => {
+    setSilencedNotifCount(0);
+  }, []);
+
+  const updateFocusMode = useCallback(
+    async (enabled: boolean, durationMinutes?: number | null) => {
+      const res = await apiFetch<{
+        focus_mode: boolean;
+        focus_mode_until: string | null;
+        message: string;
+      }>('/api/users/focus-mode', {
+        method: 'PATCH',
+        body: {
+          enabled,
+          duration_minutes: enabled ? durationMinutes ?? null : null,
+        },
+      });
+      setUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              focus_mode: res.focus_mode,
+              focus_mode_until: res.focus_mode_until,
+              student_profile: prev.student_profile
+                ? {
+                    ...prev.student_profile,
+                    focus_mode: res.focus_mode,
+                    focus_mode_until: res.focus_mode_until,
+                  }
+                : prev.student_profile,
+            }
+          : prev
+      );
+      if (enabled) {
+        setSilencedNotifCount(0);
+      }
+      return res;
+    },
+    []
+  );
+
+  // Tự động tắt Focus Mode trên UI ngay khi quá giờ focus_mode_until
+  useEffect(() => {
+    const active = Boolean(user?.focus_mode || user?.student_profile?.focus_mode);
+    const until = user?.focus_mode_until || user?.student_profile?.focus_mode_until;
+    if (!active || !until) return;
+    const msLeft = new Date(until).getTime() - Date.now();
+    if (msLeft <= 0) {
+      setUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              focus_mode: false,
+              focus_mode_until: null,
+              student_profile: prev.student_profile
+                ? { ...prev.student_profile, focus_mode: false, focus_mode_until: null }
+                : prev.student_profile,
+            }
+          : prev
+      );
+      return;
+    }
+    const timer = setTimeout(() => {
+      setUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              focus_mode: false,
+              focus_mode_until: null,
+              student_profile: prev.student_profile
+                ? { ...prev.student_profile, focus_mode: false, focus_mode_until: null }
+                : prev.student_profile,
+            }
+          : prev
+      );
+    }, Math.min(msLeft + 250, 2_147_000_000));
+    return () => clearTimeout(timer);
+  }, [user?.focus_mode, user?.focus_mode_until, user?.student_profile?.focus_mode, user?.student_profile?.focus_mode_until]);
 
   const loadAvatarCatalog = useCallback(async () => {
     try {
@@ -246,6 +339,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         token,
         loading,
         avatarItems,
+        silencedNotifCount,
+        incrementSilencedNotifCount,
+        resetSilencedNotifCount,
+        updateFocusMode,
         login,
         register,
         setAuthSession,

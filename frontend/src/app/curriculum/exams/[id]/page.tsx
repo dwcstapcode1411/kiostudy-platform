@@ -12,7 +12,9 @@ import {
   Clock,
   Flag,
   Flame,
+  Maximize2,
   Send,
+  ShieldCheck,
   Trophy,
 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
@@ -23,6 +25,17 @@ import QuestionMediaGallery, {
   type QuestionMediaItem,
   type QuestionMediaSlot,
 } from '@/components/curriculum/QuestionMediaGallery';
+import {
+  ExamProctorReportCard,
+  ExamProctorStartScreen,
+  ExamProctorWarningOverlay,
+} from '@/components/curriculum/ExamProctorOverlay';
+import {
+  useExamProctor,
+  type ProctorEventItem,
+  type ProctorMode,
+  type ProctorSubmitPayload,
+} from '@/hooks/useExamProctor';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -56,6 +69,14 @@ interface SubmitResult {
   xp_earned: number;
   xp_points: number | null;
   streak_days: number | null;
+  proctor_mode?: string;
+  proctor_warnings_count?: number;
+  tab_switch_count?: number;
+  fullscreen_exit_count?: number;
+  auto_submitted_by_proctor?: boolean;
+  terminated_reason?: string | null;
+  proctor_events_json?: ProctorEventItem[];
+  proctor_status_label?: string;
   wrong_questions: Array<{
     question_id: number;
     question_type: string;
@@ -103,8 +124,32 @@ function ExamRoomPageContent() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SubmitResult | null>(null);
 
+  // Giám sát Toàn màn hình (Exam Proctor)
+  const [examStarted, setExamStarted] = useState(false);
+  const [proctorMode, setProctorMode] = useState<ProctorMode>('STRICT_PROCTOR');
+  const [terminateOnFirstViolation, setTerminateOnFirstViolation] = useState(false);
+
   const autoSubmittedRef = useRef(false);
   const warnedTwoMinRef = useRef(false);
+  const answersRef = useRef<Record<string, string>>(answers);
+  answersRef.current = answers;
+
+  const userInFocusMode = Boolean(user?.focus_mode || user?.student_profile?.focus_mode);
+  const isOfficialCategory = Boolean(
+    exam?.exam_category && ['MIDTERM', 'FINAL', 'GRADE10', 'THPTQG', 'HSG'].includes(exam.exam_category)
+  );
+  const proctorLockedStrict = Boolean(userInFocusMode || isOfficialCategory);
+  const proctorLockedReason = userInFocusMode
+    ? 'Bạn đang bật Chế độ Tập trung — hệ thống tự khóa chế độ Giám sát Toàn màn hình cho bài thi này.'
+    : isOfficialCategory
+      ? 'Đề kiểm tra / luyện thi chuẩn GDPT 2018 mặc định áp dụng Giám sát Toàn màn hình.'
+      : null;
+
+  useEffect(() => {
+    if (proctorLockedStrict) {
+      setProctorMode('STRICT_PROCTOR');
+    }
+  }, [proctorLockedStrict]);
 
   // Load exam + restore draft from localStorage
   useEffect(() => {
@@ -164,41 +209,90 @@ function ExamRoomPageContent() {
     }
   }, [answers, flagged, secondsLeft, startedAt, exam, result, loading, draftKey]);
 
-  const executeSubmit = useCallback(async () => {
-    if (submitting || result) return;
-    if (!user) {
-      toast.warning('Vui lòng đăng nhập để nộp bài và lưu điểm.');
-      router.push('/auth');
-      return;
+  const proctorPayloadGetterRef = useRef<() => ProctorSubmitPayload>(() => ({
+    proctor_mode: 'STRICT_PROCTOR',
+    proctor_warnings_count: 0,
+    tab_switch_count: 0,
+    fullscreen_exit_count: 0,
+    auto_submitted_by_proctor: false,
+    terminated_reason: null,
+    proctor_events_json: [],
+  }));
+  const exitFullscreenRef = useRef<() => Promise<void>>(async () => undefined);
+
+  const executeSubmit = useCallback(
+    async (proctorOverride?: ProctorSubmitPayload) => {
+      if (submitting || result) return;
+      if (!user) {
+        toast.warning('Vui lòng đăng nhập để nộp bài và lưu điểm.');
+        router.push('/auth');
+        return;
+      }
+
+      setConfirmOpen(false);
+      setSubmitting(true);
+      setError(null);
+      const usedSeconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+      const proctorData = proctorOverride ?? proctorPayloadGetterRef.current();
+
+      try {
+        const res = await apiFetch<SubmitResult>(`/api/curriculum/exams/${examId}/submit`, {
+          method: 'POST',
+          body: {
+            answers: answersRef.current,
+            ...proctorData,
+          },
+        });
+        localStorage.removeItem(draftKey);
+        await exitFullscreenRef.current();
+        setElapsedSec(usedSeconds);
+        setResult(res);
+        await refreshUser();
+        if (proctorData.auto_submitted_by_proctor) {
+          toast.error(
+            `Bài thi đã tự động kết thúc do vi phạm giám sát (${res.score}/10).`
+          );
+        } else {
+          toast.success(`Đã nộp bài! Bạn đạt ${res.score}/10 (+${res.xp_earned} XP).`);
+        }
+      } catch (err) {
+        const msg = err instanceof ApiError ? err.message : 'Không thể nộp bài lúc này.';
+        setError(msg);
+        toast.error(msg);
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [submitting, result, user, router, startedAt, examId, draftKey, refreshUser, toast]
+  );
+
+  const proctor = useExamProctor({
+    active: Boolean(exam && examStarted && !result && !loading && !submitting),
+    mode: proctorMode,
+    terminateOnFirstViolation,
+    onAutoSubmit: (payload) => {
+      autoSubmittedRef.current = true;
+      void executeSubmit(payload);
+    },
+    onGentleWarning: (msg) => {
+      toast.warning(msg);
+    },
+  });
+
+  proctorPayloadGetterRef.current = proctor.getProctorPayload;
+  exitFullscreenRef.current = proctor.exitFullscreenSafely;
+
+  async function handleStartExamWithProctor() {
+    if (proctorMode !== 'OFF') {
+      await proctor.requestFullscreenSafely();
     }
+    setStartedAt(Date.now());
+    setExamStarted(true);
+  }
 
-    setConfirmOpen(false);
-    setSubmitting(true);
-    setError(null);
-    const usedSeconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
-
-    try {
-      const res = await apiFetch<SubmitResult>(`/api/curriculum/exams/${examId}/submit`, {
-        method: 'POST',
-        body: { answers },
-      });
-      localStorage.removeItem(draftKey);
-      setElapsedSec(usedSeconds);
-      setResult(res);
-      await refreshUser();
-      toast.success(`Đã nộp bài! Bạn đạt ${res.score}/10 (+${res.xp_earned} XP).`);
-    } catch (err) {
-      const msg = err instanceof ApiError ? err.message : 'Không thể nộp bài lúc này.';
-      setError(msg);
-      toast.error(msg);
-    } finally {
-      setSubmitting(false);
-    }
-  }, [submitting, result, user, router, startedAt, examId, answers, draftKey, refreshUser, toast]);
-
-  // Countdown timer + < 2 min warning + auto-submit on 0
+  // Countdown timer + < 2 min warning + auto-submit on 0 (chỉ đếm sau khi học sinh bấm Bắt đầu làm bài)
   useEffect(() => {
-    if (!exam || result || loading) return;
+    if (!exam || !examStarted || result || loading) return;
     if (secondsLeft <= 0) {
       if (!autoSubmittedRef.current) {
         autoSubmittedRef.current = true;
@@ -217,7 +311,7 @@ function ExamRoomPageContent() {
       setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(timer);
-  }, [exam, result, loading, secondsLeft, executeSubmit, toast]);
+  }, [exam, examStarted, result, loading, secondsLeft, executeSubmit, toast]);
 
   const answeredCount = useMemo(
     () => questions.filter((q) => Boolean((answers[String(q.id)] || '').trim())).length,
@@ -302,6 +396,27 @@ function ExamRoomPageContent() {
     );
   }
 
+  if (exam && !examStarted && !result) {
+    return (
+      <ExamProctorStartScreen
+        examTitle={exam.title}
+        subjectName={exam.subject_name}
+        gradeLevel={exam.grade_level}
+        durationMinutes={exam.duration_minutes || 45}
+        questionCount={questions.length}
+        examCategory={exam.exam_category}
+        mode={proctorMode}
+        lockedStrict={proctorLockedStrict}
+        lockedReason={proctorLockedReason}
+        terminateOnFirstViolation={terminateOnFirstViolation}
+        fullscreenSupported={proctor.fullscreenSupported}
+        onChangeMode={setProctorMode}
+        onChangeTerminateOnFirst={setTerminateOnFirstViolation}
+        onStartExam={() => void handleStartExamWithProctor()}
+      />
+    );
+  }
+
   const isLowTime = secondsLeft > 0 && secondsLeft <= 120;
   const isWarnTime = secondsLeft > 120 && secondsLeft <= 300;
   const examProgressPct =
@@ -325,11 +440,50 @@ function ExamRoomPageContent() {
             {exam?.subject_name} · {questions.length} câu hỏi chuẩn GDPT 2018
           </p>
         </div>
+
+        {/* Huy hiệu giám sát Toàn màn hình đầu trang phòng thi */}
+        {!result && proctorMode !== 'OFF' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold shadow-sm ${
+                proctor.violationCount > 0
+                  ? 'bg-rose-600 text-white'
+                  : 'bg-[#1B3142] text-emerald-200'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>
+                🛡️ Đang giám sát {proctorMode === 'STRICT_PROCTOR' ? 'Toàn màn hình' : 'Tập trung'}{' '}
+                • Vi phạm: {proctor.violationCount}/{proctor.maxViolations}
+              </span>
+            </span>
+            {proctor.fullscreenSupported && !proctor.isFullscreen && (
+              <button
+                type="button"
+                onClick={() => void proctor.requestFullscreenSafely()}
+                className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-extrabold text-slate-800 hover:bg-slate-100"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span>Toàn màn hình</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ==================== POST-SUBMIT RESULTS ==================== */}
       {result ? (
         <section className="space-y-6">
+          <ExamProctorReportCard
+            proctorMode={result.proctor_mode || proctorMode}
+            warningsCount={result.proctor_warnings_count ?? proctor.violationCount}
+            tabSwitchCount={result.tab_switch_count ?? proctor.tabSwitchCount}
+            fullscreenExitCount={result.fullscreen_exit_count ?? proctor.fullscreenExitCount}
+            autoSubmittedByProctor={Boolean(result.auto_submitted_by_proctor)}
+            terminatedReason={result.terminated_reason}
+            events={result.proctor_events_json || proctor.events}
+          />
+
           <div className="rounded-3xl border border-emerald-200 bg-white p-6 shadow-md">
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
               <div>
@@ -677,6 +831,15 @@ function ExamRoomPageContent() {
           </aside>
         </div>
       )}
+
+      <ExamProctorWarningOverlay
+        open={proctor.warningOverlayOpen}
+        violationCount={proctor.violationCount}
+        maxViolations={proctor.maxViolations}
+        message={proctor.warningMessage}
+        countdownSec={proctor.reenterCountdown}
+        onReturnFullscreen={() => void proctor.dismissWarningAndReturnFullscreen()}
+      />
 
       <ConfirmModal
         open={confirmOpen}

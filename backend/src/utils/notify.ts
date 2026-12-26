@@ -19,6 +19,7 @@ export interface SendNotificationInput {
   body: string;
   linkUrl?: string | null;
   createdBy?: number | null;
+  silentInFocus?: boolean;
 }
 
 export interface BroadcastNotificationInput {
@@ -57,6 +58,7 @@ export async function sendNotification(input: SendNotificationInput): Promise<nu
       link_url: input.linkUrl ? input.linkUrl.slice(0, 255) : null,
       is_read: false,
       created_by: input.createdBy ?? null,
+      silent_in_focus: Boolean(input.silentInFocus),
       created_at: new Date().toISOString(),
     };
 

@@ -134,8 +134,24 @@ const mediaAttachmentSchema = z.object({
   sort_order: z.coerce.number().int().min(0).max(20).optional(),
 });
 
+const proctorEventSchema = z.object({
+  type: z.string().trim().min(1).max(60),
+  timestamp: z.string().trim().min(1).max(64),
+  detail: z.string().trim().max(240).optional(),
+});
+
 const submitExamSchema = z.object({
   answers: z.record(z.string(), z.string()),
+  proctor_mode: z
+    .enum(['STRICT_PROCTOR', 'PRACTICE_PROCTOR', 'STANDARD', 'OFF'])
+    .optional()
+    .default('STANDARD'),
+  proctor_warnings_count: z.coerce.number().int().min(0).max(50).optional().default(0),
+  tab_switch_count: z.coerce.number().int().min(0).max(50).optional().default(0),
+  fullscreen_exit_count: z.coerce.number().int().min(0).max(50).optional().default(0),
+  auto_submitted_by_proctor: z.boolean().optional().default(false),
+  terminated_reason: z.string().trim().max(180).optional().nullable(),
+  proctor_events_json: z.array(proctorEventSchema).max(50).optional().nullable(),
 });
 
 const createResourceSchema = z.object({
@@ -748,6 +764,108 @@ router.post(
   }
 );
 
+// GET /api/curriculum/exams/submissions/:submissionId — Xem chi tiết kết quả & biên bản giám sát bài thi
+router.get(
+  '/exams/submissions/:submissionId',
+  authenticateJWT,
+  async (req: Request, res: Response): Promise<void> => {
+    const submissionId = Number(req.params.submissionId);
+    if (!Number.isInteger(submissionId) || submissionId <= 0) {
+      res.status(400).json({ error: 'Mã bài nộp không hợp lệ.' });
+      return;
+    }
+
+    try {
+      const [rows] = await pool.query<RowDataPacket[]>(
+        `SELECT es.id, es.exam_id, es.student_id, es.answers_json, es.score,
+                es.total_correct, es.total_questions,
+                es.proctor_mode, es.proctor_warnings_count, es.tab_switch_count,
+                es.fullscreen_exit_count, es.auto_submitted_by_proctor,
+                es.terminated_reason, es.proctor_events_json, es.submitted_at,
+                e.title AS exam_title, e.exam_category, e.duration_minutes,
+                sg.subject_name, sg.grade_level
+         FROM exam_submissions es
+         INNER JOIN exams e ON e.id = es.exam_id
+         LEFT JOIN subjects_grades sg ON sg.id = e.subject_grade_id
+         WHERE es.id = ?
+         LIMIT 1`,
+        [submissionId]
+      );
+      if (rows.length === 0) {
+        res.status(404).json({ error: 'Không tìm thấy bài nộp.' });
+        return;
+      }
+
+      const sub = rows[0];
+      const studentId = Number(sub.student_id);
+      const viewer = req.user!;
+      let allowed =
+        viewer.id === studentId ||
+        viewer.role === 'SUPER_ADMIN' ||
+        viewer.role === 'SCHOOL_ADMIN';
+
+      if (!allowed && viewer.role === 'PARENT') {
+        const [links] = await pool.query<RowDataPacket[]>(
+          `SELECT id FROM parent_student_links
+           WHERE parent_id = ? AND student_id = ? AND status = 'LINKED'
+           LIMIT 1`,
+          [viewer.id, studentId]
+        );
+        allowed = links.length > 0;
+      }
+
+      if (!allowed) {
+        res.status(403).json({ error: 'Bạn không có quyền xem kết quả bài thi này.' });
+        return;
+      }
+
+      let proctorEvents: unknown[] = [];
+      if (Array.isArray(sub.proctor_events_json)) {
+        proctorEvents = sub.proctor_events_json;
+      } else if (typeof sub.proctor_events_json === 'string') {
+        try {
+          const p = JSON.parse(sub.proctor_events_json);
+          if (Array.isArray(p)) proctorEvents = p;
+        } catch {
+          proctorEvents = [];
+        }
+      }
+
+      const autoSub = Boolean(sub.auto_submitted_by_proctor);
+      res.status(200).json({
+        submission: {
+          id: Number(sub.id),
+          exam_id: Number(sub.exam_id),
+          student_id: studentId,
+          exam_title: String(sub.exam_title || ''),
+          exam_category: String(sub.exam_category || ''),
+          subject_name: sub.subject_name ? String(sub.subject_name) : null,
+          grade_level: sub.grade_level ? Number(sub.grade_level) : null,
+          score: Number(sub.score || 0),
+          total_correct: Number(sub.total_correct || 0),
+          total_questions: Number(sub.total_questions || 0),
+          proctor_mode: String(sub.proctor_mode || 'STANDARD'),
+          proctor_warnings_count: Number(sub.proctor_warnings_count || 0),
+          tab_switch_count: Number(sub.tab_switch_count || 0),
+          fullscreen_exit_count: Number(sub.fullscreen_exit_count || 0),
+          auto_submitted_by_proctor: autoSub,
+          terminated_reason: sub.terminated_reason ? String(sub.terminated_reason) : null,
+          proctor_events_json: proctorEvents,
+          status_label: autoSub
+            ? 'Kết thúc tự động do thoát màn hình giám sát'
+            : Number(sub.tab_switch_count || 0) === 0 && Number(sub.fullscreen_exit_count || 0) === 0
+              ? 'Tập trung hoàn hảo (0 vi phạm)'
+              : 'Hoàn thành (có cảnh cáo giám sát)',
+          submitted_at: sub.submitted_at,
+        },
+      });
+    } catch (error) {
+      console.error('[curriculum/exams/submissions/:submissionId] Error:', error);
+      res.status(500).json({ error: 'Không thể tải kết quả bài nộp.' });
+    }
+  }
+);
+
 // GET /api/curriculum/exams/:id
 router.get(
   '/exams/:id',
@@ -906,11 +1024,32 @@ router.post(
 
       const totalQuestions = questions.length;
       const score = Number(((totalCorrect / totalQuestions) * 10).toFixed(2));
-      const xpEarned = 20 + totalCorrect * 10;
+      const proctorMode = parsed.data.proctor_mode || 'STANDARD';
+      const proctorWarningsCount = Number(parsed.data.proctor_warnings_count || 0);
+      const tabSwitchCount = Number(parsed.data.tab_switch_count || 0);
+      const fullscreenExitCount = Number(parsed.data.fullscreen_exit_count || 0);
+      const autoSubmittedByProctor = Boolean(parsed.data.auto_submitted_by_proctor);
+      const terminatedReason = parsed.data.terminated_reason
+        ? String(parsed.data.terminated_reason).slice(0, 180)
+        : autoSubmittedByProctor
+          ? 'Kết thúc tự động do thoát màn hình giám sát'
+          : null;
+      const proctorEvents = Array.isArray(parsed.data.proctor_events_json)
+        ? parsed.data.proctor_events_json
+        : [];
+
+      // Nếu kết thúc tự động do vi phạm giám sát -> vẫn chấm đúng số câu đã làm, KHÔNG cộng thưởng XP hoàn hảo
+      const xpEarned = autoSubmittedByProctor
+        ? Math.max(0, totalCorrect * 5)
+        : 20 + totalCorrect * 10 + (totalCorrect === totalQuestions ? 20 : 0);
 
       const [insertRes] = await pool.query<ResultSetHeader>(
-        `INSERT INTO exam_submissions (exam_id, student_id, answers_json, score, total_correct, total_questions, submitted_at)
-         VALUES (?, ?, ?, ?, ?, ?, NOW())`,
+        `INSERT INTO exam_submissions (
+           exam_id, student_id, answers_json, score, total_correct, total_questions,
+           proctor_mode, proctor_warnings_count, tab_switch_count, fullscreen_exit_count,
+           auto_submitted_by_proctor, terminated_reason, proctor_events_json, submitted_at
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
         [
           examId,
           req.user!.id,
@@ -918,19 +1057,34 @@ router.post(
           score,
           totalCorrect,
           totalQuestions,
+          proctorMode,
+          proctorWarningsCount,
+          tabSwitchCount,
+          fullscreenExitCount,
+          autoSubmittedByProctor ? 1 : 0,
+          terminatedReason,
+          proctorEvents.length > 0 ? JSON.stringify(proctorEvents) : null,
         ]
       );
 
       const updatedStats = await awardStudentXpAndStreak(req.user!.id, xpEarned);
 
-      // Cập nhật Chuỗi ngày cùng học (khi cả 2 bạn học đều nộp đề trong ngày) & Nhiệm vụ Tổ đội (đề >= 7.5đ)
+      // Cập nhật Chuỗi ngày cùng học (khi cả 2 bạn học đều nộp đề trong ngày) & Nhiệm vụ Tổ đội (đề >= 7.5đ và không vi phạm giám sát)
       void recordBuddyStudyFromExam(req.user!.id);
-      if (score >= 7.5) {
+      if (score >= 7.5 && !autoSubmittedByProctor) {
         void advanceCoopQuests(req.user!.id, 'EXAMS_HIGH_SCORE', 1);
       }
 
+      const proctorStatusLabel = autoSubmittedByProctor
+        ? 'Kết thúc tự động do thoát màn hình giám sát'
+        : tabSwitchCount === 0 && fullscreenExitCount === 0
+          ? 'Tập trung hoàn hảo (0 vi phạm)'
+          : 'Hoàn thành (có cảnh cáo giám sát)';
+
       res.status(201).json({
-        message: 'Đã chấm điểm bài luyện thi thành công!',
+        message: autoSubmittedByProctor
+          ? 'Bài thi đã kết thúc tự động do thoát màn hình giám sát.'
+          : 'Đã chấm điểm bài luyện thi thành công!',
         submission_id: insertRes.insertId,
         exam_id: examId,
         score,
@@ -939,6 +1093,14 @@ router.post(
         xp_earned: xpEarned,
         xp_points: updatedStats?.xp_points ?? null,
         streak_days: updatedStats?.streak_days ?? null,
+        proctor_mode: proctorMode,
+        proctor_warnings_count: proctorWarningsCount,
+        tab_switch_count: tabSwitchCount,
+        fullscreen_exit_count: fullscreenExitCount,
+        auto_submitted_by_proctor: autoSubmittedByProctor,
+        terminated_reason: terminatedReason,
+        proctor_events_json: proctorEvents,
+        proctor_status_label: proctorStatusLabel,
         wrong_questions: wrongQuestions,
       });
     } catch (error) {

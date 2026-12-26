@@ -31,6 +31,7 @@ import RoleGuard from '@/components/RoleGuard';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import RankBadge, { type ArenaRankInfo } from '@/components/arena/RankBadge';
 import PlanStatusBadge from '@/components/billing/PlanStatusBadge';
+import FocusModeToggle from '@/components/FocusModeToggle';
 import {
   MeadowHeroBackdrop,
   WildlifeMascot,
@@ -102,13 +103,21 @@ export default function StudentDashboardPage() {
 }
 
 function StudentDashboardContent() {
-  const { user, loading: authLoading, avatarItems, refreshUser } = useAuth();
+  const {
+    user,
+    loading: authLoading,
+    avatarItems,
+    updateFocusMode,
+    silencedNotifCount,
+    resetSilencedNotifCount,
+  } = useAuth();
   const toast = useToast();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [togglingFocus, setTogglingFocus] = useState(false);
+  const [focusNowMs, setFocusNowMs] = useState(() => Date.now());
 
   useEffect(() => {
     if (authLoading) return;
@@ -129,6 +138,18 @@ function StudentDashboardContent() {
     }
     void loadSummary();
   }, [user, authLoading]);
+
+  const activeFocusUntil =
+    user?.focus_mode_until ?? user?.student_profile?.focus_mode_until ?? null;
+  const activeFocusFlag = Boolean(
+    user?.focus_mode ?? user?.student_profile?.focus_mode ?? summary?.student_profile?.focus_mode
+  );
+
+  useEffect(() => {
+    if (!activeFocusFlag || !activeFocusUntil) return;
+    const t = setInterval(() => setFocusNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [activeFocusFlag, activeFocusUntil]);
 
   async function handleCopyInvite() {
     if (!user?.invite_code) return;
@@ -171,9 +192,19 @@ function StudentDashboardContent() {
   const latestDiag = summary?.recent_diagnoses?.[0] || null;
   const sub = summary?.subscription;
 
-  const isFocusMode = Boolean(
-    summary?.student_profile?.focus_mode ?? user.focus_mode ?? user.student_profile?.focus_mode
-  );
+  const isFocusMode = activeFocusFlag;
+  const focusUntilIso = activeFocusUntil;
+
+  const focusCountdownLabel = (() => {
+    if (!isFocusMode || !focusUntilIso) return null;
+    const msLeft = new Date(focusUntilIso).getTime() - focusNowMs;
+    if (msLeft <= 0) return null;
+    const totalSec = Math.ceil(msLeft / 1000);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  })();
+
   const enrollmentMode =
     summary?.student_profile?.enrollment_mode || user.enrollment_mode || 'INDEPENDENT';
   const verifyStatus =
@@ -186,11 +217,7 @@ function StudentDashboardContent() {
   async function handleQuickDisableFocusMode() {
     setTogglingFocus(true);
     try {
-      await apiFetch('/api/users/profile-settings', {
-        method: 'PUT',
-        body: { focus_mode: false },
-      });
-      await refreshUser();
+      await updateFocusMode(false, null);
       setSummary((prev) =>
         prev
           ? {
@@ -201,7 +228,14 @@ function StudentDashboardContent() {
             }
           : prev
       );
-      toast.success('Đã tắt Chế độ Chỉ tập trung học.');
+      if (silencedNotifCount > 0) {
+        toast.info(
+          `Đã tắt Chế độ Tập trung · Có ${silencedNotifCount} thông báo xã hội đã được gom trong hộp thư.`
+        );
+        resetSilencedNotifCount();
+      } else {
+        toast.success('Đã tắt Chế độ Tập trung.');
+      }
     } catch {
       toast.error('Không thể cập nhật chế độ tập trung.');
     } finally {
@@ -225,19 +259,23 @@ function StudentDashboardContent() {
       )}
 
       {isFocusMode && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-2.5 text-xs font-semibold text-amber-950">
-          <span className="inline-flex items-center gap-2">
-            <BellOff className="h-4 w-4 text-amber-700" />
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-emerald-200 bg-[#1B3142] px-5 py-3.5 text-xs font-semibold text-white shadow-md">
+          <span className="inline-flex items-center gap-2.5">
+            <BellOff className="h-4 w-4 shrink-0 text-emerald-300" />
             <span>
-              <strong>Đang bật Chế độ Chỉ tập trung học:</strong> Đã ẩn các bảng xếp hạng &amp; gợi ý
-              cộng đồng để bạn tập trung tối đa.
+              <strong>
+                🎯 Đang bật Chế độ Tập trung
+                {focusCountdownLabel ? ` (còn ${focusCountdownLabel})` : ''}
+              </strong>{' '}
+              — Thông báo xã hội đã được tạm im lặng, các khối bảng xếp hạng đã ẩn gọn và phòng thi
+              mặc định bật Giám sát Toàn màn hình.
             </span>
           </span>
           <button
             type="button"
             disabled={togglingFocus}
             onClick={() => void handleQuickDisableFocusMode()}
-            className="rounded-xl bg-white px-3 py-1 text-xs font-extrabold text-amber-900 shadow-sm ring-1 ring-amber-300 hover:bg-amber-100"
+            className="rounded-xl bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#1B3142] shadow-sm hover:bg-emerald-50 disabled:opacity-60"
           >
             {togglingFocus ? 'Đang tắt...' : 'Tắt chế độ tập trung'}
           </button>
@@ -273,7 +311,8 @@ function StudentDashboardContent() {
                   Khối lớp {summary?.student_profile?.grade_level || user.student_profile?.grade_level || 10}
                 </WoodenSignBadge>
                 <PlanStatusBadge size="sm" />
-                {(summary?.arena_rank || user.student_profile?.arena_rank) && (
+                <FocusModeToggle compact />
+                {!isFocusMode && (summary?.arena_rank || user.student_profile?.arena_rank) && (
                   <Link href="/arena?tab=leaderboard" title="Xem Bảng xếp hạng Đấu trường">
                     <RankBadge
                       tierCode={(summary?.arena_rank || user.student_profile?.arena_rank)!.tier.code}
@@ -537,33 +576,51 @@ function StudentDashboardContent() {
           <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-emerald-700" />
         </Link>
 
-        <Link
-          href={isFocusMode ? '/arena' : '/arena?tab=leaderboard'}
-          className="kio-card-hover group flex items-center gap-4 p-4"
-        >
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#FDB827] to-[#F59E0B] text-[#3B2408] shadow-sm">
-            <Swords className="h-6 w-6" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-extrabold text-slate-900 group-hover:text-[#B45309]">
-                {isFocusMode ? 'Luyện tốc độ Quiz cá nhân' : 'Đấu trường & Bảng xếp hạng'}
-              </h3>
-              {!isFocusMode && (summary?.arena_rank || user.student_profile?.arena_rank) && (
-                <RankBadge
-                  tierCode={(summary?.arena_rank || user.student_profile?.arena_rank)!.tier.code}
-                  size="sm"
-                />
-              )}
+        {isFocusMode ? (
+          <Link
+            href="/student/journal"
+            className="kio-card-hover group flex items-center gap-4 p-4"
+          >
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#2a2ea8] to-[#1e40af] text-[#ffc93c] shadow-sm">
+              <MoonStar className="h-6 w-6" />
             </div>
-            <p className="kio-num mt-0.5 text-xs leading-snug text-slate-600">
-              {isFocusMode
-                ? 'Tự luyện phản xạ câu hỏi trắc nghiệm không hiển thị bảng xếp hạng.'
-                : `${(summary?.arena_points ?? user.student_profile?.arena_points ?? 0).toLocaleString('vi-VN')} điểm Đấu trường · Thi tốc độ leo Top 3.`}
-            </p>
-          </div>
-          <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#B45309]" />
-        </Link>
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-extrabold text-slate-900 group-hover:text-indigo-700">
+                Nhật ký trưởng thành
+              </h3>
+              <p className="mt-0.5 text-xs leading-snug text-slate-600">
+                Không gian tĩnh lặng ghi lại điều vừa hiểu và gỡ chỗ hổng kiến thức.
+              </p>
+            </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-indigo-700" />
+          </Link>
+        ) : (
+          <Link
+            href="/arena?tab=leaderboard"
+            className="kio-card-hover group flex items-center gap-4 p-4"
+          >
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#FDB827] to-[#F59E0B] text-[#3B2408] shadow-sm">
+              <Swords className="h-6 w-6" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-extrabold text-slate-900 group-hover:text-[#B45309]">
+                  Đấu trường &amp; Bảng xếp hạng
+                </h3>
+                {(summary?.arena_rank || user.student_profile?.arena_rank) && (
+                  <RankBadge
+                    tierCode={(summary?.arena_rank || user.student_profile?.arena_rank)!.tier.code}
+                    size="sm"
+                  />
+                )}
+              </div>
+              <p className="kio-num mt-0.5 text-xs leading-snug text-slate-600">
+                {(summary?.arena_points ?? user.student_profile?.arena_points ?? 0).toLocaleString('vi-VN')} điểm Đấu trường · Thi tốc độ leo Top 3.
+              </p>
+            </div>
+            <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#B45309]" />
+          </Link>
+        )}
         {!isFocusMode && (
           <Link
             href="/community"

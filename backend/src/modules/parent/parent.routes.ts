@@ -118,6 +118,21 @@ router.get(
         [studentIds]
       );
 
+      const [examSubmissions] = await pool.query<RowDataPacket[]>(
+        `SELECT es.id, es.exam_id, es.student_id, es.score, es.total_correct, es.total_questions,
+                es.proctor_mode, es.proctor_warnings_count, es.tab_switch_count,
+                es.fullscreen_exit_count, es.auto_submitted_by_proctor,
+                es.terminated_reason, es.proctor_events_json, es.submitted_at,
+                e.title AS exam_title, e.exam_category, sg.subject_name
+         FROM exam_submissions es
+         INNER JOIN exams e ON e.id = es.exam_id
+         LEFT JOIN subjects_grades sg ON sg.id = e.subject_grade_id
+         WHERE es.student_id IN (?)
+         ORDER BY es.submitted_at DESC, es.id DESC
+         LIMIT 60`,
+        [studentIds]
+      );
+
       const children = await Promise.all(
         linkedStudents.map(async (st) => {
           const sId = Number(st.student_id);
@@ -160,6 +175,39 @@ router.get(
               .filter((rp) => Number(rp.student_id) === sId)
               .map((rp) => ({ ...rp, mentor_approved: Boolean(rp.mentor_approved) })),
             contracts: contracts.filter((c) => Number(c.student_id) === sId),
+            exam_submissions: examSubmissions
+              .filter((es) => Number(es.student_id) === sId)
+              .map((es) => {
+                let events: unknown[] = [];
+                if (Array.isArray(es.proctor_events_json)) {
+                  events = es.proctor_events_json;
+                } else if (typeof es.proctor_events_json === 'string') {
+                  try {
+                    const parsed = JSON.parse(es.proctor_events_json);
+                    if (Array.isArray(parsed)) events = parsed;
+                  } catch {
+                    events = [];
+                  }
+                }
+                return {
+                  id: Number(es.id),
+                  exam_id: Number(es.exam_id),
+                  exam_title: String(es.exam_title || ''),
+                  exam_category: String(es.exam_category || ''),
+                  subject_name: es.subject_name ? String(es.subject_name) : null,
+                  score: Number(es.score || 0),
+                  total_correct: Number(es.total_correct || 0),
+                  total_questions: Number(es.total_questions || 0),
+                  proctor_mode: String(es.proctor_mode || 'STANDARD'),
+                  proctor_warnings_count: Number(es.proctor_warnings_count || 0),
+                  tab_switch_count: Number(es.tab_switch_count || 0),
+                  fullscreen_exit_count: Number(es.fullscreen_exit_count || 0),
+                  auto_submitted_by_proctor: Boolean(es.auto_submitted_by_proctor),
+                  terminated_reason: es.terminated_reason ? String(es.terminated_reason) : null,
+                  proctor_events_json: events,
+                  submitted_at: es.submitted_at,
+                };
+              }),
           };
         })
       );

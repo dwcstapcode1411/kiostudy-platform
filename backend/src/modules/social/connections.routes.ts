@@ -112,16 +112,15 @@ router.post('/follow/:targetUserId', authenticateJWT, async (req: Request, res: 
 
     if (ins.affectedRows > 0) {
       const focused = await isFocusModeEnabled(targetUserId);
-      if (!focused) {
-        await sendNotification({
-          userId: targetUserId,
-          type: 'SOCIAL',
-          title: 'Bạn có người theo dõi mới',
-          body: `${req.user!.full_name} vừa bắt đầu theo dõi hành trình học tập của bạn.`,
-          linkUrl: `/community/students/${req.user!.id}`,
-          createdBy: req.user!.id,
-        });
-      }
+      await sendNotification({
+        userId: targetUserId,
+        type: 'SOCIAL',
+        title: 'Bạn có người theo dõi mới',
+        body: `${req.user!.full_name} vừa bắt đầu theo dõi hành trình học tập của bạn.`,
+        linkUrl: `/community/students/${req.user!.id}`,
+        createdBy: req.user!.id,
+        silentInFocus: focused,
+      });
     }
 
     const [cntRows] = await pool.query<RowDataPacket[]>(
@@ -179,6 +178,7 @@ router.get('/connections', authenticateJWT, async (req: Request, res: Response):
               COALESCE(sch.name, u.school_name) AS school_name,
               p.name AS province_name,
               sp.grade_level, sp.class_name, sp.xp_points, sp.streak_days, sp.arena_points, sp.avatar_json,
+              (sp.focus_mode = TRUE AND (sp.focus_mode_until IS NULL OR sp.focus_mode_until > NOW())) AS is_in_focus_mode,
               uf.created_at AS followed_at
        FROM user_follows uf
        INNER JOIN users u ON u.id = uf.following_id
@@ -195,6 +195,7 @@ router.get('/connections', authenticateJWT, async (req: Request, res: Response):
               COALESCE(sch.name, u.school_name) AS school_name,
               p.name AS province_name,
               sp.grade_level, sp.class_name, sp.xp_points, sp.streak_days, sp.arena_points, sp.avatar_json,
+              (sp.focus_mode = TRUE AND (sp.focus_mode_until IS NULL OR sp.focus_mode_until > NOW())) AS is_in_focus_mode,
               uf.created_at AS followed_at
        FROM user_follows uf
        INNER JOIN users u ON u.id = uf.follower_id
@@ -212,7 +213,10 @@ router.get('/connections', authenticateJWT, async (req: Request, res: Response):
               COALESCE(sch.name, u.school_name) AS school_name,
               p.name AS province_name,
               sp.grade_level, sp.class_name, sp.xp_points, sp.streak_days, sp.arena_points,
-              sp.avatar_json, sp.focus_mode,
+              sp.avatar_json,
+              (sp.focus_mode = TRUE AND (sp.focus_mode_until IS NULL OR sp.focus_mode_until > NOW())) AS focus_mode,
+              (sp.focus_mode = TRUE AND (sp.focus_mode_until IS NULL OR sp.focus_mode_until > NOW())) AS is_in_focus_mode,
+              sp.focus_mode_until,
               COALESCE(sbs.current_streak, 0) AS buddy_streak,
               COALESCE(sbs.best_streak, 0) AS best_buddy_streak,
               DATE_FORMAT(sbs.last_active_date, '%Y-%m-%d') AS buddy_last_active_date
@@ -382,18 +386,23 @@ router.post('/friends/request/:targetUserId', authenticateJWT, async (req: Reque
         [userId, row.id]
       );
 
-      if (!targetRows[0].focus_mode) {
-        await sendNotification({
-          userId: targetUserId,
-          type: 'SOCIAL',
-          title: 'Lời mời kết bạn học mới',
-          body: `${req.user!.full_name} muốn kết bạn học để cùng duy trì chuỗi ngày học và làm nhiệm vụ Tổ đội.`,
-          linkUrl: '/social',
-          createdBy: userId,
-        });
-      }
+      const targetFocused = await isFocusModeEnabled(targetUserId);
+      await sendNotification({
+        userId: targetUserId,
+        type: 'SOCIAL',
+        title: 'Lời mời kết bạn học mới',
+        body: `${req.user!.full_name} muốn kết bạn học để cùng duy trì chuỗi ngày học và làm nhiệm vụ Tổ đội.`,
+        linkUrl: '/social',
+        createdBy: userId,
+        silentInFocus: targetFocused,
+      });
 
-      res.status(201).json({ message: 'Đã gửi lời mời kết bạn học.', friendship_id: Number(row.id), status: 'PENDING' });
+      res.status(201).json({
+        message: 'Đã gửi lời mời kết bạn học.',
+        friendship_id: Number(row.id),
+        status: 'PENDING',
+        recipient_in_focus_mode: targetFocused,
+      });
       return;
     }
 
@@ -403,21 +412,22 @@ router.post('/friends/request/:targetUserId', authenticateJWT, async (req: Reque
       [userA, userB, userId]
     );
 
-    if (!targetRows[0].focus_mode) {
-      await sendNotification({
-        userId: targetUserId,
-        type: 'SOCIAL',
-        title: 'Lời mời kết bạn học mới',
-        body: `${req.user!.full_name} muốn kết bạn học để cùng duy trì chuỗi ngày học và làm nhiệm vụ Tổ đội.`,
-        linkUrl: '/social',
-        createdBy: userId,
-      });
-    }
+    const targetFocused = await isFocusModeEnabled(targetUserId);
+    await sendNotification({
+      userId: targetUserId,
+      type: 'SOCIAL',
+      title: 'Lời mời kết bạn học mới',
+      body: `${req.user!.full_name} muốn kết bạn học để cùng duy trì chuỗi ngày học và làm nhiệm vụ Tổ đội.`,
+      linkUrl: '/social',
+      createdBy: userId,
+      silentInFocus: targetFocused,
+    });
 
     res.status(201).json({
       message: 'Đã gửi lời mời kết bạn học!',
       friendship_id: ins.insertId,
       status: 'PENDING',
+      recipient_in_focus_mode: targetFocused,
     });
   } catch (error) {
     console.error('[social/friends/request] Error:', error);
@@ -824,14 +834,6 @@ router.post('/invite-activity', authenticateJWT, async (req: Request, res: Respo
     }
 
     const focused = await isFocusModeEnabled(target_user_id);
-    if (focused) {
-      res.status(200).json({
-        sent: false,
-        focus_mode: true,
-        message: 'Bạn học đang bật Chế độ Tập trung (Focus Mode) nên hệ thống không gửi thông báo làm phiền.',
-      });
-      return;
-    }
 
     const isPomodoro = activity_type === 'POMODORO_ROOM';
     const linkUrl = isPomodoro
@@ -845,12 +847,17 @@ router.post('/invite-activity', authenticateJWT, async (req: Request, res: Respo
       body: `${req.user!.full_name} rủ bạn tham gia ${title ? `"${title}"` : isPomodoro ? `phòng Pomodoro ${room_code}` : `Đấu trường ${room_code}`} để cùng nhận +25% Bonus XP Đồng đội!`,
       linkUrl,
       createdBy: userId,
+      silentInFocus: focused,
     });
 
     res.status(200).json({
       sent: true,
-      focus_mode: false,
-      message: 'Đã gửi lời mời học chung thành công!',
+      focus_mode: focused,
+      recipient_in_focus_mode: focused,
+      silent_in_focus: focused,
+      message: focused
+        ? 'Bạn học đang bật Chế độ Tập trung — lời mời đã được lưu im lặng trong hộp thư thông báo để bạn ấy xem sau.'
+        : 'Đã gửi lời mời học chung thành công!',
     });
   } catch (error) {
     console.error('[social/invite-activity] Error:', error);

@@ -240,9 +240,12 @@ function StudyRoomContent() {
   const [chatMessages, setChatMessages] = useState<RoomChatMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
 
-  // Host Modals + Room Closed Summary
+  // Host Modals + Room Closed Summary + Tab-away Focus Indicator
   const [hostModalOpen, setHostModalOpen] = useState(false);
   const [hostModalTab, setHostModalTab] = useState<'settings' | 'transfer'>('settings');
+  const [togglingLock, setTogglingLock] = useState(false);
+  const [selfTabAway, setSelfTabAway] = useState(false);
+  const tabAwayStartedAtRef = useRef<number | null>(null);
   const [hostActionSaving, setHostActionSaving] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deletingRoom, setDeletingRoom] = useState(false);
@@ -617,11 +620,21 @@ function StudyRoomContent() {
           if (prev !== p.phase) {
             roomAudioEngine.playSfx('pomodoro_bell');
             if (p.phase === 'BREAK') {
-              toast.info('🎉 Đã chuyển sang giờ giải lao — Mini-game học thuật đã mở khóa!');
+              toast.success('☕ Giờ giải lao — Đã mở khóa Mic và Mini-game cùng bạn!');
             }
           }
           return p.phase;
         });
+        if (p.phase === 'WORK' && p.isRunning) {
+          // Nếu đang bật nhạc giải lao -> chuyển êm sang âm thanh nền tập trung
+          const audioSt = roomAudioEngine.getState();
+          if (audioSt.breakBgmActive) {
+            roomAudioEngine.setBreakBgmActive(false);
+            if (audioSt.focusAmbience === 'OFF') {
+              roomAudioEngine.setFocusAmbience('LOFI');
+            }
+          }
+        }
         if (p.workMinutes) setWorkMinutes(p.workMinutes);
         if (p.breakMinutes) setBreakMinutes(p.breakMinutes);
         setIsRunning(p.isRunning);
@@ -671,9 +684,56 @@ function StudyRoomContent() {
       setChatMessages((prev) => [...prev.slice(-49), msg]);
     });
 
-    sock.on('room:settings_updated', () => {
-      toast.info('Chủ phòng vừa cập nhật cài đặt phòng học.');
-    });
+    sock.on(
+      'room:settings_updated',
+      (p?: {
+        settings?: {
+          isLocked?: boolean;
+          requireHostApproval?: boolean;
+          maxMembers?: number;
+          maxMediaSlots?: number;
+          roomMode?: 'STRICT_FOCUS' | 'OPEN_DISCUSSION';
+          allowCamera?: boolean;
+          allowMic?: boolean;
+          allowAnonymous?: boolean;
+          autoMuteInFocus?: boolean;
+          allowBreakGames?: boolean;
+        };
+        room?: Partial<RoomSettingsState> & { is_locked?: boolean };
+      }) => {
+        if (p?.room) {
+          const r = p.room;
+          setRoomSettings((prev) => ({
+            is_locked: r.is_locked ?? prev.is_locked,
+            require_host_approval: r.require_host_approval ?? prev.require_host_approval,
+            max_members: r.max_members ?? prev.max_members,
+            max_media_slots: r.max_media_slots ?? prev.max_media_slots,
+            room_mode: r.room_mode ?? prev.room_mode,
+            allow_camera: r.allow_camera ?? prev.allow_camera,
+            allow_mic: r.allow_mic ?? prev.allow_mic,
+            allow_anonymous: r.allow_anonymous ?? prev.allow_anonymous,
+            auto_mute_in_focus: r.auto_mute_in_focus ?? prev.auto_mute_in_focus,
+            allow_break_games: r.allow_break_games ?? prev.allow_break_games,
+          }));
+          setRoomDb((prev) => (prev ? { ...prev, ...r } : prev));
+        } else if (p?.settings) {
+          const s = p.settings;
+          setRoomSettings((prev) => ({
+            is_locked: s.isLocked ?? prev.is_locked,
+            require_host_approval: s.requireHostApproval ?? prev.require_host_approval,
+            max_members: s.maxMembers ?? prev.max_members,
+            max_media_slots: s.maxMediaSlots ?? prev.max_media_slots,
+            room_mode: s.roomMode ?? prev.room_mode,
+            allow_camera: s.allowCamera ?? prev.allow_camera,
+            allow_mic: s.allowMic ?? prev.allow_mic,
+            allow_anonymous: s.allowAnonymous ?? prev.allow_anonymous,
+            auto_mute_in_focus: s.autoMuteInFocus ?? prev.auto_mute_in_focus,
+            allow_break_games: s.allowBreakGames ?? prev.allow_break_games,
+          }));
+        }
+        toast.info('Chủ phòng vừa cập nhật cài đặt phòng học.');
+      }
+    );
 
     sock.on(
       'room:host_changed',
@@ -1006,18 +1066,91 @@ function StudyRoomContent() {
     );
   }
 
+  // Chỉ báo Tập trung thực tế: nhắc nhẹ nếu rời tab quá 8 giây trong lúc pha Pomodoro Học đang chạy
+  useEffect(() => {
+    if (phase !== 'WORK' || !isRunning) {
+      setSelfTabAway(false);
+      tabAwayStartedAtRef.current = null;
+      return;
+    }
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        tabAwayStartedAtRef.current = Date.now();
+        setSelfTabAway(true);
+      } else {
+        const started = tabAwayStartedAtRef.current;
+        tabAwayStartedAtRef.current = null;
+        if (started && Date.now() - started >= 8000) {
+          toast.info('Chào mừng quay lại! Hãy giữ tập trung trong phiên Pomodoro để tính trọn phút học nhé.');
+        }
+        setTimeout(() => setSelfTabAway(false), 3000);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [phase, isRunning, toast]);
+
+  const isMicLockedByFocus =
+    phase === 'WORK' &&
+    isRunning &&
+    (roomSettings.room_mode === 'STRICT_FOCUS' || roomSettings.auto_mute_in_focus);
+
+  const hostTransferCandidates = useMemo(
+    () =>
+      liveMembers.map((m) => ({
+        member_id: m.memberId,
+        display_name: m.displayName,
+        is_anonymous: m.isAnonymous,
+        member_role: m.memberRole,
+      })),
+    [liveMembers]
+  );
+
+  async function handleQuickToggleLock(nextLocked: boolean) {
+    setTogglingLock(true);
+    try {
+      const res = await apiFetch<{ settings?: RoomSettingsState; room?: Partial<RoomDbInfo> }>(
+        `/api/social/rooms/${roomCode}/settings`,
+        {
+          method: 'PATCH',
+          body: { is_locked: nextLocked },
+        }
+      );
+      if (res.settings) {
+        setRoomSettings(res.settings);
+      } else {
+        setRoomSettings((prev) => ({ ...prev, is_locked: nextLocked }));
+      }
+      if (res.room) {
+        setRoomDb((prev) => (prev ? { ...prev, ...res.room } : prev));
+      }
+      toast.success(nextLocked ? 'Đã khóa phòng học!' : 'Đã mở khóa phòng học!');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể thay đổi trạng thái khóa phòng.');
+      throw err;
+    } finally {
+      setTogglingLock(false);
+    }
+  }
+
   async function handleSaveHostSettings(next: RoomSettingsState) {
     setHostActionSaving(true);
     try {
-      await apiFetch(`/api/social/rooms/${roomCode}/settings`, {
-        method: 'PATCH',
-        body: next,
-      });
-      setRoomSettings(next);
+      const res = await apiFetch<{ settings?: RoomSettingsState; room?: Partial<RoomDbInfo> }>(
+        `/api/social/rooms/${roomCode}/settings`,
+        {
+          method: 'PATCH',
+          body: next,
+        }
+      );
+      setRoomSettings(res.settings ?? next);
+      if (res.room) {
+        setRoomDb((prev) => (prev ? { ...prev, ...res.room } : prev));
+      }
       setHostModalOpen(false);
-      toast.success('Đã lưu cài đặt phòng học!');
+      toast.success('Đã lưu cài đặt phòng học thành công!');
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Không thể lưu cài đặt.');
+      toast.error(err instanceof ApiError ? err.message : 'Không thể lưu cài đặt phòng.');
     } finally {
       setHostActionSaving(false);
     }
@@ -1589,18 +1722,20 @@ function StudyRoomContent() {
         </section>
       )}
 
-      {/* Băng rôn mở khóa Mini-game khi chuyển sang pha Break */}
-      {phase === 'BREAK' && roomSettings.allow_break_games && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-amber-50 via-yellow-50 to-emerald-50 px-5 py-3.5 shadow-sm">
-          <div className="text-sm font-extrabold text-amber-950">
-            🎉 Đến giờ giải lao {breakMinutes} phút — Mở khóa Mini-game học cùng bạn!
+      {/* Băng rôn mở khóa Mic & Mini-game khi chuyển sang pha Break */}
+      {phase === 'BREAK' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-emerald-300 bg-gradient-to-r from-emerald-50 via-teal-50 to-amber-50 px-5 py-3.5 shadow-sm">
+          <div className="text-sm font-extrabold text-emerald-950">
+            ☕ Giờ giải lao ({breakMinutes} phút) — Đã mở khóa Mic và Mini-game cùng bạn!
           </div>
-          <a
-            href="#mini-games-section"
-            className="rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm hover:bg-amber-700"
-          >
-            Chơi Mini-game ngay
-          </a>
+          {roomSettings.allow_break_games && (
+            <a
+              href="#mini-games-section"
+              className="rounded-xl bg-[#3B7A14] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-800"
+            >
+              Chơi Mini-game ngay
+            </a>
+          )}
         </div>
       )}
 
@@ -1616,6 +1751,8 @@ function StudyRoomContent() {
         isHost={isHost}
         allowCamera={roomSettings.allow_camera}
         allowMic={roomSettings.allow_mic}
+        isMicLockedByFocus={isMicLockedByFocus}
+        selfTabAway={selfTabAway}
         activeMediaCount={activeMediaCount}
         maxMediaSlots={roomSettings.max_media_slots}
         localStream={webrtc.localStream}
@@ -1990,16 +2127,14 @@ function StudyRoomContent() {
         initialTab={hostModalTab}
         roomCode={roomCode}
         visibility={roomDb?.visibility}
+        onlineCount={liveMembers.length}
         settings={roomSettings}
-        candidates={liveMembers.map((m) => ({
-          member_id: m.memberId,
-          display_name: m.displayName,
-          is_anonymous: m.isAnonymous,
-          member_role: m.memberRole,
-        }))}
+        candidates={hostTransferCandidates}
         myMemberId={myMemberId}
         saving={hostActionSaving}
+        togglingLock={togglingLock}
         onClose={() => setHostModalOpen(false)}
+        onToggleLock={handleQuickToggleLock}
         onSaveSettings={handleSaveHostSettings}
         onTransferHost={handleTransferHost}
         onRequestRegenerateCode={() => setRegenConfirmOpen(true)}

@@ -38,6 +38,7 @@ interface ConnectionUser {
   buddy_streak?: number;
   best_buddy_streak?: number;
   focus_mode?: boolean;
+  is_in_focus_mode?: boolean;
 }
 
 interface ConnectionsPayload {
@@ -373,7 +374,9 @@ export default function SocialConnectionsPanel({
             </div>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
-              {friends.map((fr) => (
+              {friends.map((fr) => {
+                const inFocus = Boolean(fr.is_in_focus_mode || fr.focus_mode);
+                return (
                 <div
                   key={fr.id}
                   className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm"
@@ -381,12 +384,22 @@ export default function SocialConnectionsPanel({
                   <div className="flex items-center gap-3 min-w-0">
                     <AvatarSvg avatarJson={fr.avatar_json} items={avatarItems} size="sm" />
                     <div className="min-w-0">
-                      <Link
-                        href={`/community/students/${fr.id}`}
-                        className="block truncate text-sm font-extrabold text-slate-900 hover:text-meadow-700"
-                      >
-                        {fr.full_name}
-                      </Link>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Link
+                          href={`/community/students/${fr.id}`}
+                          className="block truncate text-sm font-extrabold text-slate-900 hover:text-meadow-700"
+                        >
+                          {fr.full_name}
+                        </Link>
+                        {inFocus && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full bg-[#1B3142] px-2 py-0.5 text-[10px] font-extrabold text-emerald-200"
+                            title="Bạn học đang bật Chế độ Tập trung — lời mời sẽ được lưu im lặng để xem sau"
+                          >
+                            🎯 Đang tập trung
+                          </span>
+                        )}
+                      </div>
                       <div className="truncate text-xs text-slate-500">
                         Khối {fr.grade_level || 10}
                         {fr.school_name ? ` • ${fr.school_name}` : ''}
@@ -407,6 +420,11 @@ export default function SocialConnectionsPanel({
                       type="button"
                       disabled={busyId === fr.id}
                       onClick={() => void handleInvitePomodoro(fr)}
+                      title={
+                        inFocus
+                          ? 'Bạn ấy đang bật Chế độ Tập trung — lời mời sẽ được lưu im lặng vào hộp thư để xem sau'
+                          : 'Mời cùng học Pomodoro'
+                      }
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B7A14] px-3 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#2E620E]"
                     >
                       <Send className="h-3.5 w-3.5" />
@@ -416,6 +434,11 @@ export default function SocialConnectionsPanel({
                       type="button"
                       disabled={duelingId === fr.id}
                       onClick={() => void handleQuickDuel(fr)}
+                      title={
+                        inFocus
+                          ? 'Bạn ấy đang bật Chế độ Tập trung — hãy cân nhắc mời sau hoặc để lời mời trong hộp thư'
+                          : 'Thách đấu Đấu trường 1v1'
+                      }
                       className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-extrabold text-amber-950 shadow-sm hover:bg-amber-100 disabled:opacity-60"
                     >
                       {duelingId === fr.id ? (
@@ -427,7 +450,8 @@ export default function SocialConnectionsPanel({
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

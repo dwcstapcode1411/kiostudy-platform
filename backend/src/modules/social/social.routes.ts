@@ -67,17 +67,38 @@ const joinRoomSchema = z.object({
   invite_token: z.string().trim().max(64).optional().nullable(),
 });
 
+const coerceBooleanField = z.preprocess((val) => {
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'number') return val !== 0;
+  if (typeof val === 'string') {
+    const low = val.trim().toLowerCase();
+    if (low === 'true' || low === '1') return true;
+    if (low === 'false' || low === '0') return false;
+  }
+  return val;
+}, z.boolean());
+
 const updateRoomSettingsSchema = z.object({
-  is_locked: z.boolean().optional(),
-  require_host_approval: z.boolean().optional(),
-  max_members: z.coerce.number().int().min(2).max(12).optional(),
+  is_locked: coerceBooleanField.optional(),
+  isLocked: coerceBooleanField.optional(),
+  require_host_approval: coerceBooleanField.optional(),
+  requireHostApproval: coerceBooleanField.optional(),
+  max_members: z.coerce.number().int().min(1).max(20).optional(),
+  maxMembers: z.coerce.number().int().min(1).max(20).optional(),
   max_media_slots: z.coerce.number().int().min(2).max(6).optional(),
+  maxMediaSlots: z.coerce.number().int().min(2).max(6).optional(),
   room_mode: z.enum(['STRICT_FOCUS', 'OPEN_DISCUSSION']).optional(),
-  allow_camera: z.boolean().optional(),
-  allow_mic: z.boolean().optional(),
-  allow_anonymous: z.boolean().optional(),
-  auto_mute_in_focus: z.boolean().optional(),
-  allow_break_games: z.boolean().optional(),
+  roomMode: z.enum(['STRICT_FOCUS', 'OPEN_DISCUSSION']).optional(),
+  allow_camera: coerceBooleanField.optional(),
+  allowCamera: coerceBooleanField.optional(),
+  allow_mic: coerceBooleanField.optional(),
+  allowMic: coerceBooleanField.optional(),
+  allow_anonymous: coerceBooleanField.optional(),
+  allowAnonymous: coerceBooleanField.optional(),
+  auto_mute_in_focus: coerceBooleanField.optional(),
+  autoMuteInFocus: coerceBooleanField.optional(),
+  allow_break_games: coerceBooleanField.optional(),
+  allowBreakGames: coerceBooleanField.optional(),
 });
 
 const inviteBuddySchema = z.object({
@@ -90,9 +111,18 @@ const kickMemberSchema = z.object({
   reason: z.string().trim().max(200).optional().default('Chủ phòng mời rời khỏi phòng học.'),
 });
 
-const transferHostSchema = z.object({
-  target_member_id: z.coerce.number().int().positive(),
-});
+const transferHostSchema = z
+  .object({
+    target_member_id: z.coerce.number().int().positive().optional(),
+    target_user_id: z.coerce.number().int().positive().optional(),
+    targetMemberId: z.coerce.number().int().positive().optional(),
+    targetUserId: z.coerce.number().int().positive().optional(),
+  })
+  .refine(
+    (d) =>
+      Boolean(d.target_member_id || d.target_user_id || d.targetMemberId || d.targetUserId),
+    { message: 'Thiếu mã thành viên nhận quyền Chủ phòng.' }
+  );
 
 const reportMemberSchema = z.object({
   target_member_id: z.coerce.number().int().positive(),
@@ -1107,27 +1137,28 @@ router.post(
         [roomId, viewer.id, inviteeId, inviteToken, expiresAt]
       );
 
-      // Gửi thông báo realtime (tôn trọng focus_mode của bạn)
+      // Gửi thông báo realtime (tôn trọng focus_mode — lưu im lặng không bắn popup làm phiền)
       const focused = await isFocusModeEnabled(inviteeId);
-      if (!focused) {
-        await sendNotification({
-          userId: inviteeId,
-          type: 'SYSTEM',
-          title: `${viewer.full_name} mời bạn vào phòng học riêng!`,
-          body: `Bấm để vào thẳng phòng "${String(room.title)}" (Mã ${String(room.room_code)}) — không cần mật khẩu hay chờ duyệt.`,
-          linkUrl: `/social/room/${String(room.room_code)}?invite=${inviteToken}`,
-          createdBy: viewer.id,
-        });
-      }
+      await sendNotification({
+        userId: inviteeId,
+        type: 'SOCIAL',
+        title: `${viewer.full_name} mời bạn vào phòng học riêng!`,
+        body: `Bấm để vào thẳng phòng "${String(room.title)}" (Mã ${String(room.room_code)}) — không cần mật khẩu hay chờ duyệt.`,
+        linkUrl: `/social/room/${String(room.room_code)}?invite=${inviteToken}`,
+        createdBy: viewer.id,
+        silentInFocus: focused,
+      });
 
       res.status(201).json({
         message: focused
-          ? `Đã tạo vé mời vào thẳng cho ${String(inviteeRows[0].full_name)} (bạn đang bật Focus Mode nên không rung chuông thông báo).`
+          ? `Đã tạo vé mời vào thẳng cho ${String(inviteeRows[0].full_name)} (bạn đang bật Chế độ Tập trung nên thông báo được lưu im lặng).`
           : `Đã gửi lời mời vào thẳng phòng cho ${String(inviteeRows[0].full_name)}!`,
         invite_token: inviteToken,
         room_code: String(room.room_code),
         expires_at: expiresAt.toISOString(),
         direct_url: `/social/room/${String(room.room_code)}?invite=${inviteToken}`,
+        recipient_in_focus_mode: focused,
+        silent_in_focus: focused,
       });
     } catch (error) {
       console.error('[social/rooms/:code/invite-buddy] Error:', error);
@@ -1195,14 +1226,17 @@ router.post(
   }
 );
 
-// PATCH /api/social/rooms/:code/settings — Host cập nhật cài đặt phòng realtime
+// PATCH /api/social/rooms/:code/settings — Host cập nhật cài đặt phòng realtime (hỗ trợ cả snake_case & camelCase)
 router.patch(
   '/rooms/:code/settings',
   authenticateJWT,
   async (req: Request, res: Response): Promise<void> => {
     const parsed = updateRoomSettingsSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
-      res.status(400).json({ error: 'Thông số cài đặt phòng không hợp lệ.' });
+      res.status(400).json({
+        error: 'Thông số cài đặt phòng không hợp lệ.',
+        details: parsed.error.flatten().fieldErrors,
+      });
       return;
     }
 
@@ -1213,8 +1247,18 @@ router.patch(
         return;
       }
 
+      const [myMemRows] = await pool.query<RowDataPacket[]>(
+        `SELECT id, member_role
+         FROM study_room_members
+         WHERE room_id = ? AND user_id = ? AND is_banned = FALSE AND kicked_at IS NULL
+         LIMIT 1`,
+        [Number(room.id), req.user!.id]
+      );
+      const isMemberHost = String(myMemRows[0]?.member_role || '').toUpperCase() === 'HOST';
+
       if (
-        Number(room.host_id) !== req.user!.id &&
+        Number(room.host_id) !== Number(req.user!.id) &&
+        !isMemberHost &&
         req.user!.role !== 'SUPER_ADMIN' &&
         req.user!.role !== 'SCHOOL_ADMIN'
       ) {
@@ -1223,74 +1267,125 @@ router.patch(
       }
 
       const d = parsed.data;
+      const roomCodeUpper = String(room.room_code).toUpperCase();
+      const liveOnlineCount = getLiveRoomMemberCount(roomCodeUpper);
+
+      const isLockedVal = d.is_locked ?? d.isLocked;
+      const requireApprovalVal = d.require_host_approval ?? d.requireHostApproval;
+      const rawMaxMembers = d.max_members ?? d.maxMembers;
+      const maxMembersVal =
+        rawMaxMembers !== undefined
+          ? Math.max(Math.max(2, liveOnlineCount), Math.min(12, Number(rawMaxMembers)))
+          : undefined;
+      const rawMaxMedia = d.max_media_slots ?? d.maxMediaSlots;
+      const maxMediaVal =
+        rawMaxMedia !== undefined ? Math.max(2, Math.min(6, Number(rawMaxMedia))) : undefined;
+      const roomModeVal = d.room_mode ?? d.roomMode;
+      const allowCameraVal = d.allow_camera ?? d.allowCamera;
+      const allowMicVal = d.allow_mic ?? d.allowMic;
+      const allowAnonymousVal = d.allow_anonymous ?? d.allowAnonymous;
+      const autoMuteVal = d.auto_mute_in_focus ?? d.autoMuteInFocus;
+      const allowGamesVal = d.allow_break_games ?? d.allowBreakGames;
+
+      const normalizedChanges: Record<string, unknown> = {};
       const updates: string[] = [];
       const params: unknown[] = [];
 
-      const fieldMap: Array<[keyof typeof d, string]> = [
-        ['is_locked', 'is_locked'],
-        ['require_host_approval', 'require_host_approval'],
-        ['max_members', 'max_members'],
-        ['max_media_slots', 'max_media_slots'],
-        ['room_mode', 'room_mode'],
-        ['allow_camera', 'allow_camera'],
-        ['allow_mic', 'allow_mic'],
-        ['allow_anonymous', 'allow_anonymous'],
-        ['auto_mute_in_focus', 'auto_mute_in_focus'],
-        ['allow_break_games', 'allow_break_games'],
-      ];
-
-      for (const [key, col] of fieldMap) {
-        if (d[key] !== undefined) {
+      const pushBool = (col: string, val: boolean | undefined) => {
+        if (val !== undefined) {
           updates.push(`${col} = ?`);
-          params.push(d[key]);
+          params.push(val ? 1 : 0);
+          normalizedChanges[col] = Boolean(val);
         }
+      };
+
+      pushBool('is_locked', isLockedVal);
+      pushBool('require_host_approval', requireApprovalVal);
+      if (maxMembersVal !== undefined) {
+        updates.push('max_members = ?');
+        params.push(maxMembersVal);
+        normalizedChanges.max_members = maxMembersVal;
       }
+      if (maxMediaVal !== undefined) {
+        updates.push('max_media_slots = ?');
+        params.push(maxMediaVal);
+        normalizedChanges.max_media_slots = maxMediaVal;
+      }
+      if (roomModeVal !== undefined) {
+        updates.push('room_mode = ?');
+        params.push(roomModeVal);
+        normalizedChanges.room_mode = roomModeVal;
+      }
+      pushBool('allow_camera', allowCameraVal);
+      pushBool('allow_mic', allowMicVal);
+      pushBool('allow_anonymous', allowAnonymousVal);
+      pushBool('auto_mute_in_focus', autoMuteVal);
+      pushBool('allow_break_games', allowGamesVal);
 
       if (updates.length > 0) {
         params.push(Number(room.id));
         await pool.query(`UPDATE study_rooms SET ${updates.join(', ')} WHERE id = ?`, params);
       }
 
+      const freshRoom = (await findRoomByCodeOrId(String(room.id))) || room;
+
       const nextSettings = {
-        isLocked: d.is_locked ?? Boolean(room.is_locked),
-        requireHostApproval: d.require_host_approval ?? Boolean(room.require_host_approval),
-        maxMembers: d.max_members ?? Number(room.max_members || 8),
-        maxMediaSlots: d.max_media_slots ?? Number(room.max_media_slots || 6),
-        roomMode: (d.room_mode ?? String(room.room_mode || 'STRICT_FOCUS')) as
-          | 'STRICT_FOCUS'
-          | 'OPEN_DISCUSSION',
-        allowCamera: d.allow_camera ?? Boolean(room.allow_camera ?? true),
-        allowMic: d.allow_mic ?? Boolean(room.allow_mic ?? true),
-        allowAnonymous: d.allow_anonymous ?? Boolean(room.allow_anonymous ?? true),
-        autoMuteInFocus: d.auto_mute_in_focus ?? Boolean(room.auto_mute_in_focus ?? true),
-        allowBreakGames: d.allow_break_games ?? Boolean(room.allow_break_games ?? true),
+        isLocked: Boolean(freshRoom.is_locked),
+        requireHostApproval: Boolean(freshRoom.require_host_approval),
+        maxMembers: Number(freshRoom.max_members || 8),
+        maxMediaSlots: Math.max(2, Math.min(6, Number(freshRoom.max_media_slots || 6))),
+        roomMode: (String(freshRoom.room_mode || 'STRICT_FOCUS') === 'OPEN_DISCUSSION'
+          ? 'OPEN_DISCUSSION'
+          : 'STRICT_FOCUS') as 'STRICT_FOCUS' | 'OPEN_DISCUSSION',
+        allowCamera: Boolean(freshRoom.allow_camera ?? true),
+        allowMic: Boolean(freshRoom.allow_mic ?? true),
+        allowAnonymous: Boolean(freshRoom.allow_anonymous ?? true),
+        autoMuteInFocus: Boolean(freshRoom.auto_mute_in_focus ?? true),
+        allowBreakGames: Boolean(freshRoom.allow_break_games ?? true),
       };
 
-      syncStudyRoomSettings(String(room.room_code), nextSettings);
+      const settingsPayload = {
+        is_locked: nextSettings.isLocked,
+        require_host_approval: nextSettings.requireHostApproval,
+        max_members: nextSettings.maxMembers,
+        max_media_slots: nextSettings.maxMediaSlots,
+        room_mode: nextSettings.roomMode,
+        allow_camera: nextSettings.allowCamera,
+        allow_mic: nextSettings.allowMic,
+        allow_anonymous: nextSettings.allowAnonymous,
+        auto_mute_in_focus: nextSettings.autoMuteInFocus,
+        allow_break_games: nextSettings.allowBreakGames,
+      };
+
+      const updatedRoomPayload = {
+        id: Number(freshRoom.id),
+        room_code: String(freshRoom.room_code),
+        title: String(freshRoom.title),
+        host_id: Number(freshRoom.host_id),
+        visibility: String(freshRoom.visibility || 'PUBLIC'),
+        status: String(freshRoom.status || 'ACTIVE'),
+        pomodoro_work_min: Number(freshRoom.pomodoro_work_min || 25),
+        pomodoro_break_min: Number(freshRoom.pomodoro_break_min || 5),
+        online_count: liveOnlineCount,
+        active_member_count: liveOnlineCount,
+        ...settingsPayload,
+      };
+
+      syncStudyRoomSettings(String(freshRoom.room_code), nextSettings, updatedRoomPayload);
 
       await writeAuditLog({
         userId: req.user!.id,
         action: 'STUDY_ROOM_SETTINGS_UPDATED',
         targetTable: 'study_rooms',
         targetId: Number(room.id),
-        newValue: d,
+        newValue: normalizedChanges,
       });
 
       res.status(200).json({
         message: 'Đã cập nhật cài đặt phòng học!',
-        room_code: String(room.room_code),
-        settings: {
-          is_locked: nextSettings.isLocked,
-          require_host_approval: nextSettings.requireHostApproval,
-          max_members: nextSettings.maxMembers,
-          max_media_slots: nextSettings.maxMediaSlots,
-          room_mode: nextSettings.roomMode,
-          allow_camera: nextSettings.allowCamera,
-          allow_mic: nextSettings.allowMic,
-          allow_anonymous: nextSettings.allowAnonymous,
-          auto_mute_in_focus: nextSettings.autoMuteInFocus,
-          allow_break_games: nextSettings.allowBreakGames,
-        },
+        room_code: String(freshRoom.room_code),
+        settings: settingsPayload,
+        room: updatedRoomPayload,
       });
     } catch (error) {
       console.error('[social/rooms/:code/settings] Error:', error);
@@ -1409,8 +1504,18 @@ router.post(
         return;
       }
 
+      const [myMemRows] = await pool.query<RowDataPacket[]>(
+        `SELECT id, member_role
+         FROM study_room_members
+         WHERE room_id = ? AND user_id = ? AND is_banned = FALSE AND kicked_at IS NULL
+         LIMIT 1`,
+        [Number(room.id), req.user!.id]
+      );
+      const isMemberHost = String(myMemRows[0]?.member_role || '').toUpperCase() === 'HOST';
+
       if (
-        Number(room.host_id) !== req.user!.id &&
+        Number(room.host_id) !== Number(req.user!.id) &&
+        !isMemberHost &&
         req.user!.role !== 'SUPER_ADMIN' &&
         req.user!.role !== 'SCHOOL_ADMIN'
       ) {
@@ -1418,13 +1523,19 @@ router.post(
         return;
       }
 
+      const targetMemberId = parsed.data.target_member_id ?? parsed.data.targetMemberId;
+      const targetUserId = parsed.data.target_user_id ?? parsed.data.targetUserId;
+
       const [targetRows] = await pool.query<RowDataPacket[]>(
         `SELECT m.id, m.user_id, m.is_anonymous, m.anonymous_alias, u.full_name
          FROM study_room_members m
          INNER JOIN users u ON u.id = m.user_id
-         WHERE m.id = ? AND m.room_id = ? AND m.is_banned = FALSE AND m.kicked_at IS NULL
+         WHERE ${targetMemberId ? 'm.id = ?' : 'm.user_id = ?'}
+           AND m.room_id = ?
+           AND m.is_banned = FALSE
+           AND m.kicked_at IS NULL
          LIMIT 1`,
-        [parsed.data.target_member_id, Number(room.id)]
+        [targetMemberId ?? targetUserId, Number(room.id)]
       );
 
       if (targetRows.length === 0) {
@@ -1433,6 +1544,10 @@ router.post(
       }
 
       const target = targetRows[0];
+      if (Number(target.user_id) === Number(room.host_id)) {
+        res.status(400).json({ error: 'Thành viên này hiện đã là Chủ phòng.' });
+        return;
+      }
       const newHostUserId = Number(target.user_id);
       const newHostMemberId = Number(target.id);
       const newHostDisplayName = Boolean(target.is_anonymous)

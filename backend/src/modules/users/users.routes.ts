@@ -632,7 +632,8 @@ router.get(
           `SELECT sp.user_id, sp.grade_level, sp.target_exam, sp.xp_points, sp.streak_days, sp.last_study_date, sp.avatar_json,
                   sp.arena_points, sp.arena_wins, sp.arena_matches,
                   sp.class_name, sp.academic_rank_label, sp.academic_rank_verified,
-                  sp.achievements_json, sp.bio, sp.privacy_settings_json, sp.focus_mode,
+                  sp.achievements_json, sp.bio, sp.privacy_settings_json, sp.focus_mode, sp.focus_mode_until,
+                  TIMESTAMPDIFF(SECOND, NOW(), sp.focus_mode_until) AS focus_seconds_remaining,
                   u.province_id, p.name AS province_name,
                   u.district_id, d.name AS district_name,
                   u.school_id, COALESCE(sch.name, u.school_name) AS resolved_school_name,
@@ -647,6 +648,23 @@ router.get(
           [targetStudentId]
         );
         studentProfile = spRows[0] || null;
+        if (studentProfile && Boolean(studentProfile.focus_mode) && studentProfile.focus_mode_until) {
+          const secRem =
+            studentProfile.focus_seconds_remaining !== null &&
+            studentProfile.focus_seconds_remaining !== undefined
+              ? Number(studentProfile.focus_seconds_remaining)
+              : null;
+          if (secRem !== null && secRem <= 0) {
+            studentProfile.focus_mode = false;
+            studentProfile.focus_mode_until = null;
+            void pool.query(
+              `UPDATE student_profiles SET focus_mode = FALSE, focus_mode_until = NULL WHERE user_id = ?`,
+              [targetStudentId]
+            );
+          } else if (secRem !== null && secRem > 0) {
+            studentProfile.focus_mode_until = new Date(Date.now() + secRem * 1000).toISOString();
+          }
+        }
 
         const [diagRows] = await pool.query<RowDataPacket[]>(
           `SELECT d.id, d.source_type, d.summary_text,
@@ -729,6 +747,10 @@ router.get(
               arena_matches: arenaMatches,
               arena_rank: arenaRank,
               focus_mode: Boolean(studentProfile.focus_mode),
+              focus_mode_until:
+                Boolean(studentProfile.focus_mode) && studentProfile.focus_mode_until
+                  ? new Date(studentProfile.focus_mode_until).toISOString()
+                  : null,
               academic_rank_verified: Boolean(studentProfile.academic_rank_verified),
               achievements_json: parseAchievementsJson(studentProfile.achievements_json),
               privacy_settings_json: parsePrivacySettings(
@@ -749,6 +771,89 @@ router.get(
     } catch (error) {
       console.error('[users/dashboard-summary] Error:', error);
       res.status(500).json({ error: 'Không thể tải bảng tổng quan học tập.' });
+    }
+  }
+);
+
+// PATCH /api/users/focus-mode — Bật/tắt nhanh Chế độ Tập trung 1 chạm (hỗ trợ hẹn giờ tắt tự động)
+const quickFocusModeSchema = z.object({
+  enabled: z.boolean(),
+  duration_minutes: z.coerce.number().int().min(1).max(480).optional().nullable(),
+});
+
+router.patch(
+  '/focus-mode',
+  authenticateJWT,
+  requireRoles('STUDENT', 'SUPER_ADMIN'),
+  async (req: Request, res: Response): Promise<void> => {
+    const parsed = quickFocusModeSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Thông số Chế độ Tập trung không hợp lệ.',
+        details: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+
+    try {
+      const userId = req.user!.id;
+      const enabled = parsed.data.enabled;
+      const durationMinutes =
+        enabled && parsed.data.duration_minutes ? Number(parsed.data.duration_minutes) : null;
+
+      let focusModeUntil: Date | null = null;
+      if (enabled && durationMinutes) {
+        focusModeUntil = new Date(Date.now() + durationMinutes * 60 * 1000);
+        await pool.query(
+          `UPDATE student_profiles
+           SET focus_mode = TRUE,
+               focus_mode_until = DATE_ADD(NOW(), INTERVAL ? MINUTE)
+           WHERE user_id = ?`,
+          [durationMinutes, userId]
+        );
+      } else {
+        await pool.query(
+          `UPDATE student_profiles
+           SET focus_mode = ?,
+               focus_mode_until = NULL
+           WHERE user_id = ?`,
+          [enabled ? 1 : 0, userId]
+        );
+      }
+
+      const [freshRows] = await pool.query<RowDataPacket[]>(
+        `SELECT focus_mode,
+                TIMESTAMPDIFF(SECOND, NOW(), focus_mode_until) AS focus_seconds_remaining
+         FROM student_profiles
+         WHERE user_id = ?
+         LIMIT 1`,
+        [userId]
+      );
+      const freshRow = freshRows[0];
+      const finalEnabled = Boolean(freshRow?.focus_mode ?? enabled);
+      const secRem =
+        freshRow?.focus_seconds_remaining !== null && freshRow?.focus_seconds_remaining !== undefined
+          ? Number(freshRow.focus_seconds_remaining)
+          : null;
+      const finalUntilIso =
+        finalEnabled && secRem !== null && secRem > 0
+          ? new Date(Date.now() + secRem * 1000).toISOString()
+          : finalEnabled && focusModeUntil
+            ? focusModeUntil.toISOString()
+            : null;
+
+      res.status(200).json({
+        message: finalEnabled
+          ? durationMinutes
+            ? `Đã bật Chế độ Tập trung trong ${durationMinutes} phút!`
+            : 'Đã bật Chế độ Tập trung toàn hệ thống!'
+          : 'Đã tắt Chế độ Tập trung.',
+        focus_mode: finalEnabled,
+        focus_mode_until: finalUntilIso,
+      });
+    } catch (error) {
+      console.error('[users/focus-mode] PATCH Error:', error);
+      res.status(500).json({ error: 'Không thể cập nhật Chế độ Tập trung lúc này.' });
     }
   }
 );

@@ -505,18 +505,24 @@ export function emitStudyRoomEvent(roomCode: string, event: string, payload: unk
 
 export function syncStudyRoomSettings(
   roomCode: string,
-  partial: Partial<StudyRoomSettingsCache>
+  partial: Partial<StudyRoomSettingsCache>,
+  updatedRoom?: Record<string, unknown>
 ): void {
   const code = roomCode.toUpperCase();
   const state = studyRoomRuntimeMap.get(code);
   const presence = liveRoomPresence.get(code);
   if (state) {
     state.settings = { ...state.settings, ...partial };
-    // Nếu Host tắt Camera hoặc Mic toàn phòng -> cưỡng chế tắt ngay các luồng đang mở
-    if (presence && (partial.allowCamera === false || partial.allowMic === false)) {
+    const isRunningFocus = state.phase === 'WORK' && state.isRunning;
+    const shouldForceMuteMicNow =
+      partial.allowMic === false ||
+      (isRunningFocus &&
+        (partial.autoMuteInFocus === true || partial.roomMode === 'STRICT_FOCUS'));
+
+    if (presence && (partial.allowCamera === false || shouldForceMuteMicNow)) {
       for (const m of presence.values()) {
         const forceCam = partial.allowCamera === false && m.camOn;
-        const forceMic = partial.allowMic === false && m.micOn;
+        const forceMic = shouldForceMuteMicNow && m.micOn;
         if (forceCam || forceMic) {
           if (forceCam) m.camOn = false;
           if (forceMic) {
@@ -524,20 +530,44 @@ export function syncStudyRoomSettings(
             m.speaking = false;
           }
           if (activeStudyRoomNs) {
+            let reason = 'Chủ phòng đã cập nhật cài đặt phòng học.';
+            if (forceCam && !forceMic) {
+              reason = 'Chủ phòng đã tắt quyền bật Camera.';
+            } else if (partial.allowMic === false && !forceCam) {
+              reason = 'Chủ phòng đã tắt quyền bật Micro.';
+            } else if (forceCam && forceMic) {
+              reason = 'Chủ phòng đã tắt quyền bật Camera và Micro.';
+            } else if (isRunningFocus) {
+              reason = 'Mic tự khóa trong pha Tập trung nghiêm túc — sẽ tự mở khi tới giờ giải lao.';
+            }
             activeStudyRoomNs.to(m.socketId).emit('media:force_muted', {
               muteMic: forceMic,
               muteCam: forceCam,
-              reason: 'ROOM_SETTINGS_UPDATED',
+              reason,
             });
           }
         }
       }
     }
+
+    // Nếu Host chuyển sang STRICT_FOCUS hoặc tắt Mini-game trong khi đang ở pha WORK -> dừng Mini-game ngay
+    if (
+      activeMiniGameManager?.hasActiveGame(code) &&
+      (partial.allowBreakGames === false ||
+        (partial.roomMode === 'STRICT_FOCUS' && state.phase === 'WORK'))
+    ) {
+      void activeMiniGameManager.stopGame(code);
+    }
+
     broadcastStudyRoomState(code);
   }
+  const serializedSettings = state
+    ? serializeStudyRoomRuntimeForBroadcast(state).settings
+    : partial;
   emitStudyRoomEvent(code, 'room:settings_updated', {
     roomCode: code,
-    settings: state ? serializeStudyRoomRuntimeForBroadcast(state).settings : partial,
+    settings: serializedSettings,
+    room: updatedRoom ?? null,
   });
   emitLobbyRoomsChanged(code, 'SETTINGS_UPDATED');
 }
@@ -1259,8 +1289,11 @@ export function initRealtimeServer(server: HttpServer): {
           state.focusStartedAt = now;
         }
 
-        // Tự động tắt mic toàn phòng khi bắt đầu pha Tập trung (auto_mute_in_focus)
-        if (state.phase === 'WORK' && state.settings.autoMuteInFocus) {
+        // Tự động tắt mic toàn phòng khi bắt đầu pha Tập trung (STRICT_FOCUS hoặc auto_mute_in_focus)
+        if (
+          state.phase === 'WORK' &&
+          (state.settings.roomMode === 'STRICT_FOCUS' || state.settings.autoMuteInFocus)
+        ) {
           const presence = liveRoomPresence.get(roomCode);
           if (presence) {
             for (const m of presence.values()) {
@@ -1270,10 +1303,18 @@ export function initRealtimeServer(server: HttpServer): {
                 studyRoomNs.to(m.socketId).emit('media:force_muted', {
                   muteMic: true,
                   muteCam: false,
-                  reason: 'AUTO_MUTE_IN_FOCUS',
+                  reason:
+                    'Mic tự khóa trong pha Tập trung nghiêm túc — sẽ tự mở khi tới giờ giải lao.',
                 });
               }
             }
+          }
+          // Nếu đang ở STRICT_FOCUS và có Mini-game mở -> dừng ngay
+          if (
+            state.settings.roomMode === 'STRICT_FOCUS' &&
+            activeMiniGameManager?.hasActiveGame(roomCode)
+          ) {
+            void activeMiniGameManager.stopGame(roomCode);
           }
           broadcastStudyRoomState(roomCode);
         }
@@ -1433,14 +1474,14 @@ export function initRealtimeServer(server: HttpServer): {
 
         if (
           wantMic &&
-          state.settings.autoMuteInFocus &&
           state.phase === 'WORK' &&
-          state.isRunning
+          state.isRunning &&
+          (state.settings.roomMode === 'STRICT_FOCUS' || state.settings.autoMuteInFocus)
         ) {
           const errObj = {
             ok: false,
-            code: 'AUTO_MUTED_IN_FOCUS',
-            error: 'Đang trong phiên Tập trung nghiêm túc — Mic tạm khóa cho tới giờ giải lao.',
+            code: 'MIC_LOCKED_IN_FOCUS',
+            error: 'Mic tự khóa trong pha Tập trung nghiêm túc — sẽ tự mở khi tới giờ giải lao.',
           };
           socket.emit('media:slot_denied', errObj);
           ack?.(errObj);
@@ -1517,7 +1558,14 @@ export function initRealtimeServer(server: HttpServer): {
 
         // Cưỡng chế quy tắc an toàn ở máy chủ
         if (member.isAnonymous || !state.settings.allowCamera) nextCam = false;
-        if (!state.settings.allowMic) nextMic = false;
+        if (
+          !state.settings.allowMic ||
+          (state.phase === 'WORK' &&
+            state.isRunning &&
+            (state.settings.roomMode === 'STRICT_FOCUS' || state.settings.autoMuteInFocus))
+        ) {
+          nextMic = false;
+        }
 
         const maxSlots = Math.min(6, Math.max(2, state.settings.maxMediaSlots || 6));
         if ((nextCam || nextMic) && !member.camOn && !member.micOn) {
@@ -1892,7 +1940,7 @@ export function initRealtimeServer(server: HttpServer): {
         if (!unlocked) {
           ack?.({
             ok: false,
-            code: 'GAME_LOCKED_IN_FOCUS',
+            code: 'GAMES_LOCKED_IN_FOCUS',
             error:
               'Mini-game chỉ mở khi đến giờ giải lao Pomodoro (BREAK) hoặc khi phòng ở chế độ Thảo luận mở.',
           });

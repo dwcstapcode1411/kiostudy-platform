@@ -876,15 +876,21 @@ router.get('/students/:id', async (req: Request, res: Response): Promise<void> =
     }
 
     const [allowRows] = await pool.query<RowDataPacket[]>(
-      `SELECT allow_friend_requests FROM student_profiles WHERE user_id = ? LIMIT 1`,
+      `SELECT allow_friend_requests,
+              (focus_mode = TRUE AND (focus_mode_until IS NULL OR focus_mode_until > NOW())) AS is_focus_active
+       FROM student_profiles
+       WHERE user_id = ?
+       LIMIT 1`,
       [targetId]
     );
     const allowFriendRequests =
       allowRows[0]?.allow_friend_requests !== 0 && allowRows[0]?.allow_friend_requests !== false;
+    const isTargetFocusActive = Boolean(allowRows[0]?.is_focus_active);
 
     res.status(200).json({
       student_id: targetId,
       is_self: viewer.id === targetId,
+      is_in_focus_mode: isTargetFocusActive,
       privacy_locks: privacyLocks,
       identity: identityPayload,
       arena_stats: arenaStatsPayload,
@@ -1009,6 +1015,14 @@ router.post(
       });
 
       const labelVi = KUDOS_LABELS_VI[kudosType];
+      const [recFocusRows] = await pool.query<RowDataPacket[]>(
+        `SELECT (focus_mode = TRUE AND (focus_mode_until IS NULL OR focus_mode_until > NOW())) AS is_focus_active
+         FROM student_profiles
+         WHERE user_id = ?
+         LIMIT 1`,
+        [receiverId]
+      );
+      const receiverInFocus = Boolean(recFocusRows[0]?.is_focus_active);
       void sendNotification({
         userId: receiverId,
         type: 'SOCIAL',
@@ -1016,6 +1030,7 @@ router.post(
         body: `Một người bạn trên KIOSTUDY rất ấn tượng với nỗ lực học tập của bạn. Tiếp tục giữ vững phong độ nhé!`,
         linkUrl: `/community/students/${receiverId}`,
         createdBy: senderId,
+        silentInFocus: receiverInFocus,
       });
 
       const [kudosRows] = await pool.query<RowDataPacket[]>(

@@ -8,6 +8,7 @@ import {
   Crown,
   EyeOff,
   Flag,
+  Lock,
   LogOut,
   Mic,
   MicOff,
@@ -49,6 +50,8 @@ interface RoomMediaGridProps {
   isHost: boolean;
   allowCamera: boolean;
   allowMic: boolean;
+  isMicLockedByFocus?: boolean;
+  selfTabAway?: boolean;
   activeMediaCount: number;
   maxMediaSlots: number;
   localStream: MediaStream | null;
@@ -156,6 +159,8 @@ export default function RoomMediaGrid({
   isHost,
   allowCamera,
   allowMic,
+  isMicLockedByFocus = false,
+  selfTabAway = false,
   activeMediaCount,
   maxMediaSlots,
   localStream,
@@ -300,6 +305,11 @@ export default function RoomMediaGrid({
                   <span className="inline-flex items-center gap-1 rounded-full bg-sky-700/90 px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm">
                     <Monitor className="h-3 w-3" />
                     Góc bàn học
+                  </span>
+                )}
+                {isSelf && selfTabAway && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm">
+                    Đang rời tab
                   </span>
                 )}
               </div>
@@ -466,8 +476,18 @@ export default function RoomMediaGrid({
             </span>
           </button>
 
-          {/* Nút Mic — Tự động chuyển Push-to-Talk khi Ẩn danh */}
-          {myIsAnonymous ? (
+          {/* Nút Mic — Tự động khóa khi pha Tập trung nghiêm túc hoặc Push-to-Talk khi Ẩn danh */}
+          {isMicLockedByFocus ? (
+            <button
+              type="button"
+              disabled
+              title="Mic tự khóa trong pha Tập trung nghiêm túc — sẽ tự mở lại khi tới giờ giải lao"
+              className="inline-flex cursor-not-allowed items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-extrabold text-indigo-800"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              <span>Mic khóa (Mở lại khi giải lao)</span>
+            </button>
+          ) : myIsAnonymous ? (
             <button
               type="button"
               disabled={!allowMic}
@@ -497,6 +517,7 @@ export default function RoomMediaGrid({
               type="button"
               disabled={!allowMic}
               onClick={() => void onToggleMic()}
+              title={!allowMic ? 'Chủ phòng hiện đang tắt quyền Micro' : micOn ? 'Tắt Mic' : 'Bật Mic'}
               className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
                 !allowMic
                   ? 'cursor-not-allowed border border-slate-200 bg-slate-200 text-slate-500'
@@ -506,7 +527,7 @@ export default function RoomMediaGrid({
               }`}
             >
               {micOn ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
-              <span>{micOn ? 'Tắt Mic' : 'Bật Mic'}</span>
+              <span>{!allowMic ? 'Mic đã tắt' : micOn ? 'Tắt Mic' : 'Bật Mic'}</span>
             </button>
           )}
 

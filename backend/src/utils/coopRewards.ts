@@ -29,12 +29,45 @@ export async function getAcceptedFriendIds(userId: number): Promise<number[]> {
   return rows.map((r) => Number(r.friend_id));
 }
 
-export async function isFocusModeEnabled(userId: number): Promise<boolean> {
+export async function getActiveFocusModeState(
+  userId: number
+): Promise<{ focus_mode: boolean; focus_mode_until: string | null }> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT focus_mode FROM student_profiles WHERE user_id = ? LIMIT 1`,
+    `SELECT focus_mode, focus_mode_until,
+            TIMESTAMPDIFF(SECOND, NOW(), focus_mode_until) AS focus_seconds_remaining
+     FROM student_profiles
+     WHERE user_id = ?
+     LIMIT 1`,
     [userId]
   );
-  return Boolean(rows[0]?.focus_mode);
+  if (rows.length === 0) {
+    return { focus_mode: false, focus_mode_until: null };
+  }
+  const enabled = Boolean(rows[0].focus_mode);
+  const hasUntil = Boolean(rows[0].focus_mode_until);
+  const secRem =
+    rows[0].focus_seconds_remaining !== null && rows[0].focus_seconds_remaining !== undefined
+      ? Number(rows[0].focus_seconds_remaining)
+      : null;
+  if (enabled && hasUntil && secRem !== null && secRem <= 0) {
+    await pool.query(
+      `UPDATE student_profiles SET focus_mode = FALSE, focus_mode_until = NULL WHERE user_id = ?`,
+      [userId]
+    );
+    return { focus_mode: false, focus_mode_until: null };
+  }
+  return {
+    focus_mode: enabled,
+    focus_mode_until:
+      enabled && hasUntil && secRem !== null && secRem > 0
+        ? new Date(Date.now() + secRem * 1000).toISOString()
+        : null,
+  };
+}
+
+export async function isFocusModeEnabled(userId: number): Promise<boolean> {
+  const state = await getActiveFocusModeState(userId);
+  return state.focus_mode;
 }
 
 async function advanceSingleBuddyPair(userId1: number, userId2: number): Promise<{

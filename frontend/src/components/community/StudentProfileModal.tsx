@@ -38,6 +38,7 @@ export type KudosType = 'INSPIRING' | 'CONSISTENT' | 'EXAM_MASTER' | 'HELPFUL_PE
 interface StudentProfileData {
   student_id: number;
   is_self: boolean;
+  is_in_focus_mode?: boolean;
   privacy_locks: {
     identity: boolean;
     arena_stats: boolean;
@@ -425,6 +426,14 @@ export default function StudentProfileModal({
                   <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-meadow-800 shadow-sm ring-1 ring-meadow-200">
                     Khối {profile.identity.grade_level}
                   </span>
+                  {profile.is_in_focus_mode && (
+                    <span
+                      className="inline-flex items-center gap-1 rounded-full bg-[#1B3142] px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-200 shadow-sm"
+                      title="Bạn học đang bật Chế độ Tập trung — lời mời sẽ được lưu im lặng trong hộp thư"
+                    >
+                      🎯 Đang tập trung
+                    </span>
+                  )}
                   {profile.identity.enrollment_mode === 'SCHOOL' &&
                   profile.identity.school_verify_status === 'VERIFIED' ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-800 ring-1 ring-emerald-300">
