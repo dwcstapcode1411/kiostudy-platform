@@ -5,6 +5,7 @@ import { ensureSocialAndMentorSchema } from './socialMentorSchema';
 import { ensureAuthOAuthSchema } from './authOAuthSchema';
 import { ensureStudyRoomProSchema } from './studyRoomProSchema';
 import { ensureExamMediaAndPrivateRoomSchema } from './examMediaAndPrivateRoomSchema';
+import { ensureTeamArenaAndBillingSchema } from './teamArenaAndBillingSchema';
 
 dotenv.config();
 
@@ -711,6 +712,9 @@ export async function ensureProductionSchema(): Promise<void> {
 
   // 13. Phân hệ AI Quét đề nâng cao (ai_scan_logs), Ảnh câu hỏi (question_media) & Phòng riêng tư (study_room_invites)
   await ensureExamMediaAndPrivateRoomSchema(pool);
+
+  // 14. Phân hệ Đấu trường Team (1v1/3v3/5v5) & Trung tâm Gói cước + Đề xuất nhờ Phụ huynh duyệt (upgrade_requests)
+  await ensureTeamArenaAndBillingSchema(pool);
 }
 
 export async function checkDbConnection(): Promise<{

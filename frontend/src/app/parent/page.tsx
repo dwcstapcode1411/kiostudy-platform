@@ -24,6 +24,7 @@ import { apiFetch, ApiError, formatVnd } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import RichContent from '@/components/RichContent';
 import RoleGuard from '@/components/RoleGuard';
+import PlanStatusBadge from '@/components/billing/PlanStatusBadge';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/components/ui/ToastProvider';
 import ConfirmModal from '@/components/ui/ConfirmModal';
@@ -128,6 +129,20 @@ interface JournalParentDigest {
   shared_at: string;
 }
 
+interface ParentUpgradeRequest {
+  id: number;
+  student_id: number;
+  student_name: string;
+  plan_code: string;
+  plan_name: string;
+  monthly_price: number;
+  max_seats: number;
+  billing_cycle: 'MONTHLY' | 'SEMESTER';
+  note: string | null;
+  status: 'PENDING' | 'APPROVED' | 'DECLINED' | 'CANCELLED';
+  created_at: string;
+}
+
 const TX_TYPE_LABEL: Record<string, { label: string; cls: string }> = {
   SUBSCRIPTION: { label: 'Gói dịch vụ', cls: 'bg-indigo-100 text-indigo-800' },
   ESCROW_DEPOSIT: { label: 'Ký quỹ Hợp đồng', cls: 'bg-emerald-100 text-emerald-800' },
@@ -163,6 +178,8 @@ function ParentPortalContent() {
 
   const [transactions, setTransactions] = useState<BillingTx[]>([]);
   const [txSummary, setTxSummary] = useState({ total_count: 0, total_subscription: 0, total_escrow: 0 });
+  const [upgradeRequests, setUpgradeRequests] = useState<ParentUpgradeRequest[]>([]);
+  const [respondingReqId, setRespondingReqId] = useState<number | null>(null);
   const [digests, setDigests] = useState<JournalParentDigest[]>([]);
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
   const [replyReactions, setReplyReactions] = useState<Record<number, 'HEART' | 'PROUD' | 'CLAP'>>({});
@@ -183,7 +200,7 @@ function ParentPortalContent() {
   const loadData = useCallback(async () => {
     if (!user) return;
     try {
-      const [repRes, txRes, digestRes] = await Promise.all([
+      const [repRes, txRes, digestRes, billingOv] = await Promise.all([
         apiFetch<{ children: ChildReportBundle[] }>('/api/parent/reports'),
         apiFetch<{
           transactions: BillingTx[];
@@ -194,11 +211,15 @@ function ParentPortalContent() {
               digests: [] as JournalParentDigest[],
             }))
           : Promise.resolve({ digests: [] as JournalParentDigest[] }),
+        apiFetch<{ upgrade_requests?: ParentUpgradeRequest[] }>('/api/billing/overview').catch(
+          () => ({ upgrade_requests: [] as ParentUpgradeRequest[] })
+        ),
       ]);
       const list = repRes.children || [];
       setChildren(list);
       setTransactions(txRes.transactions || []);
       setDigests(digestRes.digests || []);
+      setUpgradeRequests(billingOv.upgrade_requests || []);
       if (txRes.summary) setTxSummary(txRes.summary);
       if (list.length > 0 && !selectedStudentId) {
         setSelectedStudentId(list[0].student.student_id);
@@ -209,6 +230,22 @@ function ParentPortalContent() {
       setLoading(false);
     }
   }, [user, selectedStudentId, toast]);
+
+  async function handleRespondUpgradeRequest(reqId: number, action: 'APPROVE' | 'DECLINE') {
+    setRespondingReqId(reqId);
+    try {
+      const res = await apiFetch<{ message: string }>(
+        `/api/billing/upgrade-requests/${reqId}/respond`,
+        { method: 'PATCH', body: { action } }
+      );
+      toast.success(res.message);
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể xử lý đề xuất nâng cấp.');
+    } finally {
+      setRespondingReqId(null);
+    }
+  }
 
   useEffect(() => {
     void loadData();
@@ -378,10 +415,11 @@ function ParentPortalContent() {
                 {c.student.full_name} (Lớp {c.student.grade_level})
               </button>
             ))}
-            <Link href="/billing/combo" className="kio-btn-wood py-2 text-xs">
+            <Link href="/billing?tab=combo" className="kio-btn-wood py-2 text-xs">
               <Sparkles className="h-3.5 w-3.5 text-[#D97706]" />
-              <span>Combo Kết nối tri thức (5 tài khoản)</span>
+              <span>Trung tâm Gói cước &amp; Combo 5 HS</span>
             </Link>
+            <PlanStatusBadge size="sm" />
           </div>
           {activeChild && (
             <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
@@ -424,6 +462,95 @@ function ParentPortalContent() {
           </div>
         </form>
       </section>
+
+      {/* Banner Đề xuất nâng cấp gói từ con (1-tap Approve / Decline) */}
+      {upgradeRequests.some((r) => r.status === 'PENDING') && (
+        <section className="no-print space-y-3 rounded-3xl border-2 border-amber-300 bg-gradient-to-r from-[#FFFBEB] via-[#FEF3C7]/70 to-white p-5 shadow-kio-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-500 text-white shadow-sm">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-sm font-extrabold text-amber-950 sm:text-base">
+                  Đề xuất nâng cấp gói học tập từ con (
+                  {upgradeRequests.filter((r) => r.status === 'PENDING').length})
+                </h2>
+                <p className="text-xs font-medium text-amber-900/80">
+                  Duyệt 1 chạm để kích hoạt gói ngay lập tức và lưu biên lai điện tử cho con.
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/billing?tab=combo"
+              className="text-xs font-extrabold text-indigo-700 underline hover:text-indigo-900"
+            >
+              Xem toàn bộ bảng giá &amp; Combo →
+            </Link>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            {upgradeRequests
+              .filter((r) => r.status === 'PENDING')
+              .map((req) => {
+                const cycleMonths = req.billing_cycle === 'SEMESTER' ? 5 : 1;
+                const estimatedTotal =
+                  req.billing_cycle === 'SEMESTER'
+                    ? Math.round(req.monthly_price * 5 * 0.85)
+                    : req.monthly_price;
+                return (
+                  <div
+                    key={req.id}
+                    className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-200 bg-white p-4 shadow-sm"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-extrabold text-slate-900">
+                          {req.student_name}
+                        </span>
+                        <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-[11px] font-extrabold text-indigo-800">
+                          {req.plan_name} · {cycleMonths === 5 ? 'Học kỳ (5 tháng)' : '1 tháng'}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs font-bold text-slate-700">
+                        Chi phí dự kiến:{' '}
+                        <span className="text-emerald-700">{formatVnd(estimatedTotal)}</span>
+                        {req.max_seats > 1 ? ` (${req.max_seats} tài khoản học sinh)` : ''}
+                      </p>
+                      {req.note && (
+                        <p className="mt-1.5 rounded-xl bg-slate-50 px-3 py-2 text-xs italic text-slate-600">
+                          “{req.note}”
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={respondingReqId === req.id}
+                        onClick={() => void handleRespondUpgradeRequest(req.id, 'APPROVE')}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>
+                          {respondingReqId === req.id ? 'Đang xử lý...' : 'Duyệt & Kích hoạt ngay'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={respondingReqId === req.id}
+                        onClick={() => void handleRespondUpgradeRequest(req.id, 'DECLINE')}
+                        className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
+                      >
+                        Để sau
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        </section>
+      )}
 
       {/* Tabs + Print Button */}
       <div className="no-print flex flex-wrap items-center justify-between gap-3">

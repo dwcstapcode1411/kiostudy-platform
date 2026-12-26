@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Award,
   BarChart3,
@@ -165,12 +166,14 @@ export default function StudentProfileModal({
   onClose,
 }: StudentProfileModalProps) {
   const { user, avatarItems } = useAuth();
+  const router = useRouter();
   const toast = useToast();
 
   const [profile, setProfile] = useState<StudentProfileData | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [sendingKudos, setSendingKudos] = useState<KudosType | null>(null);
   const [socialBusy, setSocialBusy] = useState<boolean>(false);
+  const [duelBusy, setDuelBusy] = useState<boolean>(false);
   const [menuOpen, setMenuOpen] = useState<boolean>(false);
 
   const loadProfile = useCallback(async () => {
@@ -334,6 +337,32 @@ export default function StudentProfileModal({
       toast.error(err instanceof ApiError ? err.message : 'Không thể chặn tài khoản này.');
     } finally {
       setSocialBusy(false);
+    }
+  }
+
+  async function handleQuickDuel() {
+    if (!studentId || !profile) return;
+    if (user?.role !== 'STUDENT') {
+      if (onClose) onClose();
+      router.push('/arena');
+      return;
+    }
+    setDuelBusy(true);
+    try {
+      const res = await apiFetch<{
+        message: string;
+        arena: { room_code: string };
+      }>('/api/arena/duel/invite', {
+        method: 'POST',
+        body: { opponent_id: studentId },
+      });
+      toast.success(res.message || 'Đã gửi lời mời thách đấu 1v1!');
+      if (mode === 'modal' && onClose) onClose();
+      router.push(`/arena/${res.arena.room_code}`);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể tạo phòng thách đấu 1v1.');
+    } finally {
+      setDuelBusy(false);
     }
   }
 
@@ -583,13 +612,19 @@ export default function StudentProfileModal({
                 >
                   <Users className="h-4 w-4 shrink-0" /> Mời học nhóm Pomodoro
                 </Link>
-                <Link
-                  href="/arena"
-                  onClick={onClose}
-                  className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl border border-amber-300 bg-white px-4 py-2 text-xs font-extrabold text-slate-900 shadow-sm transition hover:bg-amber-50"
+                <button
+                  type="button"
+                  disabled={duelBusy}
+                  onClick={() => void handleQuickDuel()}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl border border-amber-300 bg-white px-4 py-2 text-xs font-extrabold text-slate-900 shadow-sm transition hover:bg-amber-50 disabled:opacity-60"
                 >
-                  <Swords className="h-4 w-4 shrink-0 text-amber-600" /> Thách đấu Quiz
-                </Link>
+                  {duelBusy ? (
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-600" />
+                  ) : (
+                    <Swords className="h-4 w-4 shrink-0 text-amber-600" />
+                  )}
+                  <span>{duelBusy ? 'Đang mở phòng 1v1...' : 'Thách đấu 1v1'}</span>
+                </button>
               </div>
             )}
           </div>

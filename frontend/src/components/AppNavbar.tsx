@@ -31,6 +31,7 @@ import {
 import { getRoleHomePath, useAuth, type RoleCode } from '@/contexts/AuthContext';
 import AvatarSvg from './AvatarSvg';
 import NotificationBell from './NotificationBell';
+import PlanStatusBadge from './billing/PlanStatusBadge';
 
 interface NavLinkItem {
   href: string;
@@ -176,6 +177,8 @@ export default function AppNavbar() {
         <div className="flex shrink-0 items-center gap-2">
           {user ? (
             <>
+              <PlanStatusBadge size="sm" className="hidden lg:inline-flex" />
+
               {user.role === 'STUDENT' && user.student_profile && (
                 <div className="hidden items-center gap-1.5 xl:flex">
                   <span
@@ -232,14 +235,9 @@ export default function AppNavbar() {
                         {user.full_name}
                       </div>
                       <div className="truncate text-[11px] text-slate-500">{user.email}</div>
-                      {user.subscription && (
-                        <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-700">
-                          <Sparkles className="h-3 w-3" />
-                          {user.subscription.source === 'COMBO'
-                            ? `${user.subscription.effective_tier || 'PLUS'} (Combo nhóm)`
-                            : user.subscription.plan_name}
-                        </span>
-                      )}
+                      <div className="mt-2">
+                        <PlanStatusBadge size="sm" onClick={() => setMenuOpen(false)} />
+                      </div>
                     </div>
 
                     <div className="space-y-0.5 py-1">
@@ -283,12 +281,12 @@ export default function AppNavbar() {
 
                       {(user.role === 'STUDENT' || user.role === 'PARENT') && (
                         <Link
-                          href="/billing/combo"
+                          href="/billing"
                           onClick={() => setMenuOpen(false)}
                           className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-indigo-50 hover:text-indigo-700"
                         >
-                          <Users className="h-4 w-4 text-sky-600" />
-                          <span>Gói Combo 5 tài khoản</span>
+                          <Sparkles className="h-4 w-4 text-amber-500" />
+                          <span>Trung tâm Gói &amp; Combo 5 HS</span>
                         </Link>
                       )}
 
@@ -354,16 +352,21 @@ export default function AppNavbar() {
       {/* Mobile Dropdown — Chỉ hiển thị khi đã đăng nhập */}
       {user && links.length > 0 && mobileOpen && (
         <div className="animate-fade-in-up border-t border-slate-200/80 bg-white/95 px-4 py-3 backdrop-blur-xl md:hidden">
-          {user?.role === 'STUDENT' && user.student_profile && (
-            <div className="mb-2.5 flex items-center gap-2 rounded-2xl bg-slate-50 px-3 py-2">
-              <span className="kio-num inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-800">
-                <Flame className="h-3.5 w-3.5 text-amber-500" />
-                {user.student_profile.streak_days} ngày
-              </span>
-              <span className="kio-num inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-extrabold text-indigo-700">
-                <Trophy className="h-3.5 w-3.5 text-indigo-600" />
-                {user.student_profile.xp_points.toLocaleString('vi-VN')} XP
-              </span>
+          {user && (
+            <div className="mb-2.5 flex flex-wrap items-center gap-2 rounded-2xl bg-slate-50 px-3 py-2">
+              <PlanStatusBadge size="sm" onClick={() => setMobileOpen(false)} />
+              {user.role === 'STUDENT' && user.student_profile && (
+                <>
+                  <span className="kio-num inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-800">
+                    <Flame className="h-3.5 w-3.5 text-amber-500" />
+                    {user.student_profile.streak_days} ngày
+                  </span>
+                  <span className="kio-num inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-extrabold text-indigo-700">
+                    <Trophy className="h-3.5 w-3.5 text-indigo-600" />
+                    {user.student_profile.xp_points.toLocaleString('vi-VN')} XP
+                  </span>
+                </>
+              )}
             </div>
           )}
 

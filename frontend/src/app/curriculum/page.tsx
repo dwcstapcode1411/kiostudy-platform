@@ -24,6 +24,8 @@ import RoleGuard from '@/components/RoleGuard';
 import RichContent from '@/components/RichContent';
 import AiExamScannerModal from '@/components/curriculum/AiExamScannerModal';
 import ExamEditorModal from '@/components/curriculum/ExamEditorModal';
+import PlanStatusBadge from '@/components/billing/PlanStatusBadge';
+import UpgradePromptModal from '@/components/billing/UpgradePromptModal';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import {
@@ -97,6 +99,10 @@ function CurriculumContent() {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [editorExamId, setEditorExamId] = useState<number | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [upgradePrompt, setUpgradePrompt] = useState<{ open: boolean; tier: 'PLUS' | 'PRO' }>({
+    open: false,
+    tier: 'PLUS',
+  });
 
   const loadData = useCallback(async () => {
     try {
@@ -178,9 +184,12 @@ function CurriculumContent() {
           <div className="flex items-center gap-4">
             <WildlifeMascot animal="elephant" size={78} className="hidden sm:block" />
             <div>
-              <WoodenSignBadge icon={<Sparkles className="h-3.5 w-3.5" />}>
-                CHƯƠNG TRÌNH GDPT 2018 · LỚP 6–12
-              </WoodenSignBadge>
+              <div className="flex flex-wrap items-center gap-2">
+                <WoodenSignBadge icon={<Sparkles className="h-3.5 w-3.5" />}>
+                  CHƯƠNG TRÌNH GDPT 2018 · LỚP 6–12
+                </WoodenSignBadge>
+                <PlanStatusBadge size="sm" />
+              </div>
               <h1 className="kio-title-sticker-ocean mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
                 Kho Học Liệu &amp; Phòng Luyện Thi Chuẩn
               </h1>
@@ -434,13 +443,19 @@ function CurriculumContent() {
 
                   <div className="mt-4 flex flex-wrap items-center gap-2">
                     {exam.locked ? (
-                      <Link
-                        href="/#pricing"
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-amber-100 px-4 py-2 text-xs font-extrabold text-amber-900 hover:bg-amber-200"
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setUpgradePrompt({
+                            open: true,
+                            tier: exam.min_plan_tier === 'PRO' ? 'PRO' : 'PLUS',
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-amber-100 px-4 py-2 text-xs font-extrabold text-amber-900 transition hover:bg-amber-200"
                       >
                         <Lock className="h-3.5 w-3.5" />
                         <span>Nâng cấp gói {exam.min_plan_tier} để mở khóa</span>
-                      </Link>
+                      </button>
                     ) : (
                       <Link
                         href={`/curriculum/exams/${exam.id}`}
@@ -531,6 +546,14 @@ function CurriculumContent() {
         isAdminOrSchool={user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN'}
         onClose={() => setEditorOpen(false)}
         onSaved={() => void loadData()}
+      />
+
+      <UpgradePromptModal
+        open={upgradePrompt.open}
+        title={`Mở khóa đề luyện thi chuẩn ${upgradePrompt.tier}`}
+        description={`Đề thi này thuộc kho luyện tập ${upgradePrompt.tier}. Nâng cấp gói cá nhân, tham gia Combo 5 tài khoản hoặc gửi đề xuất để Phụ huynh duyệt nhanh chỉ với 1 chạm.`}
+        suggestedPlanCode={upgradePrompt.tier}
+        onClose={() => setUpgradePrompt((prev) => ({ ...prev, open: false }))}
       />
     </main>
   );

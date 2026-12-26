@@ -30,6 +30,7 @@ import RichContent from '@/components/RichContent';
 import RoleGuard from '@/components/RoleGuard';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import RankBadge, { type ArenaRankInfo } from '@/components/arena/RankBadge';
+import PlanStatusBadge from '@/components/billing/PlanStatusBadge';
 import {
   MeadowHeroBackdrop,
   WildlifeMascot,
@@ -271,6 +272,7 @@ function StudentDashboardContent() {
                 <WoodenSignBadge>
                   Khối lớp {summary?.student_profile?.grade_level || user.student_profile?.grade_level || 10}
                 </WoodenSignBadge>
+                <PlanStatusBadge size="sm" />
                 {(summary?.arena_rank || user.student_profile?.arena_rank) && (
                   <Link href="/arena?tab=leaderboard" title="Xem Bảng xếp hạng Đấu trường">
                     <RankBadge

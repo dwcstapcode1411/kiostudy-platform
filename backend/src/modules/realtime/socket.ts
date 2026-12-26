@@ -147,6 +147,18 @@ interface StudyRoomRuntimeState {
   members: Map<number, StudyRoomMemberRuntime>;
 }
 
+export type ArenaMatchFormat = 'FFA' | 'TEAM_1V1' | 'TEAM_3V3' | 'TEAM_5V5';
+export type ArenaTeamSide = 'A' | 'B';
+export type ArenaTeamSkillCode = 'FIFTY_FIFTY' | 'SHIELD_STREAK';
+export type ArenaTeamPingCode = 'GO_TEAM' | 'READ_CAREFULLY' | 'NICE_PLAY' | 'FOCUS';
+
+const TEAM_PING_LABELS: Record<ArenaTeamPingCode, string> = {
+  GO_TEAM: 'Cố lên cả đội!',
+  READ_CAREFULLY: 'Đọc kỹ đề nhé!',
+  NICE_PLAY: 'Quá đỉnh!',
+  FOCUS: 'Tập trung câu tiếp theo!',
+};
+
 interface ArenaQuestion {
   id: number;
   question_type: string;
@@ -158,19 +170,51 @@ interface ArenaQuestion {
   media?: QuestionMediaMeta[];
 }
 
+interface ArenaPlayerAnswerLog {
+  isCorrect: boolean;
+  pointsAwarded: number;
+  responseMs: number;
+}
+
 interface ArenaPlayerState {
   userId: number;
   fullName: string;
+  socketId: string;
+  connected: boolean;
+  teamSide: ArenaTeamSide | null;
+  arenaPoints: number;
+  avatarJson: Record<string, number> | null;
+  schoolId: number | null;
+  schoolVerified: boolean;
   score: number;
   correctCount: number;
   streak: number;
   maxStreak: number;
-  answeredQuestions: Record<number, boolean>;
+  totalResponseMs: number;
+  answeredQuestions: Record<number, ArenaPlayerAnswerLog>;
+  lastPingAt: number;
+}
+
+interface ArenaTeamRuntime {
+  side: ArenaTeamSide;
+  name: string;
+  score: number;
+  comboCount: number;
+  usedSkills: {
+    FIFTY_FIFTY: boolean;
+    SHIELD_STREAK: boolean;
+  };
+  activeShieldQuestionIndex: number | null;
+  eliminatedOptionsByQ: Record<number, string[]>;
 }
 
 interface ArenaRuntimeState {
   arenaId: number;
+  hostId: number;
   roomCode: string;
+  matchFormat: ArenaMatchFormat;
+  maxPlayers: number;
+  isRanked: boolean;
   status: 'WAITING' | 'LIVE' | 'INTERMISSION' | 'FINISHED';
   currentQuestionIndex: number;
   questionStartedAt: number;
@@ -178,6 +222,30 @@ interface ArenaRuntimeState {
   questionDurationSec: number;
   questions: ArenaQuestion[];
   players: Record<string, ArenaPlayerState>;
+  teams: {
+    A: ArenaTeamRuntime;
+    B: ArenaTeamRuntime;
+  };
+  scoredQuestions: Record<number, boolean>;
+}
+
+const arenaRuntimeCache = new Map<string, ArenaRuntimeState>();
+
+export function getLiveArenaRoomCounts(roomCode: string): {
+  current_players: number;
+  team_a_count: number;
+  team_b_count: number;
+} {
+  const st = arenaRuntimeCache.get(roomCode.toUpperCase());
+  if (!st) return { current_players: 0, team_a_count: 0, team_b_count: 0 };
+  const activePlayers = Object.values(st.players).filter((p) => p.connected || st.status !== 'WAITING');
+  let a = 0;
+  let b = 0;
+  for (const p of activePlayers) {
+    if (p.teamSide === 'A') a += 1;
+    else if (p.teamSide === 'B') b += 1;
+  }
+  return { current_players: activePlayers.length, team_a_count: a, team_b_count: b };
 }
 
 function normalizeAnswer(val: string | undefined | null): string {
@@ -517,7 +585,6 @@ export function initRealtimeServer(server: HttpServer): {
 } {
   const store = new HybridStateStore();
   const arenaTimers = new Map<string, NodeJS.Timeout>();
-  const arenaRuntimeCache = new Map<string, ArenaRuntimeState>();
 
   const io = new SocketIOServer(server, {
     cors: {
@@ -1790,7 +1857,7 @@ export function initRealtimeServer(server: HttpServer): {
   });
 
   // ==========================================================================
-  // NAMESPACE 2: /quiz-arena (Multiplayer + Solo Practice + 3s Intermission Summary)
+  // NAMESPACE 2: /quiz-arena (FFA + Đấu trường Team 1v1 / 3v3 / 5v5 + Anti-AFK + Anti Win-trading)
   // ==========================================================================
   const quizArenaNs = io.of('/quiz-arena');
   quizArenaNs.use(requireSocketJwt);
@@ -1803,37 +1870,252 @@ export function initRealtimeServer(server: HttpServer): {
     }
   }
 
+  function normalizeMatchFormat(raw: unknown): ArenaMatchFormat {
+    const v = String(raw || 'FFA').toUpperCase();
+    if (v === 'TEAM_1V1' || v === 'TEAM_3V3' || v === 'TEAM_5V5') return v;
+    return 'FFA';
+  }
+
+  function defaultMaxPlayersForFormat(fmt: ArenaMatchFormat): number {
+    if (fmt === 'TEAM_1V1') return 2;
+    if (fmt === 'TEAM_3V3') return 6;
+    if (fmt === 'TEAM_5V5') return 10;
+    return 30;
+  }
+
+  function serializeTeams(state: ArenaRuntimeState) {
+    const allPlayers = Object.values(state.players);
+    const buildSide = (side: ArenaTeamSide) => {
+      const team = state.teams[side];
+      const members = allPlayers.filter((p) => p.teamSide === side);
+      const connectedCount = members.filter((p) => p.connected).length;
+      return {
+        side,
+        name: team.name,
+        score: team.score,
+        comboCount: team.comboCount,
+        memberCount: members.length,
+        connectedCount,
+        usedSkills: { ...team.usedSkills },
+        shieldActiveOnCurrentQ:
+          state.status === 'LIVE' && team.activeShieldQuestionIndex === state.currentQuestionIndex,
+      };
+    };
+    return {
+      A: buildSide('A'),
+      B: buildSide('B'),
+    };
+  }
+
   function buildLeaderboard(state: ArenaRuntimeState) {
+    const totalQ = Math.max(1, state.questions.length);
     return Object.values(state.players)
-      .sort((a, b) => b.score - a.score || b.correctCount - a.correctCount)
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          b.correctCount - a.correctCount ||
+          a.totalResponseMs - b.totalResponseMs
+      )
       .map((p, idx) => ({
         rank: idx + 1,
         userId: p.userId,
         fullName: p.fullName,
+        teamSide: p.teamSide,
+        connected: p.connected,
+        arenaPoints: p.arenaPoints,
+        avatar_json: p.avatarJson,
+        tier: getArenaRankInfo(p.arenaPoints).tier,
         score: p.score,
         correctCount: p.correctCount,
+        accuracyPct:
+          state.questions.length > 0 ? Math.round((p.correctCount / totalQ) * 100) : 0,
         streak: p.streak,
         maxStreak: p.maxStreak,
       }));
+  }
+
+  function emitArenaLeaderboard(roomCode: string, state: ArenaRuntimeState) {
+    const leaderboard = buildLeaderboard(state);
+    quizArenaNs.to(roomCode).emit('arena:leaderboard', {
+      roomCode,
+      hostId: state.hostId,
+      matchFormat: state.matchFormat,
+      maxPlayers: state.maxPlayers,
+      isRanked: state.isRanked,
+      status: state.status,
+      teams: serializeTeams(state),
+      leaderboard,
+    });
+  }
+
+  function pickTeamMvp(players: ArenaPlayerState[]): ArenaPlayerState | null {
+    if (players.length === 0) return null;
+    const sorted = [...players].sort(
+      (a, b) =>
+        b.score - a.score ||
+        b.correctCount - a.correctCount ||
+        a.totalResponseMs - b.totalResponseMs
+    );
+    return sorted[0] || null;
+  }
+
+  function tallyQuestionTeamScores(
+    roomCode: string,
+    state: ArenaRuntimeState,
+    questionId: number
+  ): {
+    A: { delta: number; combo: boolean; activeCount: number };
+    B: { delta: number; combo: boolean; activeCount: number };
+  } | null {
+    if (state.matchFormat === 'FFA') return null;
+    if (state.scoredQuestions[questionId]) return null;
+    state.scoredQuestions[questionId] = true;
+
+    const result: {
+      A: { delta: number; combo: boolean; activeCount: number };
+      B: { delta: number; combo: boolean; activeCount: number };
+    } = {
+      A: { delta: 0, combo: false, activeCount: 0 },
+      B: { delta: 0, combo: false, activeCount: 0 },
+    };
+
+    for (const side of ['A', 'B'] as ArenaTeamSide[]) {
+      const team = state.teams[side];
+      const sidePlayers = Object.values(state.players).filter((p) => p.teamSide === side);
+      // Chống AFK: chỉ tính mẫu số trên những thành viên đang kết nối (hoặc đã kịp trả lời câu này)
+      const activeTeammates = sidePlayers.filter(
+        (p) => p.connected || Boolean(p.answeredQuestions[questionId])
+      );
+      if (activeTeammates.length === 0) {
+        result[side] = { delta: 0, combo: false, activeCount: 0 };
+        continue;
+      }
+
+      let sumPts = 0;
+      let allCorrect = true;
+      for (const p of activeTeammates) {
+        const ans = p.answeredQuestions[questionId];
+        if (ans && ans.isCorrect) {
+          sumPts += ans.pointsAwarded;
+        } else {
+          allCorrect = false;
+        }
+      }
+
+      const avgRaw = sumPts / activeTeammates.length;
+      const isCombo = activeTeammates.length >= 2 && allCorrect && sumPts > 0;
+      const delta = Math.round(isCombo ? avgRaw * 1.5 : avgRaw);
+
+      team.score += delta;
+      if (isCombo) {
+        team.comboCount += 1;
+        quizArenaNs.to(roomCode).emit('arena:team_combo', {
+          roomCode,
+          teamSide: side,
+          teamName: team.name,
+          multiplier: 1.5,
+          pointsAdded: delta,
+          questionId,
+        });
+      }
+
+      result[side] = { delta, combo: isCombo, activeCount: activeTeammates.length };
+    }
+
+    return result;
   }
 
   async function finalizeArena(roomCode: string) {
     clearArenaTimer(roomCode);
     const state = arenaRuntimeCache.get(roomCode);
     if (!state || state.status === 'FINISHED') return;
-    state.status = 'FINISHED';
 
+    // Đảm bảo câu cuối cùng đã được cộng điểm bình quân đội (nếu finish trực tiếp)
+    const lastQ = state.questions[state.currentQuestionIndex];
+    if (lastQ && state.matchFormat !== 'FFA') {
+      tallyQuestionTeamScores(roomCode, state, lastQ.id);
+    }
+
+    state.status = 'FINISHED';
+    const isTeamMode = state.matchFormat !== 'FFA';
+    const totalQuestions = Math.max(1, state.questions.length);
     const baseLeaderboard = buildLeaderboard(state);
+
+    let winnerTeam: 'A' | 'B' | 'DRAW' | null = null;
+    let mvpA: ArenaPlayerState | null = null;
+    let mvpB: ArenaPlayerState | null = null;
+    let rankedPointsCapped = false;
+    let interSchoolBonusApplied = false;
+    let interSchoolBonusSchoolId: number | null = null;
+
+    if (isTeamMode) {
+      const scoreA = state.teams.A.score;
+      const scoreB = state.teams.B.score;
+      winnerTeam = scoreA > scoreB ? 'A' : scoreB > scoreA ? 'B' : 'DRAW';
+
+      const allPlayers = Object.values(state.players);
+      mvpA = pickTeamMvp(allPlayers.filter((p) => p.teamSide === 'A'));
+      mvpB = pickTeamMvp(allPlayers.filter((p) => p.teamSide === 'B'));
+
+      // Chống cày Rank ảo 1v1 (Anti Win-trading): cặp 2 học sinh đấu ranked 1v1 >= 2 trận trong ngày -> chặn bơm thêm arena_points
+      if (state.matchFormat === 'TEAM_1V1' && state.isRanked) {
+        const realIds = allPlayers.map((p) => p.userId).filter((id) => id > 0);
+        if (realIds.length === 2) {
+          try {
+            const [pairRows] = await pool.query<RowDataPacket[]>(
+              `SELECT COUNT(DISTINCT a1.arena_id) AS pair_matches_today
+               FROM quiz_attempts a1
+               INNER JOIN quiz_attempts a2
+                 ON a1.arena_id = a2.arena_id AND a2.student_id = ?
+               INNER JOIN quiz_arenas qa ON qa.id = a1.arena_id
+               WHERE a1.student_id = ?
+                 AND qa.match_format = 'TEAM_1V1'
+                 AND qa.is_ranked = TRUE
+                 AND qa.id <> ?
+                 AND DATE(a1.completed_at) = CURDATE()`,
+              [realIds[1], realIds[0], state.arenaId]
+            );
+            if (Number(pairRows[0]?.pair_matches_today || 0) >= 2) {
+              rankedPointsCapped = true;
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      // Thưởng Liên trường cho 5v5 nếu đội thắng có >= 3 thành viên cùng 1 trường đã VERIFIED
+      if (state.matchFormat === 'TEAM_5V5' && (winnerTeam === 'A' || winnerTeam === 'B')) {
+        const winners = allPlayers.filter((p) => p.teamSide === winnerTeam);
+        const schoolCounter = new Map<number, number>();
+        for (const w of winners) {
+          if (w.schoolVerified && w.schoolId) {
+            schoolCounter.set(w.schoolId, (schoolCounter.get(w.schoolId) || 0) + 1);
+          }
+        }
+        for (const [schId, cnt] of schoolCounter.entries()) {
+          if (cnt >= 3) {
+            interSchoolBonusApplied = true;
+            interSchoolBonusSchoolId = schId;
+            break;
+          }
+        }
+      }
+    }
 
     const enrichedLeaderboard: Array<{
       rank: number;
       userId: number;
       fullName: string;
+      teamSide: ArenaTeamSide | null;
+      isMvp: boolean;
+      accuracyPct: number;
       score: number;
       correctCount: number;
       streak: number;
       maxStreak: number;
       xpEarned: number;
+      arenaPointsAdded: number;
       avatar_json: Record<string, number> | null;
       total_arena_points: number;
       old_tier: ReturnType<typeof getArenaRankInfo>['tier'];
@@ -1846,24 +2128,86 @@ export function initRealtimeServer(server: HttpServer): {
     }> = [];
 
     try {
-      await pool.query(`UPDATE quiz_arenas SET status = 'FINISHED' WHERE id = ?`, [
-        state.arenaId,
-      ]);
+      await pool.query(
+        `UPDATE quiz_arenas
+         SET status = 'FINISHED',
+             winner_team = ?,
+             team_a_score = ?,
+             team_b_score = ?,
+             inter_school_bonus_applied = ?
+         WHERE id = ?`,
+        [
+          winnerTeam,
+          isTeamMode ? state.teams.A.score : 0,
+          isTeamMode ? state.teams.B.score : 0,
+          interSchoolBonusApplied,
+          state.arenaId,
+        ]
+      );
 
       for (const entry of baseLeaderboard) {
-        const xpEarned = 30 + entry.correctCount * 15 + (entry.rank === 1 ? 50 : 0);
-        let avatarJson: Record<string, number> | null = null;
-        let oldPoints = 0;
-        let newPoints = entry.score;
+        const runtimePlayer = Object.values(state.players).find(
+          (p) => p.userId === entry.userId && p.fullName === entry.fullName
+        );
+        const accuracyPct = Math.min(
+          100,
+          Math.max(0, Math.round((entry.correctCount / totalQuestions) * 100))
+        );
+        const isMvp =
+          isTeamMode &&
+          ((mvpA !== null && mvpA.userId === entry.userId && mvpA.teamSide === entry.teamSide) ||
+            (mvpB !== null && mvpB.userId === entry.userId && mvpB.teamSide === entry.teamSide));
+
+        const wonTeam = isTeamMode && winnerTeam !== null && winnerTeam !== 'DRAW' && entry.teamSide === winnerTeam;
+        const drawTeam = isTeamMode && winnerTeam === 'DRAW';
+
+        let xpEarned = 30 + entry.correctCount * 15 + (entry.rank === 1 ? 50 : 0);
+        let arenaPointsAdded = entry.score;
+
+        if (isTeamMode) {
+          xpEarned =
+            30 +
+            entry.correctCount * 15 +
+            (wonTeam ? 40 : drawTeam ? 20 : 10) +
+            (isMvp ? 30 : 0);
+
+          if (!state.isRanked || rankedPointsCapped) {
+            arenaPointsAdded = 0;
+          } else {
+            const basePts = wonTeam
+              ? state.matchFormat === 'TEAM_1V1'
+                ? 40
+                : 45
+              : drawTeam
+                ? 20
+                : 10;
+            const mvpBonusPts = isMvp ? 20 : 0;
+            const interSchoolPts =
+              interSchoolBonusApplied &&
+              wonTeam &&
+              runtimePlayer?.schoolVerified &&
+              runtimePlayer.schoolId === interSchoolBonusSchoolId
+                ? 25
+                : 0;
+            arenaPointsAdded = basePts + mvpBonusPts + interSchoolPts;
+          }
+        }
+
+        let avatarJson: Record<string, number> | null = runtimePlayer?.avatarJson || null;
+        let oldPoints = runtimePlayer?.arenaPoints || 0;
+        let newPoints = oldPoints + arenaPointsAdded;
 
         if (entry.userId > 0) {
           await pool.query(
             `INSERT INTO quiz_attempts
-              (arena_id, student_id, score, correct_count, max_streak, rank_position, xp_earned, completed_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, NOW())`,
+              (arena_id, student_id, team_side, is_mvp, accuracy_pct, score, correct_count, max_streak, rank_position, xp_earned, completed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
             [
               state.arenaId,
               entry.userId,
+              entry.teamSide,
+              isMvp,
+              accuracyPct,
               entry.score,
               entry.correctCount,
               entry.maxStreak,
@@ -1879,26 +2223,17 @@ export function initRealtimeServer(server: HttpServer): {
           );
           if (spRows.length > 0) {
             oldPoints = Number(spRows[0].arena_points || 0);
-            if (spRows[0].avatar_json && typeof spRows[0].avatar_json === 'object') {
-              avatarJson = spRows[0].avatar_json as Record<string, number>;
-            } else if (typeof spRows[0].avatar_json === 'string') {
-              try {
-                avatarJson = JSON.parse(spRows[0].avatar_json) as Record<string, number>;
-              } catch {
-                avatarJson = null;
-              }
-            }
-
-            const winInc = entry.rank === 1 ? 1 : 0;
+            avatarJson = parseAvatarJson(spRows[0].avatar_json);
+            const winInc = isTeamMode ? (wonTeam ? 1 : 0) : entry.rank === 1 ? 1 : 0;
             await pool.query(
               `UPDATE student_profiles
                SET arena_points = arena_points + ?,
                    arena_matches = arena_matches + 1,
                    arena_wins = arena_wins + ?
                WHERE user_id = ?`,
-              [entry.score, winInc, entry.userId]
+              [arenaPointsAdded, winInc, entry.userId]
             );
-            newPoints = oldPoints + entry.score;
+            newPoints = oldPoints + arenaPointsAdded;
           }
         }
 
@@ -1906,12 +2241,17 @@ export function initRealtimeServer(server: HttpServer): {
         const newRankInfo = getArenaRankInfo(newPoints);
         const rankedUp = newRankInfo.tier.order > oldRankInfo.tier.order;
 
+        // Đồng bộ Co-op Bonus XP +25%: chế độ Team yêu cầu có >= 1 Bạn học thân CÙNG ĐỘI; FFA yêu cầu trong phòng
         let coopBonusXp = 0;
         let coopBonusCountToday = 0;
         if (entry.userId > 0 && baseLeaderboard.length >= 2) {
           const friendIds = new Set(await getAcceptedFriendIds(entry.userId));
           const playedWithFriend = baseLeaderboard.some(
-            (other) => other.userId > 0 && other.userId !== entry.userId && friendIds.has(other.userId)
+            (other) =>
+              other.userId > 0 &&
+              other.userId !== entry.userId &&
+              friendIds.has(other.userId) &&
+              (!isTeamMode || other.teamSide === entry.teamSide)
           );
           if (playedWithFriend) {
             const cb = await applyCoopBonusXp(entry.userId, xpEarned);
@@ -1934,7 +2274,10 @@ export function initRealtimeServer(server: HttpServer): {
 
         enrichedLeaderboard.push({
           ...entry,
+          isMvp,
+          accuracyPct,
           xpEarned: xpEarned + coopBonusXp,
+          arenaPointsAdded,
           coop_bonus_xp: coopBonusXp,
           coop_bonus_count_today: coopBonusCountToday,
           avatar_json: avatarJson,
@@ -1954,12 +2297,15 @@ export function initRealtimeServer(server: HttpServer): {
       enrichedLeaderboard.length > 0
         ? enrichedLeaderboard
         : baseLeaderboard.map((e) => {
-            const info = getArenaRankInfo(e.score);
+            const info = getArenaRankInfo(e.arenaPoints);
             return {
               ...e,
-              xpEarned: 30 + e.correctCount * 15 + (e.rank === 1 ? 50 : 0),
-              avatar_json: null,
-              total_arena_points: e.score,
+              isMvp: false,
+              accuracyPct: Math.round((e.correctCount / totalQuestions) * 100),
+              xpEarned: 30 + e.correctCount * 15,
+              arenaPointsAdded: 0,
+              avatar_json: e.avatar_json || null,
+              total_arena_points: e.arenaPoints,
               old_tier: info.tier,
               new_tier: info.tier,
               ranked_up: false,
@@ -1972,6 +2318,8 @@ export function initRealtimeServer(server: HttpServer): {
       rank: p.rank,
       userId: p.userId,
       fullName: p.fullName,
+      teamSide: p.teamSide,
+      isMvp: p.isMvp,
       score: p.score,
       correctCount: p.correctCount,
       xpEarned: p.xpEarned,
@@ -1981,10 +2329,25 @@ export function initRealtimeServer(server: HttpServer): {
       ranked_up: p.ranked_up,
     }));
 
+    const mvps = isTeamMode
+      ? {
+          A: finalLeaderboard.find((p) => p.teamSide === 'A' && p.isMvp) || null,
+          B: finalLeaderboard.find((p) => p.teamSide === 'B' && p.isMvp) || null,
+        }
+      : null;
+
+    const teamsSummary = serializeTeams(state);
+
     await store.setJson(`quiz_arena:${roomCode}`, {
       arenaId: state.arenaId,
       roomCode,
+      matchFormat: state.matchFormat,
       status: 'FINISHED',
+      winnerTeam,
+      teams: teamsSummary,
+      mvps,
+      rankedPointsCapped,
+      interSchoolBonusApplied,
       leaderboard: finalLeaderboard,
       podium,
     });
@@ -1992,6 +2355,12 @@ export function initRealtimeServer(server: HttpServer): {
     quizArenaNs.to(roomCode).emit('arena:finished', {
       roomCode,
       arenaId: state.arenaId,
+      matchFormat: state.matchFormat,
+      winnerTeam,
+      teams: teamsSummary,
+      mvps,
+      rankedPointsCapped,
+      interSchoolBonusApplied,
       leaderboard: finalLeaderboard,
       podium,
     });
@@ -2003,16 +2372,21 @@ export function initRealtimeServer(server: HttpServer): {
     if (!state || state.status === 'FINISHED') return;
 
     const currentQ = state.questions[state.currentQuestionIndex];
+    const teamDeltas = currentQ ? tallyQuestionTeamScores(roomCode, state, currentQ.id) : null;
+
     state.status = 'INTERMISSION';
     const leaderboard = buildLeaderboard(state);
     const isLast = state.currentQuestionIndex >= state.questions.length - 1;
 
     quizArenaNs.to(roomCode).emit('arena:question_summary', {
       roomCode,
+      matchFormat: state.matchFormat,
       questionIndex: state.currentQuestionIndex,
       totalQuestions: state.questions.length,
       correctAnswer: currentQ?.correct_answer || '',
       explanation: currentQ?.explanation || null,
+      teams: serializeTeams(state),
+      questionTeamDeltas: teamDeltas,
       leaderboard,
       nextInSec: 3,
       isLast,
@@ -2047,11 +2421,13 @@ export function initRealtimeServer(server: HttpServer): {
 
     quizArenaNs.to(roomCode).emit('arena:question', {
       roomCode,
+      matchFormat: state.matchFormat,
       questionIndex: state.currentQuestionIndex,
       totalQuestions: state.questions.length,
       durationSec: state.questionDurationSec,
       serverTimestamp: now,
       endsAt: state.questionEndsAt,
+      teams: serializeTeams(state),
       question: {
         id: q.id,
         question_type: q.question_type,
@@ -2069,72 +2445,359 @@ export function initRealtimeServer(server: HttpServer): {
   }
 
   quizArenaNs.on('connection', (socket) => {
+    const authUserId = Number((socket.data as { userId?: number }).userId || 0);
+    let activeArenaCode: string | null = null;
+    let activePlayerKey: string | null = null;
+
     socket.on(
       'arena:join',
-      async (payload: { roomCode?: string; userId?: number; fullName?: string }) => {
-        if (!payload?.roomCode) return;
+      async (
+        payload: { roomCode?: string; userId?: number; fullName?: string },
+        ack?: (res: Record<string, unknown>) => void
+      ) => {
+        if (!payload?.roomCode) {
+          ack?.({ ok: false, error: 'Thiếu mã phòng Đấu trường.' });
+          return;
+        }
         const roomCode = payload.roomCode.trim().toUpperCase();
-        await socket.join(roomCode);
+        const effectiveUserId = authUserId || Number(payload.userId || 0);
 
         let state = arenaRuntimeCache.get(roomCode);
         if (!state) {
           const [rows] = await pool.query<RowDataPacket[]>(
-            `SELECT id, exam_id, status FROM quiz_arenas WHERE room_code = ? LIMIT 1`,
+            `SELECT id, exam_id, host_id, status, match_format, team_a_name, team_b_name, max_players, is_ranked
+             FROM quiz_arenas
+             WHERE UPPER(room_code) = ?
+             LIMIT 1`,
             [roomCode]
           );
           if (rows.length === 0) {
-            socket.emit('arena:error', { error: `Không tìm thấy phòng đấu ${roomCode}.` });
+            const err = { ok: false, error: `Không tìm thấy phòng đấu ${roomCode}.` };
+            socket.emit('arena:error', err);
+            ack?.(err);
             return;
           }
+          const r = rows[0];
+          const fmt = normalizeMatchFormat(r.match_format);
           state = {
-            arenaId: Number(rows[0].id),
+            arenaId: Number(r.id),
+            hostId: Number(r.host_id || 0),
             roomCode,
-            status: rows[0].status === 'LIVE' ? 'LIVE' : 'WAITING',
+            matchFormat: fmt,
+            maxPlayers: Number(r.max_players || defaultMaxPlayersForFormat(fmt)),
+            isRanked: Boolean(r.is_ranked ?? true),
+            status: r.status === 'LIVE' ? 'LIVE' : r.status === 'FINISHED' ? 'FINISHED' : 'WAITING',
             currentQuestionIndex: -1,
             questionStartedAt: 0,
             questionEndsAt: 0,
             questionDurationSec: 20,
             questions: [],
             players: {},
+            teams: {
+              A: {
+                side: 'A',
+                name: String(r.team_a_name || 'Đội Xanh'),
+                score: 0,
+                comboCount: 0,
+                usedSkills: { FIFTY_FIFTY: false, SHIELD_STREAK: false },
+                activeShieldQuestionIndex: null,
+                eliminatedOptionsByQ: {},
+              },
+              B: {
+                side: 'B',
+                name: String(r.team_b_name || 'Đội Đỏ'),
+                score: 0,
+                comboCount: 0,
+                usedSkills: { FIFTY_FIFTY: false, SHIELD_STREAK: false },
+                activeShieldQuestionIndex: null,
+                eliminatedOptionsByQ: {},
+              },
+            },
+            scoredQuestions: {},
           };
           arenaRuntimeCache.set(roomCode, state);
         }
 
-        const playerKey = payload.userId ? String(payload.userId) : socket.id;
-        if (!state.players[playerKey]) {
+        const playerKey = effectiveUserId > 0 ? String(effectiveUserId) : socket.id;
+        const existingPlayer = state.players[playerKey];
+
+        if (!existingPlayer) {
+          const currentCount = Object.keys(state.players).length;
+          if (currentCount >= state.maxPlayers) {
+            const err = {
+              ok: false,
+              code: 'ARENA_FULL',
+              error: `Phòng đấu đã đủ sĩ số (${state.maxPlayers}/${state.maxPlayers}).`,
+            };
+            socket.emit('arena:error', err);
+            ack?.(err);
+            return;
+          }
+
+          let fullName = payload.fullName || 'Thí sinh KIOSTUDY';
+          let arenaPoints = 0;
+          let avatarJson: Record<string, number> | null = null;
+          let schoolId: number | null = null;
+          let schoolVerified = false;
+
+          if (effectiveUserId > 0) {
+            const [uRows] = await pool.query<RowDataPacket[]>(
+              `SELECT u.full_name, u.school_id, u.enrollment_mode, u.school_verify_status,
+                      sp.arena_points, sp.avatar_json
+               FROM users u
+               LEFT JOIN student_profiles sp ON sp.user_id = u.id
+               WHERE u.id = ? LIMIT 1`,
+              [effectiveUserId]
+            );
+            if (uRows.length > 0) {
+              fullName = String(uRows[0].full_name || fullName);
+              arenaPoints = Number(uRows[0].arena_points || 0);
+              avatarJson = parseAvatarJson(uRows[0].avatar_json);
+              schoolId = uRows[0].school_id ? Number(uRows[0].school_id) : null;
+              schoolVerified =
+                String(uRows[0].enrollment_mode || '') === 'SCHOOL' &&
+                String(uRows[0].school_verify_status || '') === 'VERIFIED' &&
+                Boolean(schoolId);
+            }
+          }
+
+          let assignedSide: ArenaTeamSide | null = null;
+          if (state.matchFormat !== 'FFA') {
+            const countA = Object.values(state.players).filter((p) => p.teamSide === 'A').length;
+            const countB = Object.values(state.players).filter((p) => p.teamSide === 'B').length;
+            assignedSide = countA <= countB ? 'A' : 'B';
+          }
+
           state.players[playerKey] = {
-            userId: Number(payload.userId || 0),
-            fullName: payload.fullName || 'Thí sinh KIOSTUDY',
+            userId: effectiveUserId,
+            fullName,
+            socketId: socket.id,
+            connected: true,
+            teamSide: assignedSide,
+            arenaPoints,
+            avatarJson,
+            schoolId,
+            schoolVerified,
             score: 0,
             correctCount: 0,
             streak: 0,
             maxStreak: 0,
+            totalResponseMs: 0,
             answeredQuestions: {},
+            lastPingAt: 0,
           };
+        } else {
+          existingPlayer.socketId = socket.id;
+          existingPlayer.connected = true;
         }
 
-        const leaderboard = buildLeaderboard(state);
-        quizArenaNs.to(roomCode).emit('arena:leaderboard', {
+        const myPlayer = state.players[playerKey];
+        activeArenaCode = roomCode;
+        activePlayerKey = playerKey;
+
+        await socket.join(roomCode);
+        if (myPlayer.teamSide) {
+          await socket.join(`${roomCode}:TEAM:${myPlayer.teamSide}`);
+        }
+
+        emitArenaLeaderboard(roomCode, state);
+
+        // Nếu reconnect giữa trận LIVE -> gửi lại câu hỏi hiện tại + các đáp án đã bị 50/50 loại
+        if (state.status === 'LIVE' && state.currentQuestionIndex >= 0) {
+          const curQ = state.questions[state.currentQuestionIndex];
+          if (curQ) {
+            socket.emit('arena:question', {
+              roomCode,
+              matchFormat: state.matchFormat,
+              questionIndex: state.currentQuestionIndex,
+              totalQuestions: state.questions.length,
+              durationSec: state.questionDurationSec,
+              serverTimestamp: Date.now(),
+              endsAt: state.questionEndsAt,
+              teams: serializeTeams(state),
+              question: {
+                id: curQ.id,
+                question_type: curQ.question_type,
+                content: curQ.content,
+                options_json: curQ.options_json,
+                skill_tag: curQ.skill_tag,
+                media: curQ.media || [],
+              },
+            });
+            if (myPlayer.teamSide) {
+              const elim = state.teams[myPlayer.teamSide].eliminatedOptionsByQ[curQ.id];
+              if (elim && elim.length > 0) {
+                socket.emit('arena:skill_applied', {
+                  skill: 'FIFTY_FIFTY',
+                  teamSide: myPlayer.teamSide,
+                  questionId: curQ.id,
+                  eliminatedOptions: elim,
+                  triggeredBy: 'Đội của bạn',
+                });
+              }
+            }
+          }
+        }
+
+        ack?.({
+          ok: true,
           roomCode,
-          status: state.status,
-          leaderboard,
+          matchFormat: state.matchFormat,
+          teamSide: myPlayer.teamSide,
+          hostId: state.hostId,
+          teams: serializeTeams(state),
         });
       }
     );
 
     socket.on(
+      'arena:switch_team',
+      async (
+        payload: { roomCode?: string; teamSide?: ArenaTeamSide },
+        ack?: (res: Record<string, unknown>) => void
+      ) => {
+        const roomCode = (payload?.roomCode || activeArenaCode || '').trim().toUpperCase();
+        const targetSide = payload?.teamSide;
+        if (!roomCode || (targetSide !== 'A' && targetSide !== 'B') || !activePlayerKey) {
+          ack?.({ ok: false, error: 'Thông tin đổi phe không hợp lệ.' });
+          return;
+        }
+        const state = arenaRuntimeCache.get(roomCode);
+        if (!state || state.matchFormat === 'FFA') {
+          ack?.({ ok: false, error: 'Phòng đấu này không thuộc thể thức chia đội.' });
+          return;
+        }
+        if (state.status !== 'WAITING') {
+          ack?.({ ok: false, error: 'Chỉ có thể đổi phe khi đang ở sảnh chờ.' });
+          return;
+        }
+        const player = state.players[activePlayerKey];
+        if (!player) {
+          ack?.({ ok: false, error: 'Bạn chưa tham gia phòng đấu này.' });
+          return;
+        }
+        if (player.teamSide === targetSide) {
+          ack?.({ ok: true, teamSide: targetSide });
+          return;
+        }
+
+        const capPerTeam = Math.max(1, Math.ceil(state.maxPlayers / 2));
+        const targetCount = Object.values(state.players).filter(
+          (p) => p.teamSide === targetSide
+        ).length;
+        if (targetCount >= capPerTeam) {
+          ack?.({
+            ok: false,
+            code: 'TEAM_FULL',
+            error: `${state.teams[targetSide].name} đã đủ ${capPerTeam} thành viên.`,
+          });
+          return;
+        }
+
+        const oldSide = player.teamSide;
+        player.teamSide = targetSide;
+        if (oldSide) await socket.leave(`${roomCode}:TEAM:${oldSide}`);
+        await socket.join(`${roomCode}:TEAM:${targetSide}`);
+
+        emitArenaLeaderboard(roomCode, state);
+        ack?.({ ok: true, teamSide: targetSide, teams: serializeTeams(state) });
+      }
+    );
+
+    socket.on(
+      'arena:auto_balance',
+      async (
+        payload: { roomCode?: string },
+        ack?: (res: Record<string, unknown>) => void
+      ) => {
+        const roomCode = (payload?.roomCode || activeArenaCode || '').trim().toUpperCase();
+        const state = arenaRuntimeCache.get(roomCode);
+        if (!state || state.matchFormat === 'FFA' || state.status !== 'WAITING') {
+          ack?.({ ok: false, error: 'Chỉ có thể cân bằng đội ở sảnh chờ thể thức Team.' });
+          return;
+        }
+        if (authUserId !== state.hostId) {
+          const [roleRows] = await pool.query<RowDataPacket[]>(
+            `SELECT r.code FROM users u INNER JOIN roles r ON r.id = u.role_id WHERE u.id = ? LIMIT 1`,
+            [authUserId]
+          );
+          if (String(roleRows[0]?.code || '') !== 'SUPER_ADMIN') {
+            ack?.({ ok: false, error: 'Chỉ Chủ phòng mới có quyền tự cân bằng đội.' });
+            return;
+          }
+        }
+
+        // Snake-draft cân bằng tổng arena_points giữa Đội A & Đội B
+        const sorted = Object.values(state.players).sort((a, b) => b.arenaPoints - a.arenaPoints);
+        let sumA = 0;
+        let sumB = 0;
+        let cntA = 0;
+        let cntB = 0;
+        const capPerTeam = Math.max(1, Math.ceil(state.maxPlayers / 2));
+
+        for (const p of sorted) {
+          const oldSide = p.teamSide;
+          let nextSide: ArenaTeamSide;
+          if (cntA >= capPerTeam) nextSide = 'B';
+          else if (cntB >= capPerTeam) nextSide = 'A';
+          else if (cntA < cntB) nextSide = 'A';
+          else if (cntB < cntA) nextSide = 'B';
+          else nextSide = sumA <= sumB ? 'A' : 'B';
+
+          p.teamSide = nextSide;
+          if (nextSide === 'A') {
+            sumA += p.arenaPoints;
+            cntA += 1;
+          } else {
+            sumB += p.arenaPoints;
+            cntB += 1;
+          }
+
+          const s = quizArenaNs.sockets.get(p.socketId);
+          if (s && oldSide !== nextSide) {
+            if (oldSide) await s.leave(`${roomCode}:TEAM:${oldSide}`);
+            await s.join(`${roomCode}:TEAM:${nextSide}`);
+          }
+        }
+
+        emitArenaLeaderboard(roomCode, state);
+        quizArenaNs.to(roomCode).emit('arena:balanced', {
+          roomCode,
+          message: 'Chủ phòng vừa tự động cân bằng 2 đội theo điểm hạng!',
+        });
+        ack?.({ ok: true, teams: serializeTeams(state) });
+      }
+    );
+
+    socket.on(
       'arena:start',
-      async (payload: { roomCode?: string; questionDurationSec?: number; userId?: number; fullName?: string }) => {
-        if (!payload?.roomCode) return;
+      async (
+        payload: {
+          roomCode?: string;
+          questionDurationSec?: number;
+          userId?: number;
+          fullName?: string;
+        },
+        ack?: (res: Record<string, unknown>) => void
+      ) => {
+        if (!payload?.roomCode) {
+          ack?.({ ok: false, error: 'Thiếu mã phòng.' });
+          return;
+        }
         const roomCode = payload.roomCode.trim().toUpperCase();
         let state = arenaRuntimeCache.get(roomCode);
 
         const [arenaRows] = await pool.query<RowDataPacket[]>(
-          `SELECT id, exam_id FROM quiz_arenas WHERE room_code = ? LIMIT 1`,
+          `SELECT id, exam_id, host_id, match_format, team_a_name, team_b_name, max_players, is_ranked
+           FROM quiz_arenas
+           WHERE UPPER(room_code) = ?
+           LIMIT 1`,
           [roomCode]
         );
         if (arenaRows.length === 0) {
-          socket.emit('arena:error', { error: `Không tìm thấy phòng ${roomCode}.` });
+          const err = { ok: false, error: `Không tìm thấy phòng ${roomCode}.` };
+          socket.emit('arena:error', err);
+          ack?.(err);
           return;
         }
 
@@ -2146,53 +2809,120 @@ export function initRealtimeServer(server: HttpServer): {
           [arenaRows[0].exam_id]
         );
         if (qRows.length === 0) {
-          socket.emit('arena:error', { error: 'Bộ đề của Đấu trường chưa có câu hỏi.' });
+          const err = { ok: false, error: 'Bộ đề của Đấu trường chưa có câu hỏi.' };
+          socket.emit('arena:error', err);
+          ack?.(err);
           return;
         }
 
         if (!state) {
+          const fmt = normalizeMatchFormat(arenaRows[0].match_format);
           state = {
             arenaId: Number(arenaRows[0].id),
+            hostId: Number(arenaRows[0].host_id || 0),
             roomCode,
-            status: 'LIVE',
+            matchFormat: fmt,
+            maxPlayers: Number(arenaRows[0].max_players || defaultMaxPlayersForFormat(fmt)),
+            isRanked: Boolean(arenaRows[0].is_ranked ?? true),
+            status: 'WAITING',
             currentQuestionIndex: -1,
             questionStartedAt: 0,
             questionEndsAt: 0,
             questionDurationSec: Number(payload.questionDurationSec || 20),
             questions: [],
             players: {},
+            teams: {
+              A: {
+                side: 'A',
+                name: String(arenaRows[0].team_a_name || 'Đội Xanh'),
+                score: 0,
+                comboCount: 0,
+                usedSkills: { FIFTY_FIFTY: false, SHIELD_STREAK: false },
+                activeShieldQuestionIndex: null,
+                eliminatedOptionsByQ: {},
+              },
+              B: {
+                side: 'B',
+                name: String(arenaRows[0].team_b_name || 'Đội Đỏ'),
+                score: 0,
+                comboCount: 0,
+                usedSkills: { FIFTY_FIFTY: false, SHIELD_STREAK: false },
+                activeShieldQuestionIndex: null,
+                eliminatedOptionsByQ: {},
+              },
+            },
+            scoredQuestions: {},
           };
           arenaRuntimeCache.set(roomCode, state);
         }
 
-        // Hỗ trợ cả tự luyện tốc độ 1 người: đảm bảo người bắt đầu có mặt trong players
-        if (Object.keys(state.players).length === 0) {
-          const pk = payload.userId ? String(payload.userId) : socket.id;
+        // Kiểm tra điều kiện bắt đầu linh hoạt theo thể thức
+        if (state.matchFormat !== 'FFA') {
+          const cntA = Object.values(state.players).filter((p) => p.teamSide === 'A').length;
+          const cntB = Object.values(state.players).filter((p) => p.teamSide === 'B').length;
+          let errMsg: string | null = null;
+          if (state.matchFormat === 'TEAM_1V1' && (cntA < 1 || cntB < 1)) {
+            errMsg = 'Trận 1v1 cần đủ 2 người ở 2 phe (1 vs 1) để bắt đầu.';
+          } else if (state.matchFormat === 'TEAM_3V3' && (cntA < 2 || cntB < 2)) {
+            errMsg = 'Trận 3v3 cần tối thiểu 2 người mỗi phe (2v2 hoặc 3v3) để bắt đầu.';
+          } else if (state.matchFormat === 'TEAM_5V5' && (cntA < 3 || cntB < 3)) {
+            errMsg = 'Trận 5v5 cần tối thiểu 3 người mỗi phe (3v3 đến 5v5) để bắt đầu.';
+          }
+          if (errMsg) {
+            socket.emit('arena:error', { ok: false, code: 'TEAM_NOT_READY', error: errMsg });
+            ack?.({ ok: false, code: 'TEAM_NOT_READY', error: errMsg });
+            return;
+          }
+        } else if (Object.keys(state.players).length === 0) {
+          // FFA tự luyện tốc độ 1 người
+          const effUid = authUserId || Number(payload.userId || 0);
+          const pk = effUid > 0 ? String(effUid) : socket.id;
           state.players[pk] = {
-            userId: Number(payload.userId || 0),
+            userId: effUid,
             fullName: payload.fullName || 'Thí sinh KIOSTUDY',
+            socketId: socket.id,
+            connected: true,
+            teamSide: null,
+            arenaPoints: 0,
+            avatarJson: null,
+            schoolId: null,
+            schoolVerified: false,
             score: 0,
             correctCount: 0,
             streak: 0,
             maxStreak: 0,
+            totalResponseMs: 0,
             answeredQuestions: {},
+            lastPingAt: 0,
           };
         }
 
-        // Reset scores if replaying
+        // Reset trạng thái cho lượt đấu mới
         for (const p of Object.values(state.players)) {
           p.score = 0;
           p.correctCount = 0;
           p.streak = 0;
           p.maxStreak = 0;
+          p.totalResponseMs = 0;
           p.answeredQuestions = {};
         }
+        for (const side of ['A', 'B'] as ArenaTeamSide[]) {
+          state.teams[side].score = 0;
+          state.teams[side].comboCount = 0;
+          state.teams[side].usedSkills = { FIFTY_FIFTY: false, SHIELD_STREAK: false };
+          state.teams[side].activeShieldQuestionIndex = null;
+          state.teams[side].eliminatedOptionsByQ = {};
+        }
+        state.scoredQuestions = {};
 
         const arenaMediaMap = await fetchQuestionMediaMap(qRows.map((q) => Number(q.id)));
 
         state.status = 'LIVE';
         state.currentQuestionIndex = -1;
-        state.questionDurationSec = Math.max(8, Math.min(60, Number(payload.questionDurationSec || 20)));
+        state.questionDurationSec = Math.max(
+          8,
+          Math.min(60, Number(payload.questionDurationSec || 20))
+        );
         state.questions = qRows.map((q) => ({
           id: Number(q.id),
           question_type: String(q.question_type),
@@ -2205,11 +2935,152 @@ export function initRealtimeServer(server: HttpServer): {
         }));
 
         await pool.query(
-          `UPDATE quiz_arenas SET status = 'LIVE', started_at = NOW() WHERE id = ?`,
+          `UPDATE quiz_arenas
+           SET status = 'LIVE', started_at = NOW(), winner_team = NULL, team_a_score = 0, team_b_score = 0
+           WHERE id = ?`,
           [state.arenaId]
         );
 
+        ack?.({ ok: true });
         dispatchNextQuestion(roomCode);
+      }
+    );
+
+    socket.on(
+      'arena:use_team_skill',
+      (
+        payload: { roomCode?: string; skill?: ArenaTeamSkillCode },
+        ack?: (res: Record<string, unknown>) => void
+      ) => {
+        const roomCode = (payload?.roomCode || activeArenaCode || '').trim().toUpperCase();
+        const skill = payload?.skill;
+        if (
+          !roomCode ||
+          (skill !== 'FIFTY_FIFTY' && skill !== 'SHIELD_STREAK') ||
+          !activePlayerKey
+        ) {
+          ack?.({ ok: false, error: 'Kỹ năng đội không hợp lệ.' });
+          return;
+        }
+        const state = arenaRuntimeCache.get(roomCode);
+        if (!state || state.status !== 'LIVE' || state.matchFormat === 'FFA') {
+          ack?.({ ok: false, error: 'Kỹ năng đội chỉ dùng được khi trận đấu Team đang diễn ra.' });
+          return;
+        }
+        const player = state.players[activePlayerKey];
+        if (!player || !player.teamSide) {
+          ack?.({ ok: false, error: 'Bạn chưa thuộc đội nào trong trận đấu.' });
+          return;
+        }
+
+        const team = state.teams[player.teamSide];
+        if (team.usedSkills[skill]) {
+          ack?.({
+            ok: false,
+            code: 'SKILL_ALREADY_USED',
+            error: `Đội của bạn đã sử dụng kỹ năng ${skill === 'FIFTY_FIFTY' ? '50/50' : 'Khiên giữ chuỗi'} trong trận này rồi.`,
+          });
+          return;
+        }
+
+        const currentQ = state.questions[state.currentQuestionIndex];
+        if (!currentQ) {
+          ack?.({ ok: false, error: 'Không tìm thấy câu hỏi hiện tại.' });
+          return;
+        }
+
+        if (skill === 'FIFTY_FIFTY') {
+          const opts = Array.isArray(currentQ.options_json) ? currentQ.options_json : [];
+          if (currentQ.question_type !== 'MCQ' || opts.length < 3) {
+            ack?.({
+              ok: false,
+              error: 'Kỹ năng 50/50 chỉ áp dụng cho câu hỏi Trắc nghiệm nhiều phương án.',
+            });
+            return;
+          }
+          const wrongOpts = opts.filter(
+            (o) => normalizeAnswer(o) !== normalizeAnswer(currentQ.correct_answer)
+          );
+          const shuffledWrong = [...wrongOpts].sort(() => Math.random() - 0.5);
+          const eliminatedOptions = shuffledWrong.slice(0, Math.min(2, wrongOpts.length - 1 || 2));
+
+          team.usedSkills.FIFTY_FIFTY = true;
+          team.eliminatedOptionsByQ[currentQ.id] = eliminatedOptions;
+
+          quizArenaNs.to(`${roomCode}:TEAM:${player.teamSide}`).emit('arena:skill_applied', {
+            roomCode,
+            skill: 'FIFTY_FIFTY',
+            teamSide: player.teamSide,
+            questionId: currentQ.id,
+            eliminatedOptions,
+            triggeredBy: player.fullName,
+          });
+          emitArenaLeaderboard(roomCode, state);
+          ack?.({ ok: true, skill: 'FIFTY_FIFTY', eliminatedOptions });
+          return;
+        }
+
+        // SHIELD_STREAK
+        team.usedSkills.SHIELD_STREAK = true;
+        team.activeShieldQuestionIndex = state.currentQuestionIndex;
+        quizArenaNs.to(`${roomCode}:TEAM:${player.teamSide}`).emit('arena:skill_applied', {
+          roomCode,
+          skill: 'SHIELD_STREAK',
+          teamSide: player.teamSide,
+          questionIndex: state.currentQuestionIndex,
+          triggeredBy: player.fullName,
+        });
+        emitArenaLeaderboard(roomCode, state);
+        ack?.({ ok: true, skill: 'SHIELD_STREAK' });
+      }
+    );
+
+    socket.on(
+      'arena:team_ping',
+      (
+        payload: { roomCode?: string; pingCode?: ArenaTeamPingCode },
+        ack?: (res: Record<string, unknown>) => void
+      ) => {
+        const roomCode = (payload?.roomCode || activeArenaCode || '').trim().toUpperCase();
+        const pingCode = payload?.pingCode;
+        if (!roomCode || !pingCode || !(pingCode in TEAM_PING_LABELS) || !activePlayerKey) {
+          ack?.({ ok: false, error: 'Mã Ping cổ vũ không hợp lệ.' });
+          return;
+        }
+        const state = arenaRuntimeCache.get(roomCode);
+        if (!state || state.matchFormat === 'FFA') {
+          ack?.({ ok: false, error: 'Ping đội chỉ hỗ trợ trong trận đấu Team.' });
+          return;
+        }
+        const player = state.players[activePlayerKey];
+        if (!player || !player.teamSide) {
+          ack?.({ ok: false, error: 'Bạn chưa thuộc đội nào.' });
+          return;
+        }
+
+        const now = Date.now();
+        if (now - player.lastPingAt < 4000) {
+          ack?.({
+            ok: false,
+            code: 'PING_RATE_LIMITED',
+            error: 'Hãy đợi vài giây trước khi gửi Ping cổ vũ tiếp theo nhé!',
+          });
+          return;
+        }
+        player.lastPingAt = now;
+
+        const pingEvent = {
+          id: `${now}-${player.userId}`,
+          roomCode,
+          teamSide: player.teamSide,
+          pingCode,
+          label: TEAM_PING_LABELS[pingCode],
+          fromUserId: player.userId,
+          fromName: player.fullName,
+          createdAt: new Date(now).toISOString(),
+        };
+        quizArenaNs.to(`${roomCode}:TEAM:${player.teamSide}`).emit('arena:team_ping_received', pingEvent);
+        ack?.({ ok: true, ping: pingEvent });
       }
     );
 
@@ -2230,17 +3101,20 @@ export function initRealtimeServer(server: HttpServer): {
         if (!currentQ) return;
         if (payload.questionId && Number(payload.questionId) !== currentQ.id) return;
 
-        const playerKey = payload.userId ? String(payload.userId) : socket.id;
+        const effUid = authUserId || Number(payload.userId || 0);
+        const playerKey = effUid > 0 ? String(effUid) : socket.id;
         const player = state.players[playerKey];
         if (!player || player.answeredQuestions[currentQ.id]) return;
 
-        player.answeredQuestions[currentQ.id] = true;
+        const responseMs = Math.max(0, Date.now() - state.questionStartedAt);
         const isCorrect =
           normalizeAnswer(payload.answer) === normalizeAnswer(currentQ.correct_answer);
 
         let pointsAwarded = 0;
+        let shieldSavedStreak = false;
+
         if (isCorrect) {
-          const elapsedSec = Math.max(0, (Date.now() - state.questionStartedAt) / 1000);
+          const elapsedSec = responseMs / 1000;
           const speedRatio = Math.max(0, 1 - elapsedSec / Math.max(1, state.questionDurationSec));
           const speedBonus = Math.round(speedRatio * 500);
           player.streak += 1;
@@ -2250,8 +3124,23 @@ export function initRealtimeServer(server: HttpServer): {
           pointsAwarded = 1000 + speedBonus + streakBonus;
           player.score += pointsAwarded;
         } else {
-          player.streak = 0;
+          const hasShield =
+            state.matchFormat !== 'FFA' &&
+            player.teamSide !== null &&
+            state.teams[player.teamSide].activeShieldQuestionIndex === state.currentQuestionIndex;
+          if (hasShield && player.streak > 0) {
+            shieldSavedStreak = true;
+          } else {
+            player.streak = 0;
+          }
         }
+
+        player.totalResponseMs += responseMs;
+        player.answeredQuestions[currentQ.id] = {
+          isCorrect,
+          pointsAwarded,
+          responseMs,
+        };
 
         socket.emit('arena:answer_result', {
           questionId: currentQ.id,
@@ -2259,21 +3148,18 @@ export function initRealtimeServer(server: HttpServer): {
           pointsAwarded,
           totalScore: player.score,
           streak: player.streak,
+          shieldSavedStreak,
           correctAnswer: currentQ.correct_answer,
         });
 
-        const leaderboard = buildLeaderboard(state);
-        quizArenaNs.to(roomCode).emit('arena:leaderboard', {
-          roomCode,
-          status: state.status,
-          leaderboard,
-        });
+        emitArenaLeaderboard(roomCode, state);
 
-        // Nếu tất cả người chơi trong phòng đã trả lời xong câu hiện tại -> chuyển ngay sang tổng kết 3s
-        const allAnswered = Object.values(state.players).every(
-          (p) => Boolean(p.answeredQuestions[currentQ.id])
-        );
-        if (allAnswered) {
+        // Chuyển sang tổng kết ngay khi tất cả người chơi ĐANG KẾT NỐI đã trả lời xong (chống kẹt do AFK)
+        const connectedPlayers = Object.values(state.players).filter((p) => p.connected);
+        const allConnectedAnswered =
+          connectedPlayers.length > 0 &&
+          connectedPlayers.every((p) => Boolean(p.answeredQuestions[currentQ.id]));
+        if (allConnectedAnswered) {
           enterIntermission(roomCode);
         }
       }
@@ -2294,6 +3180,35 @@ export function initRealtimeServer(server: HttpServer): {
     socket.on('arena:finish', async (payload: { roomCode?: string }) => {
       if (!payload?.roomCode) return;
       await finalizeArena(payload.roomCode.trim().toUpperCase());
+    });
+
+    socket.on('disconnect', () => {
+      if (!activeArenaCode || !activePlayerKey) return;
+      const state = arenaRuntimeCache.get(activeArenaCode);
+      if (!state) return;
+      const p = state.players[activePlayerKey];
+      if (!p || p.socketId !== socket.id) return;
+
+      if (state.status === 'WAITING') {
+        delete state.players[activePlayerKey];
+      } else {
+        p.connected = false;
+      }
+      emitArenaLeaderboard(activeArenaCode, state);
+
+      // Nếu đang LIVE và toàn bộ người chơi còn kết nối đều đã trả lời -> không đợi người rớt mạng
+      if (state.status === 'LIVE' && state.currentQuestionIndex >= 0) {
+        const curQ = state.questions[state.currentQuestionIndex];
+        if (curQ) {
+          const connectedPlayers = Object.values(state.players).filter((pl) => pl.connected);
+          if (
+            connectedPlayers.length > 0 &&
+            connectedPlayers.every((pl) => Boolean(pl.answeredQuestions[curQ.id]))
+          ) {
+            enterIntermission(activeArenaCode);
+          }
+        }
+      }
     });
   });
 

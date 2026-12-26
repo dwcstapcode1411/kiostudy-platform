@@ -462,10 +462,20 @@ CREATE TABLE quiz_arenas (
     room_code VARCHAR(16) NOT NULL UNIQUE,
     title VARCHAR(200) NOT NULL,
     mode ENUM('QUIZIZZ_CLASSIC','BLOOKET_RACE') NOT NULL,
+    match_format VARCHAR(20) NOT NULL DEFAULT 'FFA',
+    team_a_name VARCHAR(80) NOT NULL DEFAULT 'Đội Xanh',
+    team_b_name VARCHAR(80) NOT NULL DEFAULT 'Đội Đỏ',
+    winner_team VARCHAR(16) NULL,
+    team_a_score INT NOT NULL DEFAULT 0,
+    team_b_score INT NOT NULL DEFAULT 0,
+    is_ranked BOOLEAN NOT NULL DEFAULT TRUE,
+    max_players TINYINT NOT NULL DEFAULT 30,
+    inter_school_bonus_applied BOOLEAN NOT NULL DEFAULT FALSE,
     is_public BOOLEAN NOT NULL DEFAULT TRUE,
     status ENUM('WAITING','LIVE','FINISHED') NOT NULL DEFAULT 'WAITING',
     started_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_qa_format_status (match_format, status, created_at),
     CONSTRAINT fk_qa_exam FOREIGN KEY (exam_id) REFERENCES exams(id)
         ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT fk_qa_host FOREIGN KEY (host_id) REFERENCES users(id)
@@ -476,12 +486,16 @@ CREATE TABLE quiz_attempts (
     id INT AUTO_INCREMENT PRIMARY KEY,
     arena_id INT NOT NULL,
     student_id INT NOT NULL,
+    team_side VARCHAR(8) NULL,
+    is_mvp BOOLEAN NOT NULL DEFAULT FALSE,
+    accuracy_pct TINYINT NOT NULL DEFAULT 0,
     score INT NOT NULL DEFAULT 0,
     correct_count INT NOT NULL DEFAULT 0,
     max_streak INT NOT NULL DEFAULT 0,
     rank_position INT NOT NULL DEFAULT 0,
     xp_earned INT NOT NULL DEFAULT 0,
     completed_at DATETIME NULL,
+    INDEX idx_qat_student_completed (student_id, completed_at),
     CONSTRAINT fk_qat_arena FOREIGN KEY (arena_id) REFERENCES quiz_arenas(id)
         ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT fk_qat_student FOREIGN KEY (student_id) REFERENCES users(id)
@@ -665,6 +679,24 @@ CREATE TABLE combo_group_members (
         ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT fk_combo_member_added_by FOREIGN KEY (added_by) REFERENCES users(id)
         ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE upgrade_requests (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    parent_id INT NOT NULL,
+    plan_code VARCHAR(50) NOT NULL,
+    billing_cycle VARCHAR(16) NOT NULL DEFAULT 'MONTHLY',
+    note VARCHAR(300) NULL,
+    status ENUM('PENDING','APPROVED','DECLINED','CANCELLED') NOT NULL DEFAULT 'PENDING',
+    responded_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_upgrade_req_parent (parent_id, status, created_at),
+    INDEX idx_upgrade_req_student (student_id, status, created_at),
+    CONSTRAINT fk_upgrade_req_student FOREIGN KEY (student_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_upgrade_req_parent FOREIGN KEY (parent_id) REFERENCES users(id)
+        ON UPDATE CASCADE ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE transactions (

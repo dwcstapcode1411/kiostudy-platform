@@ -27,6 +27,8 @@ import {
 import { apiFetch, ApiError, formatVnd } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import RoleGuard from '@/components/RoleGuard';
+import PlanStatusBadge from '@/components/billing/PlanStatusBadge';
+import UpgradePromptModal from '@/components/billing/UpgradePromptModal';
 import RichContent from '@/components/RichContent';
 import { useToast } from '@/components/ui/ToastProvider';
 import { PageSkeleton } from '@/components/ui/Skeleton';
@@ -232,6 +234,7 @@ function AiStudioContent() {
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
   const [savedDecks, setSavedDecks] = useState<SavedDeck[]>([]);
   const [quotaWarning, setQuotaWarning] = useState<string | null>(null);
+  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
 
   // Tab 1: Diagnose state (drag/drop + Ctrl+V + rotate/preview)
   const [diagSubjectId, setDiagSubjectId] = useState<string>('17');
@@ -408,6 +411,7 @@ function AiStudioContent() {
     } catch (err) {
       if (err instanceof ApiError && err.code === 'QUOTA_EXCEEDED') {
         setQuotaWarning(err.message);
+        setUpgradeModalOpen(true);
       } else {
         toast.error(err instanceof ApiError ? err.message : 'Không thể phân tích bài làm lúc này.');
       }
@@ -446,6 +450,7 @@ function AiStudioContent() {
     } catch (err) {
       if (err instanceof ApiError && err.code === 'QUOTA_EXCEEDED') {
         setQuotaWarning(err.message);
+        setUpgradeModalOpen(true);
       } else {
         toast.error(err instanceof ApiError ? err.message : 'Không thể tạo bộ Flashcard.');
       }
@@ -563,6 +568,7 @@ function AiStudioContent() {
     } catch (err) {
       if (err instanceof ApiError && err.code === 'QUOTA_EXCEEDED') {
         setQuotaWarning(err.message);
+        setUpgradeModalOpen(true);
       } else {
         toast.error(err instanceof ApiError ? err.message : 'Không thể phản hồi lúc này.');
       }
@@ -641,9 +647,7 @@ function AiStudioContent() {
                 <span>
                   {quota.used_today} / {quota.daily_limit} lượt AI hôm nay
                 </span>
-                <span className="rounded-full bg-[#1B3142] px-2.5 py-0.5 text-[10px] font-extrabold text-[#FDB827]">
-                  {quota.plan_code}
-                </span>
+                <PlanStatusBadge size="sm" />
               </div>
               <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-ocean-100">
                 <div
@@ -688,12 +692,13 @@ function AiStudioContent() {
       {quotaWarning && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3.5 text-sm font-bold text-amber-900">
           <span>{quotaWarning}</span>
-          <Link
-            href="/#pricing"
-            className="rounded-xl bg-indigo-600 px-4 py-1.5 text-xs font-extrabold text-white hover:bg-indigo-700"
+          <button
+            type="button"
+            onClick={() => setUpgradeModalOpen(true)}
+            className="rounded-xl bg-indigo-600 px-4 py-1.5 text-xs font-extrabold text-white transition hover:bg-indigo-700"
           >
-            Nâng cấp gói Plus ngay
-          </Link>
+            Nâng cấp gói Plus / Combo 5 HS
+          </button>
         </div>
       )}
 
@@ -1352,6 +1357,14 @@ function AiStudioContent() {
           </form>
         </section>
       )}
+
+      <UpgradePromptModal
+        open={upgradeModalOpen}
+        title="Hết lượt AI miễn phí hôm nay"
+        description="Nâng cấp gói Plus (50 lượt AI/ngày), gói Pro (100 lượt AI/ngày) hoặc tham gia Combo Nhóm 5 học sinh để tiếp tục Chẩn đoán 3 trục lỗi, tạo Flashcard 3D và hỏi Trợ lý Socratic không giới hạn cảm hứng!"
+        suggestedPlanCode="PLUS"
+        onClose={() => setUpgradeModalOpen(false)}
+      />
     </main>
   );
 }

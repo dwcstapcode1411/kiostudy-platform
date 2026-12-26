@@ -15,6 +15,7 @@ import { apiFetch, ApiError, formatVnd } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import RichContent from '@/components/RichContent';
 import RoleGuard from '@/components/RoleGuard';
+import PlanStatusBadge from '@/components/billing/PlanStatusBadge';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import {
@@ -199,9 +200,12 @@ function MentorPortalContent() {
           <SavannaBackdrop compact />
           <div className="relative flex items-start justify-between gap-4">
             <div>
-              <WoodenSignBadge icon={<ShieldCheck className="h-3.5 w-3.5" />}>
-                CỔNG CỐ VẤN KIOSTUDY
-              </WoodenSignBadge>
+              <div className="flex flex-wrap items-center gap-2">
+                <WoodenSignBadge icon={<ShieldCheck className="h-3.5 w-3.5" />}>
+                  CỔNG CỐ VẤN KIOSTUDY
+                </WoodenSignBadge>
+                <PlanStatusBadge size="sm" />
+              </div>
               <h1 className="font-display mt-2 text-2xl font-extrabold text-[#522F1C] sm:text-3xl">
                 Xin chào Cố vấn {user.full_name}
               </h1>

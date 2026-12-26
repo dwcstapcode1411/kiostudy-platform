@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   CheckCircle2,
   Flame,
@@ -11,6 +12,7 @@ import {
   Plus,
   Send,
   Sparkles,
+  Swords,
   Target,
   UserCheck,
   UserMinus,
@@ -100,12 +102,14 @@ export default function SocialConnectionsPanel({
   activeRoomCode?: string | null;
 }) {
   const { avatarItems, refreshUser } = useAuth();
+  const router = useRouter();
   const toast = useToast();
 
   const [connData, setConnData] = useState<ConnectionsPayload | null>(null);
   const [quests, setQuests] = useState<CoopQuestItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [duelingId, setDuelingId] = useState<number | null>(null);
 
   // Create Co-op Quest modal/form state
   const [creatingQuest, setCreatingQuest] = useState<boolean>(false);
@@ -189,6 +193,25 @@ export default function SocialConnectionsPanel({
       toast.error(err instanceof ApiError ? err.message : 'Không thể gửi lời mời.');
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function handleQuickDuel(friend: ConnectionUser) {
+    setDuelingId(friend.id);
+    try {
+      const res = await apiFetch<{ message: string; arena: { room_code: string } }>(
+        '/api/arena/duel/invite',
+        {
+          method: 'POST',
+          body: { opponent_id: friend.id },
+        }
+      );
+      toast.success(res.message || `Đã gửi lời mời thách đấu 1v1 đến ${friend.full_name}!`);
+      router.push(`/arena/${res.arena.room_code}`);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể mở phòng thách đấu 1v1.');
+    } finally {
+      setDuelingId(null);
     }
   }
 
@@ -379,15 +402,30 @@ export default function SocialConnectionsPanel({
                       </div>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    disabled={busyId === fr.id}
-                    onClick={() => void handleInvitePomodoro(fr)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B7A14] px-3 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#2E620E]"
-                  >
-                    <Send className="h-3.5 w-3.5" />
-                    Mời Pomodoro
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busyId === fr.id}
+                      onClick={() => void handleInvitePomodoro(fr)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B7A14] px-3 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[#2E620E]"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      Mời Pomodoro
+                    </button>
+                    <button
+                      type="button"
+                      disabled={duelingId === fr.id}
+                      onClick={() => void handleQuickDuel(fr)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-extrabold text-amber-950 shadow-sm hover:bg-amber-100 disabled:opacity-60"
+                    >
+                      {duelingId === fr.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-700" />
+                      ) : (
+                        <Swords className="h-3.5 w-3.5 text-amber-700" />
+                      )}
+                      Thách đấu 1v1
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
