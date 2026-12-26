@@ -188,6 +188,7 @@ function StudyRoomContent() {
 
   // Realtime state
   const [socketState, setSocketState] = useState<Socket | null>(null);
+  const [mySocketId, setMySocketId] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
   const [myMemberId, setMyMemberId] = useState<number | null>(null);
   const [myMemberRole, setMyMemberRole] = useState<'HOST' | 'MEMBER'>('MEMBER');
@@ -252,7 +253,12 @@ function StudyRoomContent() {
   } | null>(null);
 
   const completedSessionRef = useRef(false);
-  const isHost = myMemberRole === 'HOST' || user?.role === 'SUPER_ADMIN';
+  const stopLocalMediaRef = useRef<() => void>(() => undefined);
+  const isHost =
+    myMemberRole === 'HOST' ||
+    (roomDb !== null && Number(roomDb.host_id) === Number(user?.id)) ||
+    user?.role === 'SUPER_ADMIN' ||
+    user?.role === 'SCHOOL_ADMIN';
 
   const loadRoomDetail = useCallback(async () => {
     if (!user || !roomCode) return;
@@ -358,7 +364,9 @@ function StudyRoomContent() {
         setBuiltinDecks(res.builtin_decks || []);
         setMyDecks(res.my_decks || []);
       })
-      .catch(() => undefined);
+      .catch((err) => {
+        console.warn('[room] Failed to load flashcard decks:', err);
+      });
   }, [user]);
 
   // Kết nối phòng chờ Gõ cửa (Waiting Room Socket) khi isWaitingApproval === true
@@ -436,6 +444,7 @@ function StudyRoomContent() {
 
     const handleConnect = () => {
       setConnected(true);
+      setMySocketId(sock.id || null);
       sock.emit('room:join', { roomCode }, (ack?: Record<string, unknown>) => {
         if (ack && ack.ok === false) {
           const code = String(ack.code || '');
@@ -449,25 +458,58 @@ function StudyRoomContent() {
     };
 
     sock.on('connect', handleConnect);
-    sock.on('disconnect', () => setConnected(false));
+    sock.on('disconnect', () => {
+      setConnected(false);
+    });
+    sock.on('connect_error', (err: Error) => {
+      toast.error(err?.message || 'Không thể kết nối thời gian thực tới phòng học.');
+    });
 
     sock.on(
       'room:joined',
       (payload: {
+        mySocketId?: string;
         myMemberId: number;
         myMemberRole: 'HOST' | 'MEMBER';
         myIsAnonymous: boolean;
+        members?: LiveSocketMember[];
         state?: { activeGame?: RoomGamePublicState | null };
         pendingKnocks?: PendingKnockItem[];
       }) => {
+        if (payload.mySocketId || sock.id) {
+          setMySocketId(payload.mySocketId || sock.id || null);
+        }
         setMyMemberId(payload.myMemberId);
         setMyMemberRole(payload.myMemberRole);
         setMyIsAnonymous(Boolean(payload.myIsAnonymous));
+        if (Array.isArray(payload.members)) {
+          setLiveMembers(payload.members);
+        }
         if (payload.state?.activeGame !== undefined) {
           setActiveGame(payload.state.activeGame ?? null);
         }
         if (Array.isArray(payload.pendingKnocks)) {
           setPendingKnocks(payload.pendingKnocks);
+        }
+      }
+    );
+
+    sock.on(
+      'room:presence_updated',
+      (p: {
+        activeMediaCount?: number;
+        members?: LiveSocketMember[];
+      }) => {
+        if (typeof p.activeMediaCount === 'number') setActiveMediaCount(p.activeMediaCount);
+        if (Array.isArray(p.members)) {
+          setLiveMembers(p.members);
+          setMyMemberId((curId) => {
+            if (curId !== null) {
+              const mine = p.members!.find((m) => m.memberId === curId);
+              if (mine) setMyMemberRole(mine.memberRole);
+            }
+            return curId;
+          });
         }
       }
     );
@@ -497,6 +539,7 @@ function StudyRoomContent() {
           requireHostApproval?: boolean;
         };
         members?: Record<string, LiveSocketMember>;
+        membersList?: LiveSocketMember[];
         activeGame?: RoomGamePublicState | null;
       }) => {
         setPhase(st.phase);
@@ -521,8 +564,12 @@ function StudyRoomContent() {
             allow_break_games: st.settings.allowBreakGames,
           });
         }
-        if (st.members) {
-          const list = Object.values(st.members);
+        const list = Array.isArray(st.membersList)
+          ? st.membersList
+          : st.members
+            ? Object.values(st.members)
+            : null;
+        if (list) {
           setLiveMembers(list);
           // Đồng bộ vai trò HOST nếu mới được chuyển quyền
           setMyMemberId((curId) => {
@@ -612,9 +659,13 @@ function StudyRoomContent() {
       }
     );
 
-    sock.on('checklist:updated', (p: { members?: Record<string, LiveSocketMember> }) => {
-      if (p.members) setLiveMembers(Object.values(p.members));
-    });
+    sock.on(
+      'checklist:updated',
+      (p: { members?: Record<string, LiveSocketMember>; membersList?: LiveSocketMember[] }) => {
+        if (Array.isArray(p.membersList)) setLiveMembers(p.membersList);
+        else if (p.members) setLiveMembers(Object.values(p.members));
+      }
+    );
 
     sock.on('room:chat_message', (msg: RoomChatMessage) => {
       setChatMessages((prev) => [...prev.slice(-49), msg]);
@@ -642,6 +693,7 @@ function StudyRoomContent() {
     );
 
     sock.on('room:kicked', (p: { reason?: string; isBanned?: boolean }) => {
+      stopLocalMediaRef.current();
       roomAudioEngine.stopAll();
       toast.error(
         p.isBanned
@@ -658,6 +710,7 @@ function StudyRoomContent() {
         minutesSaved?: number;
         summary?: { total_room_focused_minutes?: number };
       }) => {
+        stopLocalMediaRef.current();
         roomAudioEngine.stopAll();
         setClosedSummary({
           closedBy: p.closedBy || 'Chủ phòng',
@@ -677,23 +730,31 @@ function StudyRoomContent() {
     });
 
     return () => {
+      if (sock.connected) {
+        sock.emit('room:leave');
+      }
       roomAudioEngine.stopAll();
       disconnectSocket(sock);
       setSocketState(null);
+      setMySocketId(null);
     };
   }, [isWaitingApproval, needsJoinGate, refreshUser, roomCode, roomDb, router, toast, user]);
 
-  // Peer member IDs cho WebRTC Mesh P2P
-  const peerMemberIds = useMemo(
-    () => liveMembers.map((m) => m.memberId),
+  // Danh sách peer đang online kèm socketId thực cho WebRTC Mesh P2P
+  const webrtcPeers = useMemo(
+    () =>
+      liveMembers
+        .filter((m): m is LiveSocketMember & { socketId: string } => Boolean(m.socketId))
+        .map((m) => ({ socketId: m.socketId, memberId: m.memberId })),
     [liveMembers]
   );
 
   const webrtc = useRoomWebRTC({
     socket: socketState,
+    mySocketId,
     myMemberId,
     myIsAnonymous,
-    peerMemberIds,
+    peers: webrtcPeers,
     onForceMuted: (info) => {
       if (info.reason === 'AUTO_MUTE_IN_FOCUS') {
         toast.info('Phiên Tập trung đã bắt đầu — Micro đã được tự động tắt.');
@@ -709,6 +770,8 @@ function StudyRoomContent() {
     },
     onMediaError: (msg) => toast.warning(msg),
   });
+
+  stopLocalMediaRef.current = webrtc.stopAllLocalMedia;
 
   // Đếm ngược đồng hồ Pomodoro theo serverTimestamp
   useEffect(() => {
@@ -848,7 +911,10 @@ function StudyRoomContent() {
 
   function handleStartPause() {
     void roomAudioEngine.unlockAudio();
-    if (!socketState) return;
+    if (!socketState || !socketState.connected) {
+      toast.error('Mất kết nối máy chủ phòng học. Vui lòng đợi kết nối lại.');
+      return;
+    }
     if (isRunning) {
       socketState.emit('pomodoro:pause', { roomCode, secondsLeft });
     } else {
@@ -858,7 +924,10 @@ function StudyRoomContent() {
 
   function handleSwitchPhase() {
     void roomAudioEngine.unlockAudio();
-    if (!socketState) return;
+    if (!socketState || !socketState.connected) {
+      toast.error('Mất kết nối máy chủ phòng học. Vui lòng đợi kết nối lại.');
+      return;
+    }
     const nextPhase = phase === 'WORK' ? 'BREAK' : 'WORK';
     socketState.emit('pomodoro:switch_phase', { roomCode, phase: nextPhase });
   }
@@ -878,8 +947,10 @@ function StudyRoomContent() {
           method: 'PATCH',
           body: { checklist: updated },
         });
-      } catch {
-        // ignore
+      } catch (err) {
+        toast.error(
+          err instanceof ApiError ? err.message : 'Không thể lưu mục tiêu checklist lên máy chủ.'
+        );
       }
     }
   }
@@ -900,27 +971,39 @@ function StudyRoomContent() {
   async function handlePeerVerify(targetMemberId: number) {
     if (!targetMemberId || targetMemberId === myMemberId) return;
     socketState?.emit('checklist:peer_verify', { roomCode, targetMemberId });
-    toast.success('Đã gửi xác nhận chéo (+15 XP cho bạn cùng phòng)!');
     if (roomDb?.id && user) {
       try {
         await apiFetch(`/api/social/rooms/${roomDb.id}/checklist`, {
           method: 'PATCH',
           body: { peer_verify_member_id: targetMemberId },
         });
-      } catch {
-        // ignore
+        toast.success('Đã gửi xác nhận chéo (+15 XP cho bạn cùng phòng)!');
+      } catch (err) {
+        toast.error(
+          err instanceof ApiError ? err.message : 'Không thể ghi nhận xác nhận chéo lúc này.'
+        );
       }
     }
   }
 
   function handleSendRoomChat(e: React.FormEvent) {
     e.preventDefault();
-    if (!chatInput.trim() || !socketState) return;
-    socketState.emit('room:chat', {
-      roomCode,
-      content: chatInput.trim(),
-    });
+    if (!chatInput.trim()) return;
+    if (!socketState || !socketState.connected) {
+      toast.error('Mất kết nối máy chủ phòng học. Vui lòng đợi kết nối lại.');
+      return;
+    }
+    const content = chatInput.trim();
     setChatInput('');
+    socketState.emit(
+      'room:chat',
+      { roomCode, content },
+      (ack?: { ok?: boolean; error?: string }) => {
+        if (ack && ack.ok === false) {
+          toast.error(ack.error || 'Không thể gửi tin nhắn.');
+        }
+      }
+    );
   }
 
   async function handleSaveHostSettings(next: RoomSettingsState) {
@@ -991,19 +1074,16 @@ function StudyRoomContent() {
     setDeletingRoom(true);
     try {
       const res = await apiFetch<{
+        deleted?: boolean;
         message: string;
         unlogged_minutes_preserved: number;
         total_room_focused_minutes: number;
-      }>(`/api/social/rooms/${roomCode}`, { method: 'DELETE' });
+      }>(`/api/social/rooms/${encodeURIComponent(roomCode)}`, { method: 'DELETE' });
       webrtc.stopAllLocalMedia();
       roomAudioEngine.stopAll();
-      toast.success(res.message);
+      toast.success(res.message || 'Đã xóa và giải tán phòng học an toàn.');
       setDeleteConfirmOpen(false);
-      setClosedSummary({
-        closedBy: user?.full_name || 'Chủ phòng',
-        minutesSaved: res.unlogged_minutes_preserved,
-        totalMinutes: res.total_room_focused_minutes,
-      });
+      router.push('/social');
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Không thể giải tán phòng học.');
     } finally {
@@ -1012,7 +1092,10 @@ function StudyRoomContent() {
   }
 
   function handleForceMute(targetMemberId: number, muteCam: boolean) {
-    if (!socketState) return;
+    if (!socketState) {
+      toast.error('Chưa kết nối tới máy chủ phòng học.');
+      return;
+    }
     socketState.emit(
       'host:force_mute',
       { target_member_id: targetMemberId, mute_cam: muteCam },
@@ -1035,6 +1118,7 @@ function StudyRoomContent() {
     void roomAudioEngine.unlockAudio();
     return new Promise((resolve) => {
       if (!socketState) {
+        toast.error('Chưa kết nối máy chủ phòng học.');
         resolve();
         return;
       }
@@ -1053,6 +1137,7 @@ function StudyRoomContent() {
   }): Promise<{ ok: boolean; error?: string; feedback?: Record<string, unknown> }> {
     return new Promise((resolve) => {
       if (!socketState) {
+        toast.error('Chưa kết nối phòng học.');
         resolve({ ok: false, error: 'Chưa kết nối phòng học.' });
         return;
       }
@@ -1060,6 +1145,9 @@ function StudyRoomContent() {
         'game:action',
         payload,
         (res?: { ok?: boolean; error?: string; feedback?: Record<string, unknown> }) => {
+          if (res && !res.ok && res.error) {
+            toast.warning(res.error);
+          }
           resolve({ ok: Boolean(res?.ok), error: res?.error, feedback: res?.feedback });
         }
       );
@@ -1072,11 +1160,19 @@ function StudyRoomContent() {
         resolve();
         return;
       }
-      socketState.emit('game:stop', {}, () => resolve());
+      socketState.emit('game:stop', {}, (res?: { ok?: boolean; error?: string }) => {
+        if (res && !res.ok && res.error) {
+          toast.error(res.error);
+        }
+        resolve();
+      });
     });
   }
 
   function handleLeaveRoomSafely() {
+    if (socketState?.connected) {
+      socketState.emit('room:leave');
+    }
     webrtc.stopAllLocalMedia();
     roomAudioEngine.stopAll();
     router.push('/social');
@@ -1084,6 +1180,7 @@ function StudyRoomContent() {
 
   const mediaMembers: MediaGridMember[] = useMemo(() => {
     return liveMembers.map((m) => ({
+      socketId: m.socketId,
       memberId: m.memberId,
       memberRole: m.memberRole,
       isAnonymous: m.isAnonymous,
@@ -1293,6 +1390,7 @@ function StudyRoomContent() {
             <Link
               href="/social"
               onClick={() => {
+                if (socketState?.connected) socketState.emit('room:leave');
                 webrtc.stopAllLocalMedia();
                 roomAudioEngine.stopAll();
               }}
@@ -1512,6 +1610,7 @@ function StudyRoomContent() {
       <RoomMediaGrid
         members={mediaMembers}
         avatarItems={avatarItems}
+        mySocketId={mySocketId}
         myMemberId={myMemberId}
         myIsAnonymous={myIsAnonymous}
         isHost={isHost}
@@ -1521,6 +1620,7 @@ function StudyRoomContent() {
         maxMediaSlots={roomSettings.max_media_slots}
         localStream={webrtc.localStream}
         remoteStreams={webrtc.remoteStreams}
+        remoteStreamsBySocket={webrtc.remoteStreamsBySocket}
         camOn={webrtc.camOn}
         micOn={webrtc.micOn}
         blurOn={webrtc.blurOn}

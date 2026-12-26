@@ -23,6 +23,7 @@ import AvatarSvg from '@/components/AvatarSvg';
 import type { AvatarConfig, AvatarItem } from '@/contexts/AuthContext';
 
 export interface MediaGridMember {
+  socketId?: string;
   memberId: number;
   memberRole: 'HOST' | 'MEMBER';
   isAnonymous: boolean;
@@ -42,6 +43,7 @@ export interface MediaGridMember {
 interface RoomMediaGridProps {
   members: MediaGridMember[];
   avatarItems: AvatarItem[];
+  mySocketId?: string | null;
   myMemberId: number | null;
   myIsAnonymous: boolean;
   isHost: boolean;
@@ -51,6 +53,7 @@ interface RoomMediaGridProps {
   maxMediaSlots: number;
   localStream: MediaStream | null;
   remoteStreams: Record<number, MediaStream>;
+  remoteStreamsBySocket?: Record<string, MediaStream>;
   camOn: boolean;
   micOn: boolean;
   blurOn: boolean;
@@ -71,49 +74,83 @@ interface RoomMediaGridProps {
   onReportMember: (targetMemberId: number, reason: string) => Promise<void>;
 }
 
-function StreamMediaPlayer({
+/**
+ * Component con chuyên biệt gắn srcObject chắc chắn vào <video> và <audio>
+ * Không unmount sai lúc làm mất track, luôn gọi .play().catch(() => {}) để chạy mượt trên Chrome/Safari.
+ */
+function PeerVideoTile({
   stream,
-  isSelf,
-  showVideo,
+  isLocal,
+  hasLiveVideoTrack,
   blurOn,
 }: {
   stream: MediaStream | null;
-  isSelf: boolean;
-  showVideo: boolean;
+  isLocal: boolean;
+  hasLiveVideoTrack: boolean;
   blurOn: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.srcObject = showVideo ? stream : null;
-    }
-    if (audioRef.current && !isSelf) {
-      audioRef.current.srcObject = !showVideo ? stream : null;
-    }
-  }, [stream, isSelf, showVideo]);
+  const trackCount = stream ? stream.getTracks().length : 0;
+  const trackSignature = stream
+    ? stream
+        .getTracks()
+        .map((t) => `${t.id}:${t.kind}:${t.readyState}:${t.enabled ? '1' : '0'}`)
+        .join('|')
+    : '';
 
-  if (showVideo && stream) {
-    return (
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    if (videoEl) {
+      if (stream && hasLiveVideoTrack) {
+        if (videoEl.srcObject !== stream) {
+          videoEl.srcObject = stream;
+        }
+        void videoEl.play().catch(() => undefined);
+      } else {
+        videoEl.srcObject = null;
+      }
+    }
+
+    const audioEl = audioRef.current;
+    if (audioEl && !isLocal) {
+      const hasAudio = Boolean(
+        stream && stream.getAudioTracks().some((t) => t.readyState === 'live')
+      );
+      if (stream && hasAudio && !hasLiveVideoTrack) {
+        if (audioEl.srcObject !== stream) {
+          audioEl.srcObject = stream;
+        }
+        void audioEl.play().catch(() => undefined);
+      } else {
+        audioEl.srcObject = null;
+      }
+    }
+  }, [stream, isLocal, hasLiveVideoTrack, trackCount, trackSignature]);
+
+  return (
+    <>
       <video
         ref={videoRef}
         autoPlay
         playsInline
-        muted={isSelf}
+        muted={isLocal}
         className={`h-full w-full object-cover transition duration-300 ${
-          isSelf ? '-scale-x-100' : ''
-        } ${blurOn ? 'scale-105 blur-md' : ''}`}
+          isLocal ? '-scale-x-100' : ''
+        } ${blurOn ? 'scale-105 blur-md' : ''} ${
+          hasLiveVideoTrack && stream ? 'block' : 'hidden'
+        }`}
       />
-    );
-  }
-
-  return !isSelf && stream ? <audio ref={audioRef} autoPlay playsInline className="hidden" /> : null;
+      {!isLocal && <audio ref={audioRef} autoPlay playsInline className="hidden" />}
+    </>
+  );
 }
 
 export default function RoomMediaGrid({
   members,
   avatarItems,
+  mySocketId,
   myMemberId,
   myIsAnonymous,
   isHost,
@@ -123,6 +160,7 @@ export default function RoomMediaGrid({
   maxMediaSlots,
   localStream,
   remoteStreams,
+  remoteStreamsBySocket,
   camOn,
   micOn,
   blurOn,
@@ -186,8 +224,14 @@ export default function RoomMediaGrid({
       {/* Lưới thành viên */}
       <div className={`grid gap-3.5 ${gridColsClass}`}>
         {members.map((m) => {
-          const isSelf = myMemberId !== null && m.memberId === myMemberId;
-          const stream = isSelf ? localStream : remoteStreams[m.memberId] || null;
+          const isSelf =
+            (mySocketId && m.socketId ? m.socketId === mySocketId : false) ||
+            (myMemberId !== null && m.memberId === myMemberId);
+          const stream = isSelf
+            ? localStream
+            : (m.socketId && remoteStreamsBySocket?.[m.socketId]) ||
+              remoteStreams[m.memberId] ||
+              null;
           const effectiveCamOn = isSelf ? camOn : m.camOn;
           const effectiveMicOn = isSelf ? micOn : m.micOn;
           const effectiveBlurOn = isSelf ? blurOn : m.blurOn;
@@ -195,29 +239,31 @@ export default function RoomMediaGrid({
           const isSpeaking = isSelf
             ? isSpeakingLocal
             : Boolean(remoteSpeakingMap[m.memberId] || m.speaking);
-          const hasVideoTrack = Boolean(
-            effectiveCamOn && stream && stream.getVideoTracks().length > 0
+          const hasLiveVideoTrack = Boolean(
+            effectiveCamOn &&
+              stream &&
+              stream.getVideoTracks().some((t) => t.readyState === 'live')
           );
 
           return (
             <div
-              key={m.memberId}
+              key={m.socketId || String(m.memberId)}
               className={`relative flex aspect-[16/10] flex-col items-center justify-center overflow-hidden rounded-2xl border-2 transition-all ${
                 isSpeaking
                   ? 'border-emerald-500 bg-emerald-50/40 ring-4 ring-emerald-300/60'
                   : 'border-slate-200 bg-gradient-to-br from-slate-50 via-sky-50/40 to-emerald-50/30'
               }`}
             >
-              {/* Video hoặc Audio ẩn */}
-              <StreamMediaPlayer
+              {/* Video hoặc Audio ẩn không unmount sai lúc */}
+              <PeerVideoTile
                 stream={stream}
-                isSelf={isSelf}
-                showVideo={hasVideoTrack}
+                isLocal={isSelf}
+                hasLiveVideoTrack={hasLiveVideoTrack}
                 blurOn={effectiveBlurOn}
               />
 
               {/* Khi tắt Camera -> Avatar SVG Gen Z + vòng sáng giọng nói */}
-              {!hasVideoTrack && (
+              {!hasLiveVideoTrack && (
                 <div className="flex flex-col items-center justify-center px-3 text-center">
                   <div
                     className={`rounded-full p-1 transition-all duration-150 ${
@@ -250,7 +296,7 @@ export default function RoomMediaGrid({
                     Ẩn danh
                   </span>
                 )}
-                {effectiveDeskMode && hasVideoTrack && (
+                {effectiveDeskMode && hasLiveVideoTrack && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-sky-700/90 px-2 py-0.5 text-[10px] font-extrabold text-white shadow-sm">
                     <Monitor className="h-3 w-3" />
                     Góc bàn học

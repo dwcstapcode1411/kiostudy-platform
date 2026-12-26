@@ -24,7 +24,10 @@ import {
 import { BUILTIN_FLASHCARD_DECKS } from '../realtime/roomGames';
 import {
   closeStudyRoomRealtime,
+  emitLobbyRoomsChanged,
   forceKickStudyRoomMember,
+  getLiveRoomMemberCount,
+  getLiveRoomUserIds,
   getLiveUnloggedPomodoroMinutes,
   migrateStudyRoomCodeRealtime,
   syncStudyRoomHost,
@@ -476,12 +479,18 @@ router.get('/rooms', authenticateJWT, async (req: Request, res: Response): Promi
     }
 
     const enriched = visibleRooms.map((r) => {
-      const activeCount = Number(r.active_member_count || 0);
+      const code = String(r.room_code);
+      // Nguồn sự thật duy nhất (Single Source of Truth): đếm userId đang kết nối Socket.IO thật
+      const liveCount = getLiveRoomMemberCount(code);
+      const isRoomHost =
+        Number(r.host_id) === viewer.id ||
+        viewer.role === 'SUPER_ADMIN' ||
+        viewer.role === 'SCHOOL_ADMIN';
       return {
         id: Number(r.id),
         host_id: Number(r.host_id),
         subject_grade_id: r.subject_grade_id ? Number(r.subject_grade_id) : null,
-        room_code: String(r.room_code),
+        room_code: code,
         title: String(r.title),
         room_type: String(r.room_type),
         visibility: String(r.visibility || 'PUBLIC'),
@@ -504,8 +513,10 @@ router.get('/rooms', authenticateJWT, async (req: Request, res: Response): Promi
         host_name: String(r.host_name || 'Chủ phòng'),
         subject_name: r.subject_name ? String(r.subject_name) : null,
         grade_level: r.grade_level ? Number(r.grade_level) : null,
-        active_member_count: activeCount,
-        member_count: activeCount,
+        is_host: isRoomHost,
+        online_count: liveCount,
+        active_member_count: liveCount,
+        member_count: liveCount,
         members: membersByRoom.get(Number(r.id)) || [],
       };
     });
@@ -602,7 +613,11 @@ router.get('/rooms/:code', authenticateJWT, async (req: Request, res: Response):
       return;
     }
 
-    const isHost = viewer.id === hostId || viewer.role === 'SUPER_ADMIN';
+    const isHost =
+      viewer.id === hostId ||
+      String(myMem?.member_role || '').toUpperCase() === 'HOST' ||
+      viewer.role === 'SUPER_ADMIN' ||
+      viewer.role === 'SCHOOL_ADMIN';
     const isActiveMember = Boolean(myMem && !myMem.is_banned && !myMem.kicked_at);
 
     const [inviteRows] = await pool.query<RowDataPacket[]>(
@@ -644,6 +659,8 @@ router.get('/rooms/:code', authenticateJWT, async (req: Request, res: Response):
           serializeRoomMemberForViewer(m as unknown as RawRoomMemberRow, viewer.id, hostId)
         );
 
+    const liveCount = getLiveRoomMemberCount(String(room.room_code));
+
     res.status(200).json({
       room: {
         id: roomId,
@@ -674,7 +691,8 @@ router.get('/rooms/:code', authenticateJWT, async (req: Request, res: Response):
         host_name: String(room.host_name || 'Chủ phòng'),
         subject_name: room.subject_name ? String(room.subject_name) : null,
         grade_level: room.grade_level ? Number(room.grade_level) : null,
-        active_member_count: memberRows.length,
+        online_count: liveCount,
+        active_member_count: liveCount,
         is_host: isHost,
         is_member: isActiveMember,
         requires_join: !isActiveMember,
@@ -756,6 +774,10 @@ router.post('/rooms', authenticateJWT, async (req: Request, res: Response): Prom
       ]
     );
 
+    if (d.visibility !== 'PRIVATE') {
+      emitLobbyRoomsChanged(roomCode, 'ROOM_CREATED');
+    }
+
     res.status(201).json({
       message: 'Đã tạo phòng học nhóm thành công!',
       room: {
@@ -780,6 +802,8 @@ router.post('/rooms', authenticateJWT, async (req: Request, res: Response): Prom
         is_locked: false,
         require_host_approval: d.require_host_approval,
         invite_version: 1,
+        online_count: 0,
+        active_member_count: 0,
         status: 'ACTIVE',
       },
     });
@@ -813,7 +837,10 @@ router.post(
       const viewer = req.user!;
       const roomId = Number(room.id);
       const hostId = Number(room.host_id);
-      const isHost = viewer.id === hostId || viewer.role === 'SUPER_ADMIN';
+      const isHost =
+        viewer.id === hostId ||
+        viewer.role === 'SUPER_ADMIN' ||
+        viewer.role === 'SCHOOL_ADMIN';
 
       const [existingRows] = await pool.query<RowDataPacket[]>(
         `SELECT id, member_role, is_anonymous, anonymous_alias, is_banned, kicked_at
@@ -898,31 +925,37 @@ router.post(
           }
         }
 
-        // 5. Kiểm tra trần sĩ số max_members
-        const [countRows] = await pool.query<RowDataPacket[]>(
-          `SELECT COUNT(*) AS cnt
-           FROM study_room_members
-           WHERE room_id = ? AND is_banned = FALSE AND kicked_at IS NULL`,
-          [roomId]
-        );
-        const currentCount = Number(countRows[0]?.cnt || 0);
-        const maxMembers = Math.max(2, Math.min(12, Number(room.max_members || 8)));
-        if (currentCount >= maxMembers) {
-          res.status(409).json({
-            code: 'ROOM_FULL',
-            error: `Phòng học đã đủ sĩ số (${maxMembers}/${maxMembers} thành viên).`,
-          });
-          return;
-        }
-
-        // 6. Chế độ Gõ cửa chờ Chủ phòng duyệt (Waiting Room) — bỏ qua nếu có vé mời Bạn học thân
+        // 5. Chế độ Gõ cửa chờ Chủ phòng duyệt (Waiting Room) — bỏ qua nếu có vé mời Bạn học thân
         if (Boolean(room.require_host_approval) && !validInviteId) {
+          // Kiểm tra sĩ số trước khi cho vào phòng chờ gõ cửa
+          const liveUsersForKnock = getLiveRoomUserIds(String(room.room_code));
+          const maxMembersForKnock = Math.max(2, Math.min(12, Number(room.max_members || 8)));
+          if (!liveUsersForKnock.has(viewer.id) && liveUsersForKnock.size >= maxMembersForKnock) {
+            res.status(409).json({
+              code: 'ROOM_FULL',
+              error: `Phòng học đã đủ sĩ số (${maxMembersForKnock}/${maxMembersForKnock} thành viên đang học).`,
+            });
+            return;
+          }
           res.status(200).json({
             status: 'WAITING_APPROVAL',
             room_code: String(room.room_code),
             room_title: String(room.title),
             join_anonymous: wantAnonymous,
             message: 'Đã xác nhận mã phòng — hãy gõ cửa chờ Chủ phòng duyệt vào phòng!',
+          });
+          return;
+        }
+      }
+
+      // Kiểm tra trần sĩ số max_members theo số người ĐANG ONLINE THẬT (áp dụng cả thành viên cũ quay lại)
+      if (!isHost) {
+        const liveUsers = getLiveRoomUserIds(String(room.room_code));
+        const maxMembers = Math.max(2, Math.min(12, Number(room.max_members || 8)));
+        if (!liveUsers.has(viewer.id) && liveUsers.size >= maxMembers) {
+          res.status(409).json({
+            code: 'ROOM_FULL',
+            error: `Phòng học đã đủ sĩ số (${maxMembers}/${maxMembers} thành viên đang học).`,
           });
           return;
         }
@@ -1115,7 +1148,11 @@ router.post(
         return;
       }
 
-      if (Number(room.host_id) !== req.user!.id && req.user!.role !== 'SUPER_ADMIN') {
+      if (
+        Number(room.host_id) !== req.user!.id &&
+        req.user!.role !== 'SUPER_ADMIN' &&
+        req.user!.role !== 'SCHOOL_ADMIN'
+      ) {
         res.status(403).json({ error: 'Chỉ Chủ phòng mới có quyền đổi mã mời mới.' });
         return;
       }
@@ -1176,7 +1213,11 @@ router.patch(
         return;
       }
 
-      if (Number(room.host_id) !== req.user!.id && req.user!.role !== 'SUPER_ADMIN') {
+      if (
+        Number(room.host_id) !== req.user!.id &&
+        req.user!.role !== 'SUPER_ADMIN' &&
+        req.user!.role !== 'SCHOOL_ADMIN'
+      ) {
         res.status(403).json({ error: 'Chỉ Chủ phòng mới có quyền thay đổi cài đặt phòng.' });
         return;
       }
@@ -1276,7 +1317,11 @@ router.post(
         return;
       }
 
-      if (Number(room.host_id) !== req.user!.id && req.user!.role !== 'SUPER_ADMIN') {
+      if (
+        Number(room.host_id) !== req.user!.id &&
+        req.user!.role !== 'SUPER_ADMIN' &&
+        req.user!.role !== 'SCHOOL_ADMIN'
+      ) {
         res.status(403).json({ error: 'Chỉ Chủ phòng mới có quyền mời thành viên ra khỏi phòng.' });
         return;
       }
@@ -1364,7 +1409,11 @@ router.post(
         return;
       }
 
-      if (Number(room.host_id) !== req.user!.id && req.user!.role !== 'SUPER_ADMIN') {
+      if (
+        Number(room.host_id) !== req.user!.id &&
+        req.user!.role !== 'SUPER_ADMIN' &&
+        req.user!.role !== 'SCHOOL_ADMIN'
+      ) {
         res.status(403).json({ error: 'Chỉ Chủ phòng mới có quyền chuyển giao quyền Chủ phòng.' });
         return;
       }
@@ -1454,13 +1503,30 @@ router.delete(
         return;
       }
 
-      if (Number(room.host_id) !== req.user!.id && req.user!.role !== 'SUPER_ADMIN') {
+      const isAdminRole = req.user!.role === 'SUPER_ADMIN' || req.user!.role === 'SCHOOL_ADMIN';
+      let isMemberHost = false;
+      if (Number(room.host_id) !== req.user!.id && !isAdminRole) {
+        const [hostMemRows] = await pool.query<RowDataPacket[]>(
+          `SELECT id FROM study_room_members
+           WHERE room_id = ? AND user_id = ? AND member_role = 'HOST' AND is_banned = FALSE AND kicked_at IS NULL
+           LIMIT 1`,
+          [Number(room.id), req.user!.id]
+        );
+        isMemberHost = hostMemRows.length > 0;
+      }
+
+      if (Number(room.host_id) !== req.user!.id && !isMemberHost && !isAdminRole) {
         res.status(403).json({ error: 'Chỉ Chủ phòng mới có quyền xóa hoặc giải tán phòng.' });
         return;
       }
 
       if (String(room.status) === 'CLOSED') {
-        res.status(200).json({ message: 'Phòng học đã được đóng trước đó.', status: 'CLOSED' });
+        res.status(200).json({
+          deleted: true,
+          room_code: String(room.room_code),
+          message: 'Phòng học đã được đóng trước đó.',
+          status: 'CLOSED',
+        });
         return;
       }
 
@@ -1543,6 +1609,7 @@ router.delete(
       });
 
       res.status(200).json({
+        deleted: true,
         message:
           unloggedLiveMinutes >= 5
             ? `Đã giải tán phòng học và tự động bảo toàn +${unloggedLiveMinutes} phút Pomodoro đang học cho các thành viên.`
@@ -1784,7 +1851,7 @@ router.post(
     try {
       const isNumeric = /^\d+$/.test(roomIdOrCode);
       const [roomRows] = await pool.query<RowDataPacket[]>(
-        `SELECT id, visibility FROM study_rooms WHERE ${isNumeric ? 'id = ?' : 'UPPER(room_code) = UPPER(?)'} LIMIT 1`,
+        `SELECT id, room_code, visibility FROM study_rooms WHERE ${isNumeric ? 'id = ?' : 'UPPER(room_code) = UPPER(?)'} LIMIT 1`,
         [isNumeric ? Number(roomIdOrCode) : roomIdOrCode]
       );
 
@@ -1794,6 +1861,7 @@ router.post(
 
       if (roomRows.length > 0) {
         const roomId = Number(roomRows[0].id);
+        const roomCode = String(roomRows[0].room_code);
         await pool.query(
           `INSERT INTO study_room_members (room_id, user_id, member_role, checklist_json, peer_verified_count, focused_minutes)
            VALUES (?, ?, 'MEMBER', '[]', 0, ?)
@@ -1806,7 +1874,11 @@ router.post(
            WHERE room_id = ? AND is_banned = FALSE AND kicked_at IS NULL`,
           [roomId]
         );
-        roomMemberIds = mRows.map((m) => Number(m.user_id));
+        const liveUserIds = getLiveRoomUserIds(roomCode);
+        roomMemberIds =
+          liveUserIds.size > 0
+            ? Array.from(liveUserIds)
+            : mRows.map((m) => Number(m.user_id));
         const mine = mRows.find((m) => Number(m.user_id) === req.user!.id);
         totalFocusedMinutes = Number(mine?.focused_minutes || minutes);
         myPeerVerifiedCount = Number(mine?.peer_verified_count || 0);

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -16,13 +16,16 @@ import {
   Search,
   Shield,
   Sparkles,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
+import { createNamespaceSocket, disconnectSocket } from '@/lib/socket';
 import { useAuth, type AvatarConfig } from '@/contexts/AuthContext';
 import RoleGuard from '@/components/RoleGuard';
 import AvatarSvg from '@/components/AvatarSvg';
 import SocialConnectionsPanel from '@/components/social/SocialConnectionsPanel';
+import ConfirmModal from '@/components/ui/ConfirmModal';
 import {
   MeadowHeroBackdrop,
   WildlifeMascot,
@@ -57,6 +60,8 @@ interface MatchedPeer {
 
 interface StudyRoomItem {
   id: number;
+  host_id: number;
+  is_host?: boolean;
   room_code: string;
   title: string;
   room_type: 'MATCH_1_1' | 'GROUP_FRIENDS' | 'CLUSTER_1_N';
@@ -74,6 +79,7 @@ interface StudyRoomItem {
   max_members: number;
   host_name: string;
   subject_name: string | null;
+  online_count?: number;
   active_member_count: number;
   member_count: number;
 }
@@ -126,41 +132,109 @@ function SocialPageContent() {
 
   const [notice, setNotice] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'rooms' | 'connections' | 'coop'>('rooms');
+  const [deleteTargetRoom, setDeleteTargetRoom] = useState<StudyRoomItem | null>(null);
+  const [deletingRoom, setDeletingRoom] = useState(false);
+  const lobbyRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const loadRooms = useCallback(async () => {
-    if (!user) return;
-    try {
-      const [pubRes, privRes] = await Promise.all([
-        apiFetch<{ rooms: StudyRoomItem[] }>('/api/social/rooms'),
-        apiFetch<{ rooms: StudyRoomItem[] }>('/api/social/rooms?scope=my_private'),
-      ]);
-      setRooms(pubRes.rooms || []);
-      setPrivateRooms(privRes.rooms || []);
-    } catch {
-      // ignore
-    }
-  }, [user]);
+  const loadRooms = useCallback(
+    async (silent = false) => {
+      if (!user) return;
+      try {
+        const [pubRes, privRes] = await Promise.all([
+          apiFetch<{ rooms: StudyRoomItem[] }>('/api/social/rooms'),
+          apiFetch<{ rooms: StudyRoomItem[] }>('/api/social/rooms?scope=my_private'),
+        ]);
+        setRooms(pubRes.rooms || []);
+        setPrivateRooms(privRes.rooms || []);
+      } catch (err) {
+        if (!silent) {
+          toast.error(
+            err instanceof ApiError ? err.message : 'Không thể tải danh sách phòng học lúc này.'
+          );
+        }
+      }
+    },
+    [toast, user]
+  );
 
   useEffect(() => {
     async function loadSubjects() {
       try {
         const res = await apiFetch<{ subjects: SubjectOption[] }>('/api/curriculum/subjects');
         setSubjects(res.subjects || []);
-      } catch {
-        // ignore
+      } catch (err) {
+        console.warn('[social] loadSubjects error:', err);
       }
     }
     void loadSubjects();
   }, []);
 
   useEffect(() => {
-    if (user) {
-      if (user.student_profile?.grade_level) {
-        setGradeLevel(user.student_profile.grade_level);
-      }
-      void loadRooms();
+    if (!user) return;
+    if (user.student_profile?.grade_level) {
+      setGradeLevel(user.student_profile.grade_level);
     }
+    void loadRooms(false);
+
+    // Đồng bộ sĩ số online thực tế: Socket lobby + focus/visibilitychange + làm mới định kỳ 10s
+    const sock = createNamespaceSocket('/study-room');
+    sock.on('connect', () => {
+      sock.emit('lobby:subscribe');
+    });
+    sock.on('lobby:rooms_changed', () => {
+      if (lobbyRefreshTimerRef.current) clearTimeout(lobbyRefreshTimerRef.current);
+      lobbyRefreshTimerRef.current = setTimeout(() => {
+        void loadRooms(true);
+      }, 250);
+    });
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void loadRooms(true);
+      }
+    };
+    const onFocus = () => {
+      void loadRooms(true);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadRooms(true);
+      }
+    }, 10_000);
+
+    return () => {
+      if (lobbyRefreshTimerRef.current) clearTimeout(lobbyRefreshTimerRef.current);
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+      sock.emit('lobby:unsubscribe');
+      disconnectSocket(sock);
+    };
   }, [user, loadRooms]);
+
+  async function handleConfirmDeleteRoom() {
+    if (!deleteTargetRoom) return;
+    setDeletingRoom(true);
+    try {
+      const code = deleteTargetRoom.room_code;
+      const res = await apiFetch<{ message: string; deleted?: boolean }>(
+        `/api/social/rooms/${encodeURIComponent(code)}`,
+        { method: 'DELETE' }
+      );
+      setRooms((prev) => prev.filter((r) => r.room_code !== code));
+      setPrivateRooms((prev) => prev.filter((r) => r.room_code !== code));
+      setDeleteTargetRoom(null);
+      toast.success(res.message || `Đã xóa phòng học ${code}.`);
+      void loadRooms(true);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Không thể xóa phòng học lúc này.');
+    } finally {
+      setDeletingRoom(false);
+    }
+  }
 
   async function handleFindMatches(e?: React.FormEvent) {
     if (e) e.preventDefault();
@@ -871,7 +945,12 @@ function SocialPageContent() {
                   </div>
                   <div className="space-y-2.5">
                     {privateRooms.map((r) => {
-                      const count = r.active_member_count ?? r.member_count ?? 0;
+                      const count = r.online_count ?? r.active_member_count ?? 0;
+                      const isRoomHost =
+                        Boolean(r.is_host) ||
+                        Number(r.host_id) === Number(user.id) ||
+                        user.role === 'SUPER_ADMIN' ||
+                        user.role === 'SCHOOL_ADMIN';
                       return (
                         <div
                           key={r.id}
@@ -895,8 +974,9 @@ function SocialPageContent() {
                                   <KeyRound className="h-3 w-3" /> Có mật khẩu
                                 </span>
                               )}
-                              <span className="text-[11px] font-bold text-emerald-700">
-                                {count}/{r.max_members} người
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                                <Users className="h-3 w-3" />
+                                {count}/{r.max_members} đang học
                               </span>
                             </div>
                             <h3 className="mt-1 truncate text-sm font-extrabold text-slate-900">
@@ -907,13 +987,26 @@ function SocialPageContent() {
                               {r.pomodoro_break_min} phút
                             </p>
                           </div>
-                          <Link
-                            href={`/social/room/${r.room_code}`}
-                            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#1B3142] px-4 py-2 text-xs font-extrabold text-white hover:bg-slate-800"
-                          >
-                            <span>Mở phòng</span>
-                            <ArrowRight className="h-3.5 w-3.5" />
-                          </Link>
+                          <div className="flex shrink-0 items-center gap-2">
+                            {isRoomHost && (
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTargetRoom(r)}
+                                title="Xóa phòng học này"
+                                className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-extrabold text-rose-700 transition hover:bg-rose-600 hover:text-white"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Xóa</span>
+                              </button>
+                            )}
+                            <Link
+                              href={`/social/room/${r.room_code}`}
+                              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-[#1B3142] px-4 py-2 text-xs font-extrabold text-white hover:bg-slate-800"
+                            >
+                              <span>Mở phòng</span>
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </Link>
+                          </div>
                         </div>
                       );
                     })}
@@ -928,7 +1021,7 @@ function SocialPageContent() {
                   </h2>
                   <button
                     type="button"
-                    onClick={() => void loadRooms()}
+                    onClick={() => void loadRooms(false)}
                     className="text-xs font-bold text-indigo-600 hover:underline"
                   >
                     Làm mới
@@ -942,7 +1035,12 @@ function SocialPageContent() {
                 ) : (
                   <div className="space-y-3">
                     {rooms.map((r) => {
-                      const count = r.active_member_count ?? r.member_count ?? 0;
+                      const count = r.online_count ?? r.active_member_count ?? 0;
+                      const isRoomHost =
+                        Boolean(r.is_host) ||
+                        Number(r.host_id) === Number(user.id) ||
+                        user.role === 'SUPER_ADMIN' ||
+                        user.role === 'SCHOOL_ADMIN';
                       const isFull = count >= r.max_members;
                       const anonOn = Boolean(anonPrefByRoom[r.room_code]);
 
@@ -961,11 +1059,13 @@ function SocialPageContent() {
                                   className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
                                     isFull
                                       ? 'bg-rose-100 text-rose-800'
-                                      : 'bg-emerald-100 text-emerald-800'
+                                      : count > 0
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : 'bg-slate-200 text-slate-700'
                                   }`}
                                 >
                                   <Users className="h-3 w-3" />
-                                  {count}/{r.max_members}
+                                  {count}/{r.max_members} đang học
                                 </span>
                                 <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700 ring-1 ring-slate-200">
                                   {r.visibility === 'FRIENDS_SCHOOL' ? (
@@ -1016,21 +1116,37 @@ function SocialPageContent() {
                             </div>
 
                             <div className="flex flex-col items-end gap-2">
-                              <button
-                                type="button"
-                                disabled={joiningRoomCode === r.room_code || (isFull && !r.has_password)}
-                                onClick={() => void handleJoinRoomCard(r)}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B7A14] px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-600"
-                              >
-                                <span>
-                                  {joiningRoomCode === r.room_code
-                                    ? 'Đang vào...'
-                                    : isFull
-                                      ? 'Đã đủ người'
-                                      : 'Vào phòng'}
-                                </span>
-                                <ArrowRight className="h-3.5 w-3.5" />
-                              </button>
+                              <div className="flex items-center gap-2">
+                                {isRoomHost && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeleteTargetRoom(r)}
+                                    title="Xóa phòng học này"
+                                    className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-extrabold text-rose-700 transition hover:bg-rose-600 hover:text-white"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <span>Xóa</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={
+                                    joiningRoomCode === r.room_code ||
+                                    (isFull && !isRoomHost && !r.has_password)
+                                  }
+                                  onClick={() => void handleJoinRoomCard(r)}
+                                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B7A14] px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-600"
+                                >
+                                  <span>
+                                    {joiningRoomCode === r.room_code
+                                      ? 'Đang vào...'
+                                      : isFull && !isRoomHost
+                                        ? 'Đã đủ người'
+                                        : 'Vào phòng'}
+                                  </span>
+                                  <ArrowRight className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
 
                               {r.allow_anonymous && (
                                 <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-indigo-800">
@@ -1061,6 +1177,19 @@ function SocialPageContent() {
           </section>
         </>
       )}
+
+      <ConfirmModal
+        open={Boolean(deleteTargetRoom)}
+        title={`Xóa phòng học "${deleteTargetRoom?.title || ''}"?`}
+        description={`Phòng mã ${deleteTargetRoom?.room_code || ''} sẽ được đóng và xóa khỏi danh sách ngay lập tức. Toàn bộ phút tập trung Pomodoro trước đó của thành viên vẫn được bảo toàn.`}
+        confirmText="Xác nhận xóa phòng"
+        variant="danger"
+        loading={deletingRoom}
+        onConfirm={() => void handleConfirmDeleteRoom()}
+        onCancel={() => {
+          if (!deletingRoom) setDeleteTargetRoom(null);
+        }}
+      />
     </main>
   );
 }

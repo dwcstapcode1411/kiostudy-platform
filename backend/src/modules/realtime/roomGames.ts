@@ -798,6 +798,17 @@ export class RoomMiniGameManager {
     }
   }
 
+  public migrateRoomCode(oldCode: string, newCode: string): void {
+    const oldUpper = oldCode.toUpperCase();
+    const newUpper = newCode.toUpperCase();
+    const rt = this.games.get(oldUpper);
+    if (!rt) return;
+    this.games.delete(oldUpper);
+    rt.roomCode = newUpper;
+    rt.publicState.roomCode = newUpper;
+    this.games.set(newUpper, rt);
+  }
+
   private broadcastState(rt: InternalRoomGameRuntime): void {
     rt.publicState.serverTimestamp = Date.now();
     rt.publicState.scores.sort((a, b) => b.score - a.score || b.correctCount - a.correctCount);
